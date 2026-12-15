@@ -1,0 +1,48 @@
+# Harbor runtime data and owner credentials
+.harbor/
+.harbor-*/
+/.harbor-history/
+/Library/
+/state.json
+/SETUP.txt
+/samba.conf
+harbor.env
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.jks
+*.keystore
+*.mobileprovision
+*.log
+
+# Python environments and caches
+.venv/
+.venv-*/
+venv/
+*.py[cod]
+.coverage
+htmlcov/
+.ruff_cache/
+__pycache__/
+.pytest_cache/
+
+# Web and mobile dependencies, builds and test output
+node_modules/
+.expo/
+dist/
+test-results/
+*.apk
+*.aab
+*.ipa
+
+# Local tools and editor settings
+AGENTS.md
+.codex/
+.agents/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

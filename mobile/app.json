@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Harbor",
+    "slug": "harbor-monitor",
+    "version": "0.1.0",
+    "ios": {
+      "bundleIdentifier": "local.harbor.monitor",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Monitor paired home servers."
+      }
+    },
+    "android": { "package": "local.harbor.monitor" },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan a Harbor server pairing code.",
+          "recordAudioAndroid": false
+        }
+      ]
+    ]
+  }
+}

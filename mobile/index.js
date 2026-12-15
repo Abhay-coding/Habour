@@ -1,0 +1,240 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  SafeAreaView,
+  ScrollView,
+  Text,
+  View,
+  Pressable,
+  RefreshControl,
+  Alert,
+  Platform,
+  StyleSheet,
+  StatusBar,
+} from "react-native";
+import { registerRootComponent } from "expo";
+import { CameraView, useCameraPermissions } from "expo-camera";
+import * as Store from "expo-secure-store";
+
+async function request(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+    if (!response.ok)
+      throw new Error(
+        response.status === 401 ? "Pair again" : "Service unavailable",
+      );
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function App() {
+  const [profiles, setProfiles] = useState([]),
+    [results, setResults] = useState({});
+  const [camera, setCamera] = useState(false),
+    [permission, ask] = useCameraPermissions();
+  const [loading, setLoading] = useState(false),
+    [selected, select] = useState(null);
+  const lock = useRef(false);
+  useEffect(() => {
+    Store.getItemAsync("hosts")
+      .then((v) => setProfiles(JSON.parse(v || "[]")))
+      .catch(() => Alert.alert("Cannot read profiles"));
+  }, []);
+  async function save(next) {
+    await Store.setItemAsync("hosts", JSON.stringify(next));
+    setProfiles(next);
+  }
+  async function refresh() {
+    setLoading(true);
+    await Promise.all(
+      profiles.map(async (p) => {
+        try {
+          const key = await Store.getItemAsync(p.id);
+          const m = await request(p.url + "/api/v1/metrics", {
+            headers: { Authorization: "Bearer " + key },
+          });
+          setResults((old) => ({ ...old, [p.id]: { m, time: Date.now() } }));
+        } catch (e) {
+          setResults((old) => ({
+            ...old,
+            [p.id]: {
+              ...old[p.id],
+              error: e.message === "Pair again" ? e.message : "Unreachable",
+            },
+          }));
+        }
+      }),
+    );
+    setLoading(false);
+  }
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => clearInterval(timer);
+  }, [profiles]);
+  async function scanned({ data }) {
+    if (lock.current) return;
+    lock.current = true;
+    setCamera(false);
+    try {
+      const { url, code } = JSON.parse(data);
+      if (
+        !/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/i.test(url) ||
+        typeof code !== "string"
+      )
+        throw Error("Invalid pairing code");
+      const { token } = await request(url + "/api/v1/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Harbor": "1" },
+        body: JSON.stringify({ code, name: Platform.OS + " phone" }),
+      });
+      const id = "server" + Date.now();
+      await Store.setItemAsync(id, token, {
+        keychainAccessible: Store.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+      });
+      await save([...profiles.filter((p) => p.url !== url), { url, id }]);
+      for (const p of profiles.filter((p) => p.url === url))
+        await Store.deleteItemAsync(p.id);
+    } catch (e) {
+      Alert.alert(
+        "Pairing failed",
+        "Check HTTPS connectivity and scan a fresh code.",
+      );
+    }
+  }
+  const button = (label, fn) => (
+    <Pressable onPress={fn} style={s.btn}>
+      <Text style={s.green}>{label}</Text>
+    </Pressable>
+  );
+  return (
+    <SafeAreaView style={s.screen}>
+      <StatusBar barStyle="light-content" />
+      <ScrollView
+        contentContainerStyle={{ padding: 22 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={refresh}
+            tintColor="#6ce2bb"
+          />
+        }
+      >
+        <Text style={s.title}>Harbor</Text>
+        <Text style={s.text}>Your servers</Text>
+        {camera ? (
+          <>
+            <CameraView
+              style={{ height: 340 }}
+              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+              onBarcodeScanned={scanned}
+            />
+            {button("Cancel", () => setCamera(false))}
+          </>
+        ) : (
+          <>
+            {profiles.length === 0 && (
+              <Text style={s.text}>
+                Open Devices → Pair phone on your server to connect.
+              </Text>
+            )}
+            {[...profiles]
+              .sort(
+                (a, b) =>
+                  Number(!!results[b.id]?.error) -
+                  Number(!!results[a.id]?.error),
+              )
+              .map((p) => {
+                const { m, time, error } = results[p.id] || {};
+                const issue =
+                  error ||
+                  (!m
+                    ? "Checking…"
+                    : m.disk >= 90
+                      ? "Low disk space"
+                      : m.services.find((x) => x.status !== "Online")?.name);
+                return (
+                  <View key={p.id} style={s.card}>
+                    <Pressable
+                      onPress={() => select(selected === p.id ? null : p.id)}
+                    >
+                      <Text style={issue ? s.warn : s.green}>
+                        {issue || "Online"}
+                      </Text>
+                      <Text style={s.title}>{m?.host || p.url}</Text>
+                      <Text style={s.text}>{p.url}</Text>
+                      {m && (
+                        <>
+                          <Text style={s.text}>
+                            CPU {m.cpu}% RAM {m.ram}% Disk {m.disk}%
+                            {m.gpu == null ? "" : " GPU " + m.gpu + "%"}
+                          </Text>
+                          <Text style={s.text}>
+                            Last seen {new Date(time).toLocaleString()}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                    {selected === p.id && (
+                      <>
+                        {m && (
+                          <>
+                            <Text style={s.text}>
+                              {Math.floor(m.uptime / 3600)} h uptime ·{" "}
+                              {Math.round((m.capacity - m.taken) / 1073741824)}{" "}
+                              GB free · {m.temp ? m.temp + "°C" : "No sensor"}
+                            </Text>
+                            <Text style={s.text}>Verified backup · Not configured</Text>
+                            {m.services.map((x) => (
+                              <Text style={s.text} key={x.name}>
+                                {x.name} · {x.status}
+                              </Text>
+                            ))}
+                          </>
+                        )}
+                        {button("Forget server", async () => {
+                          await Store.deleteItemAsync(p.id);
+                          await save(profiles.filter((a) => a.id !== p.id));
+                        })}
+                      </>
+                    )}
+                  </View>
+                );
+              })}
+            {button("Pair another server", async () => {
+              if (permission?.granted || (await ask()).granted) {
+                lock.current = false;
+                setCamera(true);
+              } else Alert.alert("Camera permission required");
+            })}
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+const s = StyleSheet.create({
+  screen: { backgroundColor: "#101315", flex: 1, paddingTop: 32 },
+  title: { fontSize: 28, fontWeight: "700", color: "#fff" },
+  text: { color: "#c4cdcf", marginVertical: 8, fontSize: 16 },
+  green: { color: "#6ce2bb", fontWeight: "700" },
+  warn: { color: "#ffd595" },
+  card: {
+    backgroundColor: "#191e21",
+    padding: 20,
+    borderRadius: 16,
+    marginVertical: 10,
+  },
+  btn: {
+    padding: 16,
+    backgroundColor: "#203a34",
+    borderRadius: 12,
+    marginTop: 18,
+  },
+});
+registerRootComponent(App);

@@ -1,0 +1,23 @@
+[Unit]
+Description=Harbor dashboard
+After=network-online.target local-fs.target
+
+[Service]
+User=harbor
+Group=harbor
+WorkingDirectory=/opt/harbor
+StateDirectory=harbor
+StateDirectoryMode=0700
+Environment=HARBOR_HOME=/var/lib/harbor
+EnvironmentFile=-/etc/harbor.env
+ExecStart=/opt/harbor/venv/bin/python server.py
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

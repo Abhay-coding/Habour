@@ -1,0 +1,163 @@
+import io
+import zipfile
+
+import pytest
+
+import server
+from server import create_app
+
+password = "long testing password"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.delenv("HARBOR_MOUNT", raising=False)
+    monkeypatch.setenv("HARBOR_URL", "https://harbor.example")
+    app = create_app(tmp_path)
+    app.testing = True
+    c = app.test_client()
+    c.environ_base["HTTP_X_HARBOR"] = "1"
+    c.post_json = lambda route, **data: c.post("/api/v1/" + route, json=data)
+    c.file = lambda op, path="", **data: c.post_json("file", op=op, path=path, **data)
+    c.upload = lambda content, size: c.post(
+        "/api/v1/file",
+        data=dict(
+            op="upload",
+            file=(io.BytesIO(content), "f"),
+            path="f",
+            size=size,
+            replace="yes",
+        ),
+    )
+    r = c.post_json(
+        "setup", name="Owner", password=password, code=app.config["SETUP_CODE"]
+    )
+    assert r.status_code == 200
+    c.recovery = r.json["recovery"]
+    return c
+
+
+def test_auth_and_recovery(client):
+    anon = client.application.test_client()
+    for k in ["home", "files", "drives", "metrics", "download?path=f"]:
+        assert anon.get("/api/v1/" + k).status_code == 401
+    assert anon.post("/api/v1/logout").status_code == 403
+    assert (
+        client.post_json(
+            "setup", code=client.application.config["SETUP_CODE"], password=password
+        ).status_code
+        == 401
+    )
+    assert client.post_json("logout").status_code == 200
+    assert client.post_json("login", password=password).status_code == 200
+    assert (
+        client.post_json("recover", password=password, code=client.recovery).status_code
+        == 200
+    )
+    assert (
+        client.post_json("recover", password=password, code=client.recovery).status_code
+        == 401
+    )
+
+
+def test_pair(client, monkeypatch):
+    qr = server.segno.make
+    payload = {}
+
+    def capture(raw):
+        payload.update(server.json.loads(raw))
+        return qr(raw)
+
+    monkeypatch.setattr(server.segno, "make", capture)
+    assert client.post_json("qr").status_code == 200
+    phone = client.application.test_client()
+    phone.environ_base["HTTP_X_HARBOR"] = "1"
+    res = phone.post("/api/v1/pair", json=payload)
+    assert phone.post("/api/v1/pair", json=payload).status_code == 401
+    phone.environ_base["HTTP_AUTHORIZATION"] = "Bearer " + res.json["token"]
+    assert phone.get("/api/v1/metrics").status_code == 200
+    assert phone.get("/api/v1/home").status_code == 401
+    assert phone.get("/api/v1/files").status_code == 401
+    client.post_json("revoke", id=client.get("/api/v1/home").json["phones"][0]["id"])
+    assert phone.get("/api/v1/metrics").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "bad", ["../private", "a/../test", "/absolute", "a:b", "a\\b", ".harbor-history"]
+)
+def test_bounds(client, bad):
+    assert client.file("mkdir", bad).status_code == 400
+
+
+def test_file_lifecycle(client):
+    assert client.upload(b"first", 5).status_code == 200
+    assert client.upload(b"incomplete", 50).status_code == 400
+    assert client.get("/api/v1/download?path=f").data == b"first"
+    assert client.upload(b"second", 6).status_code == 200
+    version = client.get("/api/v1/files?view=versions").json[0]
+    assert client.file("restore", id=version["id"], to="original").status_code == 200
+    assert client.get("/api/v1/download?path=original").data == b"first"
+    assert client.file("mkdir", "Folder").status_code == 200
+    assert client.file("move", "f", to="Folder/file").status_code == 200
+    assert client.get("/api/v1/files?q=file").json[0]["path"] == "Folder/file"
+    assert client.file("archive", "Folder").status_code == 200
+    data = client.get("/api/v1/download?path=Folder.zip").data
+    assert zipfile.ZipFile(io.BytesIO(data)).read("Folder/file") == b"second"
+    assert client.file("trash", "Folder").status_code == 200
+    item = client.get("/api/v1/files?view=trash").json[0]
+    assert client.file("restore", id=item["id"]).status_code == 200
+    assert client.file("share", "Folder").status_code == 200
+    assert client.file("trash", "Folder").status_code == 409
+
+
+def test_missing_mount(client, tmp_path):
+    (tmp_path / "Library").rename(tmp_path / "removed")
+    assert client.file("mkdir", "No").status_code == 503
+    assert not (tmp_path / "Library").exists()
+
+
+def test_persistent_settings(client, tmp_path):
+    assert client.post_json("prefs", wide="cpu", light=True).status_code == 200
+    restarted = create_app(tmp_path).test_client()
+    restarted.environ_base["HTTP_X_HARBOR"] = "1"
+    assert (
+        restarted.post("/api/v1/login", json={"password": password}).status_code == 200
+    )
+    assert restarted.get("/api/v1/home").json["prefs"] == dict(wide="cpu", light=True)
+
+
+def test_mount_required(client, monkeypatch, tmp_path):
+    unmounted = tmp_path / "empty-mount"
+    unmounted.mkdir()
+    monkeypatch.setenv("HARBOR_MOUNT", str(unmounted))
+    from werkzeug.exceptions import ServiceUnavailable
+
+    with pytest.raises(ServiceUnavailable):
+        create_app(tmp_path)
+    assert not list(unmounted.iterdir())
+
+
+def test_symbolic_link(client, tmp_path):
+    try:
+        (tmp_path / "Library" / "link").symlink_to(tmp_path / "state.json")
+    except OSError:
+        pytest.skip("Symlink creation unavailable")
+    assert client.get("/api/v1/download?path=link").status_code == 403
+    assert not client.get("/api/v1/files").json
+
+
+def test_host_inventory(client):
+    assert client.get("/api/v1/drives").status_code == 200
+    assert client.get("/api/v1/metrics").json["capacity"] > 0
+
+
+def test_gpu_optional(monkeypatch):
+    monkeypatch.setattr(server.shutil, "which", lambda name: None)
+    assert server.gpu_usage() is None
+    monkeypatch.setattr(server.shutil, "which", lambda name: name)
+    monkeypatch.setattr(
+        server.subprocess,
+        "run",
+        lambda *args, **kw: server.subprocess.CompletedProcess([], 0, "5\n51\n"),
+    )
+    assert server.gpu_usage() == 51
