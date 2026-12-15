@@ -1,0 +1,350 @@
+import React, { useState, useEffect } from "react";
+import {
+  AppState,
+  TextInput,
+  View,
+  Alert,
+  Text,
+  Pressable,
+  Platform,
+} from "react-native";
+import * as Store from "expo-secure-store";
+import * as Auth from "expo-local-authentication";
+import * as N from "expo-notifications";
+import Constants from "expo-constants";
+
+N.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  }),
+});
+function Button({ label, action }) {
+  return (
+    <Pressable
+      onPress={action}
+      style={{
+        padding: 12,
+        minHeight: 44,
+        margin: 3,
+        backgroundColor: "#203a34",
+        borderRadius: 10,
+      }}
+    >
+      <Text style={{ color: "#85f4c7" }}>{label}</Text>
+    </Pressable>
+  );
+}
+const text = { color: "#d5dfe0", paddingVertical: 6 };
+const input = {
+  ...text,
+  borderWidth: 1,
+  borderColor: "#436056",
+  borderRadius: 8,
+  padding: 12,
+  minHeight: 46,
+};
+export function Lock({ children }) {
+  const [open, set] = useState(false);
+  async function unlock() {
+    try {
+      if (
+        (
+          await Auth.authenticateAsync({
+            promptMessage: "Unlock Harbor",
+            disableDeviceFallback: false,
+            fallbackLabel: "Use passcode",
+          })
+        ).success
+      )
+        set(true);
+      else
+        Alert.alert("Unlock required", "Use biometrics or a device passcode.");
+    } catch {
+      Alert.alert("Enable a device passcode to use Harbor.");
+    }
+  }
+  useEffect(() => {
+    unlock();
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "background") set(false);
+    });
+    return () => sub.remove();
+  }, []);
+  return open ? (
+    children
+  ) : (
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: "#101315",
+        justifyContent: "center",
+        alignItems: "center",
+      }}
+    >
+      <Button label="Unlock Harbor" action={unlock} />
+    </View>
+  );
+}
+export async function control(p, data) {
+  const key = await Store.getItemAsync(p.id);
+  if (!key) throw Error("Pair again");
+  const cancel = new AbortController(),
+    timer = setTimeout(() => cancel.abort(), 20000);
+  try {
+    const response = await fetch(p.url + "/api/v1/manage", {
+      method: data ? "POST" : "GET",
+      headers: {
+        Authorization: "Bearer " + key,
+        "Content-Type": "application/json",
+        "X-Harbor": "1",
+      },
+      body: data ? JSON.stringify(data) : undefined,
+      signal: cancel.signal,
+    });
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || "Access denied");
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+export function useAlerts(profiles, select, focus) {
+  useEffect(() => {
+    let mounted = true;
+    async function receive(response) {
+      if (!mounted || !response) return;
+      const data = response.notification.request.content.data;
+      const p = profiles.find((item) => item.id === data.profile);
+      if (!p) return;
+      if (response.actionIdentifier === "ack") {
+        try {
+          const meta = await control(p);
+          await control(p, {
+            op: "ack",
+            host: meta.host,
+            incident: data.incident,
+          });
+        } catch {
+          Alert.alert("Could not acknowledge alert");
+        }
+      }
+      select(p.id);
+      focus(data.incident);
+      await N.clearLastNotificationResponseAsync();
+    }
+    N.getLastNotificationResponseAsync().then(receive);
+    const sub = N.addNotificationResponseReceivedListener(receive);
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, [profiles]);
+}
+async function pushToken() {
+  const projectId =
+    Constants.expoConfig?.extra?.eas?.projectId ||
+    Constants.easConfig?.projectId;
+  if (!projectId)
+    throw Error("Configure this build with an Expo project ID first.");
+  if (Platform.OS === "android")
+    await N.setNotificationChannelAsync("default", {
+      name: "Server alerts",
+      importance: N.AndroidImportance.HIGH,
+      lockscreenVisibility: N.AndroidNotificationVisibility.PRIVATE,
+    });
+  if (!(await N.requestPermissionsAsync()).granted)
+    throw Error("Notifications disabled in device settings.");
+  await N.setNotificationCategoryAsync("incident", [
+    {
+      identifier: "ack",
+      buttonTitle: "Acknowledge",
+      options: { opensAppToForeground: true, isAuthenticationRequired: true },
+    },
+  ]);
+  return (await N.getExpoPushTokenAsync({ projectId })).data;
+}
+export function Controls({ profile: p, metric: m, stale, focus, save }) {
+  const [name, rename] = useState(p.name || ""),
+    [status, set] = useState(),
+    [password, secret] = useState(""),
+    [busy, working] = useState(false),
+    [message, note] = useState("");
+  async function refresh() {
+    try {
+      const next = await control(p);
+      if (m.server_id !== next.host) throw Error("Server changed");
+      set(next);
+    } catch {
+      set(null);
+      note("Controls unavailable. Refresh the server.");
+    }
+  }
+  useEffect(() => {
+    if (m?.control && !stale) refresh();
+    else set(null);
+  }, [p.id, m?.control, stale, focus]);
+  async function submit(op, c, extra = {}) {
+    if (busy || stale || !status) return;
+    working(true);
+    note("");
+    try {
+      const fresh = await control(p);
+      if (fresh.host !== m.server_id) throw Error("Server identity changed");
+      const result = await control(p, {
+        op,
+        id: c?.id,
+        host: m.server_id,
+        ticket: fresh.ticket,
+        ...extra,
+      });
+      note(
+        result.output ??
+          (op === "reboot"
+            ? "Reboot requested. Check uptime after reconnecting."
+            : "Done"),
+      );
+      if (op === "alerts") await save({ ...p, alerts: !!extra.push });
+    } catch (e) {
+      note(e.message + " · Check server state before retrying.");
+    } finally {
+      secret("");
+      await refresh();
+      working(false);
+    }
+  }
+  function confirm(op, c) {
+    Alert.alert(
+      op + " · " + (c?.name || m.host),
+      (p.name || m.host) + "\n" + p.url,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Confirm",
+          onPress: () => submit(op, c, op === "reboot" ? { password } : {}),
+        },
+      ],
+    );
+  }
+  const projects = status?.projects || [];
+  return (
+    <View>
+      <TextInput
+        style={input}
+        accessibilityLabel="Server nickname"
+        placeholder="Server nickname"
+        placeholderTextColor="#aabbbb"
+        value={name}
+        maxLength={40}
+        onChangeText={rename}
+      />
+      <Button
+        label="Save name"
+        action={() => save({ ...p, name: name.trim() })}
+      />
+      {message ? (
+        <Text selectable style={text}>
+          {message}
+        </Text>
+      ) : null}
+      {!m?.control ? (
+        <Text style={text}>
+          Read only · Enable controls in Devices on the web.
+        </Text>
+      ) : stale ? (
+        <Text style={text}>Offline · Controls unavailable</Text>
+      ) : busy ? (
+        <Text style={text}>Checking server…</Text>
+      ) : (
+        <>
+          <Button label="Refresh controls" action={refresh} />
+          {status && (
+            <>
+              <Button
+                label={p.alerts ? "Disable push alerts" : "Enable push alerts"}
+                action={async () => {
+                  try {
+                    await submit("alerts", null, {
+                      push: p.alerts ? "" : await pushToken(),
+                      profile: p.id,
+                    });
+                  } catch (e) {
+                    Alert.alert(e.message);
+                  }
+                }}
+              />
+              {Object.entries(status.incidents).map(([key, v]) => (
+                <View key={key}>
+                  <Text style={text}>{v.text}</Text>
+                  {!v.ack && (
+                    <Button
+                      label="Acknowledge"
+                      action={() => submit("ack", null, { incident: key })}
+                    />
+                  )}
+                </View>
+              ))}
+              {[...projects]
+                .sort(
+                  (a, b) =>
+                    Number("app-" + b.name === focus) -
+                    Number("app-" + a.name === focus),
+                )
+                .map((project) => (
+                  <View key={project.name}>
+                    <Text style={text}>
+                      {project.name} · {project.status}
+                    </Text>
+                    {project.containers.map((c) => (
+                      <View key={c.id}>
+                        <Text style={text}>{c.name}</Text>
+                        <View
+                          style={{ flexDirection: "row", flexWrap: "wrap" }}
+                        >
+                          <Button
+                            label="Logs"
+                            action={() => submit("logs", c)}
+                          />
+                          {(c.state === "running"
+                            ? ["stop", "restart", "pause"]
+                            : c.state === "paused"
+                              ? ["unpause"]
+                              : ["start"]
+                          ).map((op) => (
+                            <Button
+                              key={op}
+                              label={op}
+                              action={() => confirm(op, c)}
+                            />
+                          ))}
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ))}
+              {status.power && (
+                <>
+                  <TextInput
+                    secureTextEntry
+                    autoCapitalize="none"
+                    style={input}
+                    placeholder="Owner password"
+                    placeholderTextColor="#aabbbb"
+                    value={password}
+                    onChangeText={secret}
+                  />
+                  <Button
+                    label="Reboot host"
+                    action={() => confirm("reboot")}
+                  />
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </View>
+  );
+}

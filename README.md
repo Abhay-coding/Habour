@@ -1,6 +1,6 @@
 # Harbor
 
-Harbor brings server health, app shortcuts and file management into one local dashboard. The Android and iOS companion app provides read-only monitoring for multiple paired servers.
+Harbor brings server health, app shortcuts and file management into one local dashboard. The Android and iOS companion app monitors multiple paired servers. Owners can grant controls to individual phones.
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
@@ -43,9 +43,13 @@ On a fresh Debian or Ubuntu system with Python 3.11+, python3-venv and systemd, 
 
 For mobile access use a private HTTPS reverse proxy with a phone-trusted certificate, preserving the Host header and forwarding to 127.0.0.1:8787. Set `HARBOR_URL=https://your-private-name` in /etc/harbor.env and restart. Access the dashboard through that HTTPS origin for secure cookies. Keep the service off the public internet. PORT changes the listener. HARBOR_DEBUG=1 enables request method and route logging without bodies, keys or query strings.
 
+## Apps and administration
+
+Open **Apps** after owner setup. The [operations guide](docs/apps.md) covers Docker access, Compose imports, backups, updates, host power and mobile alerts. Docker, container commands and host power are individually opt-in.
+
 ## Mobile
 
-From mobile run `npm ci` then `npm start` with a compatible Expo environment. Use Devices → Pair phone on the web and scan the QR in the mobile app within two minutes. Pair each independent server separately. Pairing gives a phone read-only metrics access for 90 days. Revoke it under Devices. Forgetting a profile only clears the phone copy. The foreground app polls every 15 seconds and supports pull to refresh. Background alerts, remote controls, non-NVIDIA GPU readings and verified backup status are pending.
+From mobile run `npm ci` then `npm start` with an Expo development build that includes the native extensions. Use Devices → Pair phone on the web and scan the QR in the mobile app within two minutes. Pair each independent server separately. Pairing gives a phone read-only metrics access for 90 days. Revoke it under Devices. Forgetting a profile only clears the phone copy. The foreground app polls every 15 seconds and supports pull to refresh. Use Devices on the web to enable controls for a specific phone. Push delivery needs provider credentials. Widgets show the latest foreground check.
 
 ## Storage on Linux
 
@@ -61,14 +65,14 @@ The optional host utility accepts empty target directories directly below /mnt o
 
 ## Verification
 
-Install pytest in the Python environment. Run `python -m pytest -q test_server.py` or `sh linux-test.sh` for a temporary Linux environment. For browser tests install Chrome, run `npm ci` and `python browser_test.py`. The script creates an isolated server, exercises demo and owner flows, and writes screenshots under test-results. Mobile bundle check: run `npm run bundle` in mobile. This does not install a native binary.
+Install pytest in the Python environment. Run `python -m pytest -q test_server.py test_admin.py` or `sh linux-test.sh` for a temporary Linux environment. For browser tests install Chrome, run `npm ci` and `python browser_test.py`. The script creates an isolated server, exercises demo and owner flows, and writes screenshots under test-results. Mobile bundle check: run `npm run bundle` in mobile. This does not install a native binary.
 
 ## Reference workflow map
 
 | Reference area | Harbor path | Evidence |
 |---|---|---|
 | Owner setup and monitoring | Home → Set up server → Server details | Browser setup and session tests, API metrics |
-| Launcher and widgets | Apps → Add shortcut, Settings → Wide widget | Preferences persist. Catalog install is simulated |
+| Launcher and widgets | Apps → Add shortcut, Settings → Wide widget | Preferences persist. Catalog installs require owner setup and Docker |
 | File management | Files → folder or file → actions | Upload, archive, move, search, version and restore tests |
 | Drive management | Devices → Storage, host utility | Inventory tested. Physical media, shares and pools pending |
 | Notifications and mobile | Activity, Devices → Pair phone | Pair and revoke API tests. Physical phone checks pending |

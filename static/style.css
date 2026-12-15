@@ -681,3 +681,39 @@ video {
     background: linear-gradient(90deg, #071e24f2, #071e2466 70%, transparent);
   }
 }
+#manager h2 {
+  margin: 24px 0 12px;
+}
+#manager .grid {
+  margin-top: 0;
+}
+.product {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.product p {
+  color: var(--mute);
+  font-size: 13px;
+}
+.product .tile {
+  border-radius: 11px;
+}
+.product:nth-child(2) .tile {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+}
+textarea,
+.console {
+  font: 13px/1.6 monospace;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  color: var(--text);
+  width: 100%;
+  resize: vertical;
+}
+dialog .tools {
+  margin: 16px 0;
+}

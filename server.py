@@ -18,6 +18,7 @@ from flask import Flask, abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from admin import register
 from storage import Library
 
 
@@ -84,6 +85,7 @@ def metrics(root):
 
 def create_app(directory=None):
     app = Flask(__name__)
+    app.config["MONITOR"] = directory is None
     app.config["MAX_CONTENT_LENGTH"] = 1024**3
     base = Path(directory or os.getenv("HARBOR_HOME", ".harbor")).resolve()
     base.mkdir(exist_ok=True, parents=True, mode=0o700)
@@ -122,6 +124,8 @@ def create_app(directory=None):
     def identity():
         rec = state["auth"].get(token(), {})
         return rec.get("kind") if rec.get("until", 0) > time.time() else None
+
+    register(app, base, state, guard, identity, token, save, library)
 
     @app.before_request
     def protect():
@@ -268,6 +272,14 @@ def create_app(directory=None):
                         json.dumps(dict(url=origin, code=code))
                     ).png_data_uri(scale=6)
                 )
+            if action == "permissions":
+                for device in state["auth"].values():
+                    if device["kind"] == "phone" and device["id"] == data.get("id"):
+                        device["control"] = data.get("control") is True
+                        device.pop("push", None)
+                        save("Phone permissions updated")
+                        return jsonify(ok=True)
+                abort(404)
             if action == "revoke":
                 state["auth"] = {
                     k: v
@@ -319,6 +331,11 @@ def create_app(directory=None):
             role = identity()
             if role and action == "metrics":
                 result = metrics(library.root)
+                result.update(
+                    control=role == "owner"
+                    or state["auth"][token()].get("control", False),
+                    server_id=state["server_id"],
+                )
                 try:
                     library.check()
                 except (HTTPException, OSError):
@@ -328,7 +345,7 @@ def create_app(directory=None):
                 abort(401)
             if action == "home":
                 phones = [
-                    dict(name=v["name"], id=v["id"])
+                    dict(name=v["name"], id=v["id"], control=v.get("control", False))
                     for v in state["auth"].values()
                     if v["kind"] == "phone" and v["until"] > time.time()
                 ]

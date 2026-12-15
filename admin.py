@@ -1,0 +1,207 @@
+import json
+import re
+import secrets
+import subprocess
+import threading
+import time
+from urllib.request import Request, urlopen
+
+import psutil
+from flask import abort, jsonify, request
+from werkzeug.security import check_password_hash
+
+from catalog import require
+from engine import Engine
+
+
+def power_action(op):
+    subprocess.run(["systemctl", "--no-block", op], check=True, timeout=10)
+
+
+def push(destination, incident):
+    payload = dict(
+        to=destination["push"],
+        title="Harbor",
+        body="A server needs attention.",
+        categoryId="incident",
+        data=dict(profile=destination["profile"], incident=incident),
+    )
+    req = Request(
+        "https://exp.host/--/api/v2/push/send",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urlopen(req, timeout=8) as response:
+        return json.load(response)["data"]["status"] == "ok"
+
+
+def register(app, base, state, guard, identity, token, save, library):
+    engine = app.extensions["engine"] = Engine(base)
+    tickets = {}
+    bad = []
+    host = state.setdefault("server_id", secrets.token_hex(16))
+    state.setdefault("incidents", {})
+
+    def authorize():
+        role = identity()
+        if not role:
+            abort(401)
+        if role != "owner" and not state["auth"][token()].get("control"):
+            abort(403, "Enable phone controls on the server.")
+        return role == "owner"
+
+    def verify(password):
+        bad[:] = [t for t in bad if time.time() - t < 60]
+        if len(bad) >= 6:
+            abort(429)
+        if (
+            not isinstance(password, str)
+            or len(password) > 512
+            or not check_password_hash(state["password"], password)
+        ):
+            bad.append(time.time())
+            abort(403, "Check the owner password.")
+
+    @app.get("/api/v1/manage")
+    def overview():
+        with guard:
+            owner = authorize()
+        result = engine.overview(owner)
+        with guard:
+            authorize()
+            now = time.time()
+            for key in list(tickets):
+                if tickets[key][1] < now:
+                    tickets.pop(key)
+            ticket = secrets.token_hex(20)
+            tickets[ticket] = (token(), now + 90)
+            return jsonify(
+                **result, host=host, ticket=ticket, incidents=state["incidents"]
+            )
+
+    @app.post("/api/v1/manage")
+    def manage():
+        d = request.get_json()
+        require(isinstance(d, dict) and isinstance(d.get("op"), str))
+        op = d["op"]
+        with guard:
+            owner = authorize()
+            if d.get("host") != host:
+                abort(409, "Server identity changed.")
+            if op == "alerts" and not owner:
+                phone = state["auth"][token()]
+                if d.get("push"):
+                    require(
+                        re.fullmatch(
+                            r"(?:Exponent|Expo)PushToken\[[A-Za-z0-9_-]{1,200}\]",
+                            d["push"],
+                        )
+                    )
+                    require(re.fullmatch(r"server\d+", d.get("profile", "")))
+                    phone.update(push=d["push"], profile=d["profile"])
+                else:
+                    phone.pop("push", None)
+                save()
+                return jsonify(ok=True)
+            if op == "ack":
+                issue = state["incidents"].get(d.get("incident"))
+                if issue:
+                    issue["ack"] = True
+                save("Alert acknowledged")
+                return jsonify(ok=True)
+            if not owner and op not in (
+                "start",
+                "stop",
+                "restart",
+                "pause",
+                "unpause",
+                "logs",
+                "reboot",
+            ):
+                abort(403)
+            if op not in ("logs", "export"):
+                user, until = tickets.pop(d.get("ticket"), (None, 0))
+                if user != token() or until < time.time():
+                    abort(409, "Confirmation expired. Refresh the app list.")
+            if op in ("reboot", "poweroff", "terminal"):
+                verify(d.get("password"))
+            if op in ("reboot", "poweroff"):
+                if not engine.power:
+                    abort(403, "Host power controls are disabled.")
+                save("Requested " + op)
+                try:
+                    power_action(op)
+                except (OSError, subprocess.SubprocessError):
+                    abort(503, "Power request was rejected by the host.")
+                return jsonify(ok=True)
+        if not engine.lock.acquire(blocking=False):
+            abort(409, "Another Docker operation is in progress.")
+        try:
+            with guard:
+                authorize()
+            result = engine.perform(d, owner)
+            if op not in ("logs", "export"):
+                with guard:
+                    save(
+                        "Docker · "
+                        + op
+                        + " · "
+                        + str(d.get("name") or d.get("id", "")[:12])[:40]
+                    )
+            return jsonify(result)
+        finally:
+            engine.lock.release()
+
+    def monitor():
+        with guard:
+            phones = [
+                (k, dict(v))
+                for k, v in state["auth"].items()
+                if v.get("control") and v.get("push") and v["until"] > time.time()
+            ]
+        if engine.lock.locked():
+            return
+        problems = {}
+        if psutil.disk_usage(str(library.root)).percent >= 90:
+            problems["disk"] = "Low disk space"
+        inventory = engine.overview(False)
+        if engine.enabled and not inventory["online"]:
+            problems["docker"] = "Docker unavailable"
+        for p in inventory["projects"]:
+            if p["status"] == "Needs attention":
+                problems["app-" + p["name"]] = p["name"] + " needs attention"
+        with guard:
+            current = state["incidents"]
+            if current.keys() != problems.keys():
+                state["incidents"] = {
+                    key: current.get(key, dict(text=value, ack=False, sent=[]))
+                    for key, value in problems.items()
+                }
+                save("Server alerts updated")
+            issues = list(state["incidents"].items())
+        for key, issue in issues:
+            for k, phone in phones:
+                with guard:
+                    if (
+                        issue["ack"]
+                        or phone["id"] in issue["sent"]
+                        or state["auth"].get(k) != phone
+                    ):
+                        continue
+                if push(phone, key):
+                    with guard:
+                        issue["sent"].append(phone["id"])
+                        save()
+
+    app.extensions["monitor"] = monitor
+
+    def loop():
+        while True:
+            time.sleep(60)
+            try:
+                monitor()
+            except Exception:
+                app.logger.warning("Health monitor could not complete this check.")
+
+    if app.config.get("MONITOR"):
+        threading.Thread(target=loop, daemon=True).start()

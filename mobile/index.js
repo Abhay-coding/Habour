@@ -14,6 +14,8 @@ import {
 import { registerRootComponent } from "expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Store from "expo-secure-store";
+import { Lock, Controls, useAlerts } from "./controls";
+import { publish } from "./widgets";
 
 async function request(url, options) {
   const controller = new AbortController();
@@ -40,6 +42,8 @@ function App() {
   const [loading, setLoading] = useState(false),
     [selected, select] = useState(null);
   const lock = useRef(false);
+  const [focus, setFocus] = useState("");
+  useAlerts(profiles, select, setFocus);
   useEffect(() => {
     Store.getItemAsync("hosts")
       .then((v) => setProfiles(JSON.parse(v || "[]")))
@@ -51,6 +55,7 @@ function App() {
   }
   async function refresh() {
     setLoading(true);
+    let healthy = 0;
     await Promise.all(
       profiles.map(async (p) => {
         try {
@@ -58,6 +63,8 @@ function App() {
           const m = await request(p.url + "/api/v1/metrics", {
             headers: { Authorization: "Bearer " + key },
           });
+          if (m.disk < 90 && m.services.every((s) => s.status === "Online"))
+            healthy++;
           setResults((old) => ({ ...old, [p.id]: { m, time: Date.now() } }));
         } catch (e) {
           setResults((old) => ({
@@ -71,6 +78,14 @@ function App() {
       }),
     );
     setLoading(false);
+    if (profiles.length)
+      publish(
+        healthy +
+          "/" +
+          profiles.length +
+          " hosts healthy · " +
+          new Date().toLocaleString(),
+      ).catch(() => {});
   }
   useEffect(() => {
     refresh();
@@ -166,7 +181,7 @@ function App() {
                       <Text style={issue ? s.warn : s.green}>
                         {issue || "Online"}
                       </Text>
-                      <Text style={s.title}>{m?.host || p.url}</Text>
+                      <Text style={s.title}>{p.name || m?.host || p.url}</Text>
                       <Text style={s.text}>{p.url}</Text>
                       {m && (
                         <>
@@ -189,7 +204,9 @@ function App() {
                               {Math.round((m.capacity - m.taken) / 1073741824)}{" "}
                               GB free · {m.temp ? m.temp + "°C" : "No sensor"}
                             </Text>
-                            <Text style={s.text}>Verified backup · Not configured</Text>
+                            <Text style={s.text}>
+                              Verified backup · Not configured
+                            </Text>
                             {m.services.map((x) => (
                               <Text style={s.text} key={x.name}>
                                 {x.name} · {x.status}
@@ -197,6 +214,19 @@ function App() {
                             ))}
                           </>
                         )}
+                        <Controls
+                          profile={p}
+                          metric={m}
+                          stale={!!error || !time || Date.now() - time > 35000}
+                          focus={focus}
+                          save={(next) =>
+                            save(
+                              profiles.map((item) =>
+                                item.id === p.id ? next : item,
+                              ),
+                            )
+                          }
+                        />
                         {button("Forget server", async () => {
                           await Store.deleteItemAsync(p.id);
                           await save(profiles.filter((a) => a.id !== p.id));
@@ -237,4 +267,8 @@ const s = StyleSheet.create({
     marginTop: 18,
   },
 });
-registerRootComponent(App);
+registerRootComponent(() => (
+  <Lock>
+    <App />
+  </Lock>
+));

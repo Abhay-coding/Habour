@@ -1,0 +1,306 @@
+let panel,
+  generation = 0;
+const tool = (key, label, sym, cls = "outline") =>
+  btn("manage:" + key, label, sym, cls);
+const words = {
+  start: "Start",
+  stop: "Stop",
+  restart: "Restart",
+  pause: "Pause",
+  unpause: "Resume",
+  backup: "Back up",
+  restore: "Restore",
+  uninstall: "Uninstall",
+  reboot: "Reboot",
+  poweroff: "Shut down",
+};
+async function loadManager() {
+  const id = ++generation;
+  const target = $("#manager");
+  try {
+    const data = await api("manage");
+    if (!target.isConnected || id !== generation) return;
+    panel = data;
+    const cards = Object.entries(data.catalog).map(([name, config]) => {
+      const music = name === "navidrome",
+        db = name === "database";
+      return (
+        '<article class="card product"><div class="between"><div class="tile">' +
+        icon(music ? "music-2" : db ? "database" : "package") +
+        "</div><small>" +
+        (music || db ? "Built in" : "Custom") +
+        "</small></div><h3>" +
+        esc(music ? "Navidrome" : db ? "PostgreSQL + Adminer" : name) +
+        "</h3><p>" +
+        esc(
+          music
+            ? "Stream a personal music library."
+            : db
+              ? "Run a database with a web console."
+              : config.match(/image: (.+)/)?.[1] || "Custom source",
+        ) +
+        "</p>" +
+        tool("install/" + name, "Review install", "plus") +
+        "</article>"
+      );
+    });
+    const live = data.projects.map((p, i) =>
+      row(
+        "manage:project/" + i,
+        "boxes",
+        p.name,
+        p.status + " · " + p.containers.length + " containers",
+        p.ports.length ? "<small>" + p.ports.join(", ") + "</small>" : "",
+      ),
+    );
+    const external = data.existing.map((c, i) =>
+      row("manage:existing/" + i, "box", c.name, c.image + " · " + c.status),
+    );
+    target.innerHTML =
+      '<div class="tools">' +
+      tool("refresh", "Refresh", "refresh-cw") +
+      tool("import", "Import Compose", "file-up") +
+      tool("source", "Add source", "library") +
+      (data.power ? tool("power", "Power", "power") : "") +
+      "</div>" +
+      (!data.online
+        ? '<p class="card">' +
+          (data.enabled
+            ? "Docker is unreachable. Check the daemon and its permissions."
+            : "Docker management is off. Set HARBOR_DOCKER=1 on the server and restart Harbor to enable it.") +
+          "</p>"
+        : "") +
+      (live.length ? "<h2>Managed apps</h2>" + list(live) : "") +
+      '<h2>App catalog</h2><div class="grid">' +
+      cards.join("") +
+      "</div>" +
+      (external.length ? "<h2>Other containers</h2>" + list(external) : "") +
+      '<div class="title"><h2>Web shortcuts</h2>' +
+      btn("add", "New shortcut", "plus") +
+      "</div>";
+    icons();
+  } catch (e) {
+    target.textContent = e.message;
+  }
+}
+function project(i) {
+  const p = panel.projects[i];
+  const containers = p.containers.map((c, j) =>
+    row(
+      "manage:container/" + i + "/" + j,
+      "box",
+      c.name,
+      c.status + " · " + c.ports,
+    ),
+  );
+  const backup = p.backups.map((b) =>
+    row(
+      "manage:restore/" + i + "/" + b,
+      "history",
+      date(+b.split("-")[1]),
+      "Restore into fresh volumes",
+    ),
+  );
+  const active = p.status !== "Removed";
+  dialog(
+    p.name,
+    "<p>" +
+      esc(p.status) +
+      "</p>" +
+      (active
+        ? list(containers) +
+          '<div class="tools">' +
+          tool("update/" + i, "Edit & update", "refresh-cw") +
+          tool("export/" + i, "Export", "download") +
+          tool("backup/" + i, "Back up", "archive") +
+          tool("uninstall/" + i, "Uninstall", "trash-2") +
+          "</div>"
+        : "") +
+      "<h3>Local backups</h3>" +
+      list(backup),
+  );
+}
+function containerMenu(key, c) {
+  const actions =
+    c.state === "paused"
+      ? ["unpause"]
+      : c.state === "running"
+        ? ["restart", "stop", "pause"]
+        : ["start"];
+  dialog(
+    c.name,
+    "<p>" +
+      esc(c.image) +
+      "<br>" +
+      esc(c.status) +
+      "<br>" +
+      esc(c.ports) +
+      '</p><div class="tools">' +
+      actions.map((op) => tool(op + "/" + key, words[op])).join("") +
+      tool("logs/" + key, "Logs", "scroll-text") +
+      (panel.terminal && c.state === "running"
+        ? tool("terminal/" + key, "Terminal", "terminal")
+        : "") +
+      "</div>",
+  );
+}
+async function runAdmin(data) {
+  const target = panel;
+  const actionLabel =
+    data.op === "restore"
+      ? "Restoring into fresh volumes…"
+      : "Waiting for server…";
+  if ($(".error")) $(".error").textContent = actionLabel;
+  try {
+    const fresh = await api("manage");
+    if (fresh.host !== target.host)
+      throw Error("Server identity changed. Refresh before continuing.");
+    target.ticket = fresh.ticket;
+    const result = await api("manage", {
+      ...data,
+      host: target.host,
+      ticket: target.ticket,
+    });
+    modal.close();
+    notify(result.warning || "Request completed");
+    await refresh();
+    return result;
+  } catch (e) {
+    try {
+      const fresh = await api("manage");
+      if (fresh.host === target.host) target.ticket = fresh.ticket;
+    } catch {}
+    throw e;
+  }
+}
+async function manage(key) {
+  const [op, index, extra] = key.split("/");
+  if (op === "refresh") return loadManager();
+  if (op === "project") return project(index);
+  if (op === "power")
+    return dialog(
+      "Host power · " + m.host,
+      tool("reboot", "Reboot", "refresh-cw") +
+        tool("poweroff", "Shut down", "power"),
+    );
+  if (op === "existing" || op === "container")
+    return containerMenu(
+      index + (extra ? "/" + extra : ""),
+      extra ? panel.projects[index].containers[extra] : panel.existing[index],
+    );
+  const p = panel.projects[index];
+  const post = (data) => api("manage", { ...data, host: panel.host });
+  if (["install", "update", "export", "import", "source"].includes(op)) {
+    let value =
+      op === "install"
+        ? panel.catalog[index]
+        : op === "update" || op === "export"
+          ? (await post({ op: "export", name: p.name })).compose
+          : "";
+    if (op === "export") {
+      const url = URL.createObjectURL(new Blob([value], { type: "text/yaml" }));
+      dialog(
+        "Export " + p.name,
+        '<p>Includes environment values and passwords. Keep this file private.</p><a class="primary" download="' +
+          esc(p.name) +
+          '.yaml" href="' +
+          url +
+          '">Download YAML</a>',
+      );
+      modal.addEventListener("close", () => URL.revokeObjectURL(url), {
+        once: true,
+      });
+      return;
+    }
+    const updating = op === "update",
+      source = op === "source";
+    return dialog(
+      source
+        ? "Add catalog source"
+        : updating
+          ? "Update " + p.name
+          : "Install on " + m.host,
+      (updating
+        ? ""
+        : field(
+            "name",
+            source ? "Catalog name" : "Project name",
+            "text",
+            op === "install" ? index : "",
+          )) +
+        '<label>Compose YAML<textarea rows="12" required name="compose" spellcheck="false" placeholder="services:">' +
+        esc(value) +
+        "</textarea></label>" +
+        "<small>Review images, ports, named volumes, environment and limits (cpus, mem_limit). Ports bind to loopback. Only install trusted images.</small>" +
+        (updating
+          ? "<p>Pull new images and back up data before replacing this project. The app will briefly stop.</p>"
+          : ""),
+      source ? "Save source" : updating ? "Back up & update" : "Install app",
+      (d) =>
+        runAdmin({
+          ...d,
+          name: updating ? p.name : d.name,
+          op: source ? "source" : updating ? "update" : "install",
+        }),
+    );
+  }
+  if (["backup", "restore", "uninstall"].includes(op))
+    return dialog(
+      words[op] + " " + p.name + "?",
+      "<p>" +
+        esc(m.host) +
+        " · " +
+        (op === "restore"
+          ? "Restore " +
+            date(+extra.split("-")[1]) +
+            " to new volumes. Preserve the current data first."
+          : op === "backup"
+            ? "Stop the app briefly to capture all declared volumes."
+            : "Remove the containers. Retain backups and volumes on this host.") +
+        "</p>",
+      words[op],
+      () => runAdmin({ op, name: p.name, backup: extra }),
+    );
+  if (["poweroff", "reboot"].includes(op))
+    return dialog(
+      words[op] + " " + m.host + "?",
+      "<p>This interrupts all services on the host.</p>" +
+        field("password", "Owner password", "password"),
+      words[op],
+      (d) => runAdmin({ op, ...d }),
+    );
+  const c = extra ? p.containers[extra] : panel.existing[index];
+  if (op === "logs") {
+    const result = await post({ op, id: c.id });
+    return dialog(
+      "Logs · " + c.name,
+      '<pre class="console">' +
+        esc(result.output || "No output yet.") +
+        "</pre>" +
+        tool(key, "Refresh", "refresh-cw"),
+    );
+  }
+  if (op === "terminal")
+    return dialog(
+      "Terminal · " + c.name,
+      "<p>Run one shell command inside the container. Commands can modify its data.</p>" +
+        field("command", "Command") +
+        field("password", "Owner password", "password"),
+      "Run",
+      async (d) => {
+        const res = await runAdmin({ op, id: c.id, ...d });
+        dialog(
+          "Output",
+          '<pre class="console">' +
+            esc(res.output || "Command completed.") +
+            "</pre>",
+        );
+      },
+    );
+  return dialog(
+    words[op] + " " + c.name + "?",
+    "<p>Server · " + esc(m.host) + "</p><p>" + esc(c.image) + "</p>",
+    words[op],
+    () => runAdmin({ op, id: c.id }),
+  );
+}

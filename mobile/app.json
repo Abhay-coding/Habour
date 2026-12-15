@@ -5,12 +5,36 @@
     "version": "0.1.0",
     "ios": {
       "bundleIdentifier": "local.harbor.monitor",
+      "entitlements": {
+        "com.apple.security.application-groups": ["group.local.harbor.monitor"]
+      },
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Monitor paired home servers."
       }
     },
     "android": { "package": "local.harbor.monitor" },
     "plugins": [
+      "expo-notifications",
+      [
+        "expo-local-authentication",
+        { "faceIDPermission": "Unlock your paired Harbor servers." }
+      ],
+      "@bacons/apple-targets",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "HarborStatus",
+              "label": "Harbor",
+              "minWidth": "160dp",
+              "minHeight": "100dp",
+              "widgetCategory": "not_keyguard",
+              "resizeMode": "horizontal|vertical"
+            }
+          ]
+        }
+      ],
       "expo-secure-store",
       [
         "expo-camera",

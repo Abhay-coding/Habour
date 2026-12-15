@@ -257,6 +257,13 @@ async function action(command) {
   const [cmd, arg] = command.split(":"),
     f = activeFile,
     a = account.apps[+arg];
+  if (cmd === "manage" && !demo) return manage(arg);
+  if (cmd === "permissions") {
+    const phone = account.phones[arg];
+    await api("permissions", { id: phone.id, control: !phone.control });
+    modal.close();
+    return refresh();
+  }
   if (nav.includes(cmd)) {
     section = cmd;
     modal.close();
@@ -471,8 +478,16 @@ async function action(command) {
   }
   if (cmd === "phone")
     return dialog(
-      "Revoke access?",
-      esc(account.phones[arg].name),
+      account.phones[arg].name,
+      "<p>Controls allow logs and lifecycle actions for managed apps. Reboot also requires the owner password.</p>" +
+        btn(
+          "permissions:" + arg,
+          account.phones[arg].control
+            ? "Switch to read only"
+            : "Enable controls",
+          "smartphone",
+          "outline",
+        ),
       "Revoke",
       async () => {
         await api("revoke", { id: account.phones[arg].id });
@@ -606,7 +621,11 @@ setInterval(async () => {
     $("#health").style.color =
       health() === "All systems operational" ? "" : "#ffd396";
   }
-  if ($(".grid") && !$(".grid").contains(document.activeElement)) {
+  if (
+    section === "Home" &&
+    $(".grid") &&
+    !$(".grid").contains(document.activeElement)
+  ) {
     $(".grid").innerHTML = metrics();
     icons();
   }

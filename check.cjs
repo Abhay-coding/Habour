@@ -42,6 +42,24 @@ const { chromium } = require("playwright");
       await p.fill("[name=password]", "test-only-password");
       await click("Create owner");
       await click("Saved");
+      await click("Apps");
+      await p.getByText("App catalog").waitFor();
+      await p.waitForTimeout(5100);
+      await p.getByText("Navidrome", { exact: true }).waitFor();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.screenshot({ path: "test-results/apps" + width + ".png" });
+        if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+          throw Error("App catalog overflow");
+      }
+      await click("Review install");
+      await p.locator("textarea").waitFor();
+      await click("Close");
+      await click("Add source");
+      await p.fill("[name=name]", "sample");
+      await p.fill("textarea", "services:\n  test:\n    image: alpine:3.22");
+      await click("Save source");
+      await p.getByText("sample", { exact: true }).waitFor();
       await click("Devices");
       await click("Storage");
       await p.getByText("Disk health").waitFor();

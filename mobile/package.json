@@ -5,17 +5,29 @@
   "main": "index.js",
   "scripts": {
     "start": "expo start",
-    "bundle": "expo export --platform all"
+    "bundle": "expo export --platform all",
+    "android": "expo run:android",
+    "ios": "expo run:ios"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@bacons/apple-targets": "^3.0.7",
     "expo": "^54.0.38",
     "expo-camera": "^17.0.10",
+    "expo-constants": "~18.0.14",
+    "expo-local-authentication": "~17.0.9",
+    "expo-notifications": "~0.32.17",
     "expo-secure-store": "^15.0.8",
     "react": "^19.1.0",
-    "react-native": "^0.81.5"
+    "react-native": "^0.81.5",
+    "react-native-android-widget": "^0.26.1"
+  },
+  "overrides": {
+    "@bacons/apple-targets": {
+      "@xmldom/xmldom": "0.8.15"
+    }
   }
 }

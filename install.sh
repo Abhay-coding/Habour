@@ -8,7 +8,7 @@ if ! id harbor >/dev/null 2>&1; then
   useradd --system --home-dir /var/lib/harbor --shell /usr/sbin/nologin harbor
 fi
 install -d -m 755 /opt/harbor /opt/harbor/static
-install -m 644 server.py storage.py requirements.txt /opt/harbor/
+install -m 644 server.py storage.py admin.py catalog.py engine.py requirements.txt /opt/harbor/
 install -m 644 static/* /opt/harbor/static/
 python3 -m venv /opt/harbor/venv
 /opt/harbor/venv/bin/pip install -r /opt/harbor/requirements.txt

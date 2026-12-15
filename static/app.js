@@ -464,15 +464,18 @@ function render() {
     page.innerHTML = home();
     landscape();
   }
-  if (section === "Apps")
+  if (section === "Apps") {
     page.innerHTML =
-      apps() +
-      title("Shortcuts", "add", "New shortcut") +
+      (demo
+        ? apps() + title("Shortcuts", "add", "New shortcut")
+        : '<div id="manager">Checking Docker…</div>') +
       list(
         account.apps.map((a, i) =>
           row("edit:" + i, "pencil", a.name, a.url || "Demo app"),
         ),
       );
+    if (!demo) loadManager();
+  }
   if (section === "Files") showFiles().catch((err) => notify(err.message));
   if (section === "Devices")
     page.innerHTML =
@@ -483,7 +486,12 @@ function render() {
       list([
         row("stats", "server", m.host, health()),
         ...account.phones.map((a, i) =>
-          row("phone:" + i, "smartphone", a.name, "Paired · Read only"),
+          row(
+            "phone:" + i,
+            "smartphone",
+            a.name,
+            a.control ? "Paired · Controls enabled" : "Paired · Read only",
+          ),
         ),
         ...(demo
           ? [

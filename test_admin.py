@@ -1,0 +1,145 @@
+import json
+import socket
+
+import pytest
+import yaml
+from werkzeug.exceptions import HTTPException
+
+import admin
+import server
+from catalog import parse, preflight
+from test_server import client as client, password
+
+
+def manage(c, op, **data):
+    meta = c.get("/api/v1/manage").json
+    return c.post(
+        "/api/v1/manage",
+        json=dict(host=meta["host"], ticket=meta["ticket"], op=op, **data),
+    )
+
+
+@pytest.fixture
+def phone(client, monkeypatch):
+    qr = server.segno.make
+    payload = {}
+
+    def capture(data):
+        payload.update(json.loads(data))
+        return qr(data)
+
+    monkeypatch.setattr(server.segno, "make", capture)
+    client.post_json("qr")
+    p = client.application.test_client()
+    p.environ_base["HTTP_X_HARBOR"] = "1"
+    resp = p.post("/api/v1/pair", json=payload)
+    p.environ_base["HTTP_AUTHORIZATION"] = "Bearer " + resp.json["token"]
+    p.device = client.get("/api/v1/home").json["phones"][0]["id"]
+    assert p.get("/api/v1/manage").status_code == 403
+    client.post_json("permissions", id=p.device, control=True)
+    return p
+
+
+def test_phone_scope(client, phone, monkeypatch):
+    engine = client.application.extensions["engine"]
+    assert "catalog" not in phone.get("/api/v1/manage").json
+    assert manage(phone, "install").status_code == 403
+    assert manage(phone, "terminal").status_code == 403
+    engine.enabled = True
+    monkeypatch.setattr(
+        engine, "inventory", lambda: [dict(id="a" * 64, project="external")]
+    )
+    assert manage(phone, "stop", id="a" * 64).status_code == 403
+    client.post_json("revoke", id=phone.device)
+    assert phone.get("/api/v1/manage").status_code == 401
+
+
+def test_power_target_and_replay(client, phone, monkeypatch):
+    called = []
+    monkeypatch.setattr(admin, "power_action", called.append)
+    client.application.extensions["engine"].power = True
+    assert manage(phone, "reboot", password="bad").status_code == 403
+    assert manage(phone, "poweroff", password=password).status_code == 403
+    meta = phone.get("/api/v1/manage").json
+    request = dict(ticket=meta["ticket"], host="other", op="reboot", password=password)
+    assert phone.post("/api/v1/manage", json=request).status_code == 409
+    request["host"] = meta["host"]
+    assert phone.post("/api/v1/manage", json=request).status_code == 200
+    assert phone.post("/api/v1/manage", json=request).status_code == 409
+    assert called == ["reboot"]
+
+
+def test_push(client, phone, monkeypatch):
+    sent = []
+    monkeypatch.setattr(admin, "push", lambda device, key: sent.append(key) or True)
+    monkeypatch.setattr(
+        admin.psutil, "disk_usage", lambda _: type("Disk", (), {"percent": 95})()
+    )
+    monitor = client.application.extensions["monitor"]
+    monitor()
+    assert not sent
+    assert (
+        manage(
+            phone, "alerts", profile="server123", push="ExpoPushToken[example]"
+        ).status_code
+        == 200
+    )
+    monitor()
+    monitor()
+    assert sent == ["disk"]
+    manage(phone, "ack", incident="disk")
+    assert phone.get("/api/v1/manage").json["incidents"]["disk"]["ack"]
+
+
+def test_custom_source(client):
+    raw = "services:\n  app:\n    image: alpine:3.22\n    mem_limit: 64m\n    cpus: 0.5"
+    assert manage(client, "source", compose=raw, name="custom").status_code == 200
+    assert "custom" in client.get("/api/v1/manage").json["catalog"]
+    assert manage(client, "source", compose=raw, name="custom").status_code == 400
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "privileged: true",
+        "build: .",
+        "volumes: ['/etc:/data']",
+        "env_file: .env",
+        "environment: [PATH]",
+        "image: bad",
+        "ports: ['80:80','80:81']",
+        "environment: {KEY: '$HOME'}",
+    ],
+)
+def test_rejected_fields(field):
+    with pytest.raises(HTTPException):
+        parse("services:\n  web:\n    image: nginx\n    " + field)
+
+
+def test_conflict():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        port = sock.getsockname()[1]
+        with pytest.raises(HTTPException) as exc:
+            preflight(
+                parse(
+                    yaml.safe_dump(
+                        {
+                            "services": {
+                                "app": {"image": "nginx", "ports": [f"{port}:80"]}
+                            }
+                        }
+                    )
+                )
+            )
+        assert exc.value.code == 409
+
+
+def test_corrupt_backup(client, tmp_path):
+    engine = client.application.extensions["engine"]
+    (tmp_path / "manifest.json").write_text('{"music.tar":"invalid"}')
+    (tmp_path / "music.tar").write_bytes(b"bad")
+    with pytest.raises(HTTPException) as exc:
+        engine.verify(tmp_path)
+    assert exc.value.code == 409
