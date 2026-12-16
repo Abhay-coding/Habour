@@ -14,8 +14,9 @@ import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-import playback
-from engine import write
+from harbor import playback
+from harbor.engine import write
+from harbor.workers import REMOTE, Pool, release
 
 DEFAULTS = dict(
     focus=False,
@@ -144,9 +145,12 @@ class Scheduler:
         self.child = None
         self.scanner = None
         self.process = None
+        self.pool = Pool(self)
         for partial in self.cache.glob("*.part.mp4"):
             partial.unlink(missing_ok=True)
         for job in self.jobs:
+            if job["state"] in REMOTE:
+                release(job, "Server restarted · returning to local queue")
             if job["state"] == "Running":
                 job.update(state="Queued", reason="Resuming after restart")
 
@@ -189,6 +193,7 @@ class Scheduler:
             if owner:
                 for j, src in zip(jobs, self.jobs):
                     j["path"] = src.get("path")
+                    j["placement"] = src.get("placement", "Local server")
             return dict(
                 jobs=jobs,
                 indexed=self.state["indexed"],
@@ -262,6 +267,8 @@ class Scheduler:
             if action == "prioritize":
                 job["priority"] = 3 if job["priority"] != 3 else 1
             elif action in ("pause", "cancel"):
+                if job["state"] in REMOTE:
+                    release(job, "Stopped remotely")
                 if self.child and job["id"] == self.process:
                     self.stop_child()
                 job.update(
@@ -271,7 +278,7 @@ class Scheduler:
                 if action == "cancel" and job["kind"] == "index":
                     self.scanner = None
             elif action == "resume":
-                if job["state"] == "Running":
+                if job["state"] in ("Running", *REMOTE):
                     abort(409)
                 job.update(approved=True, state="Queued", reason="Waiting for capacity")
             else:
@@ -397,6 +404,7 @@ class Scheduler:
 
     def tick(self, now):
         with self.lock:
+            self.pool.expire(now)
             candidates = sorted(
                 (
                     j

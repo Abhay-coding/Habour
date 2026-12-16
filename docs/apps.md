@@ -2,7 +2,7 @@
 
 ## Enable the integrations
 
-Update the Python dependencies with `python -m pip install -r requirements.txt`. An existing systemd deployment needs the updated files from `install.sh`. Restart Harbor after updating. The demo uses simulated installs. Sign in as the owner for the live catalog.
+Update the Python dependencies with `python -m pip install -r requirements.txt`. An existing systemd deployment needs the updated files from `deploy/install.sh`. Restart Harbor after updating. The demo uses simulated installs. Sign in as the owner for the live catalog.
 
 Harbor runs without Docker by default. Choose each integration independently in the server environment or /etc/harbor.env.
 
@@ -56,6 +56,6 @@ Enable push alerts separately per profile. Harbor checks once a minute while run
 
 ## Validation
 
-Run `python -m pytest -q test_server.py test_admin.py` and `python browser_test.py`. To exercise real Docker operations, run `python -m pytest -q test_docker.py` with HARBOR_TEST_DOCKER=1 on a disposable engine. These tests pull images, allocate temporary ports and remove their own projects and volumes. No test issues a real host power command.
+Run `python -m pytest -q tests` and `python -m tests.browser`. To exercise real Docker operations, run `python -m pytest -q tests/test_docker.py` with HARBOR_TEST_DOCKER=1 on a disposable engine. These tests pull images, allocate temporary ports and remove their own projects and volumes. No test issues a real host power command.
 
 The native builds, real notification delivery and live host reboot remain unverified. Review the mobile dependency audit before distribution. The tested lockfile still reports high-severity advisories in image-size, postcss and tar.

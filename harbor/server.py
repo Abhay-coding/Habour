@@ -18,9 +18,9 @@ from flask import Flask, abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from admin import register
-from compute import register_compute
-from storage import Library
+from harbor.admin import register
+from harbor.compute import register_compute
+from harbor.storage import Library
 
 
 def digest(value):
@@ -238,6 +238,14 @@ def create_app(directory=None):
                         auth={},
                     )
                     pairing.clear()
+                    if action == "recover":
+                        queue = app.extensions["compute"]
+                        with queue.lock:
+                            queue.pool.invite = None
+                            queue.pool.workers.clear()
+                            queue.pool.stats.clear()
+                            queue.pool.expire(now)
+                            queue.save("Worker access reset during account recovery")
                 failures.pop()
                 state["auth"] = {
                     k: v for k, v in state["auth"].items() if v["until"] > now
@@ -259,6 +267,8 @@ def create_app(directory=None):
             if action == "logout":
                 state["auth"].pop(token())
                 pairing.clear()
+                with app.extensions["compute"].lock:
+                    app.extensions["compute"].pool.invite = None
                 save()
                 res = jsonify(ok=True)
                 res.delete_cookie("harbor")
@@ -373,7 +383,7 @@ def create_app(directory=None):
     return app
 
 
-if __name__ == "__main__":
+def main():
     from waitress import serve
 
     service = create_app()

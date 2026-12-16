@@ -503,7 +503,9 @@ function render() {
               ),
             ]
           : []),
-      ]);
+      ]) +
+      (demo ? "" : '<div id="workers"></div>');
+  if (section === "Devices" && !demo) loadWorkers();
   if (section === "Activity")
     page.innerHTML =
       (health() !== "All systems operational"

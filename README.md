@@ -20,7 +20,7 @@ cd Habour
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe server.py
+.\.venv\Scripts\python.exe -m harbor
 ```
 
 **Linux**
@@ -28,7 +28,7 @@ python -m venv .venv
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python server.py
+.venv/bin/python -m harbor
 ```
 
 Open [Harbor](http://127.0.0.1:8787) on the same machine. Keep the terminal open while the server runs.
@@ -39,13 +39,15 @@ Default data directory is `.harbor`. Keep it private. HARBOR_HOME overrides it. 
 
 ## Linux host
 
-On a fresh Debian or Ubuntu system with Python 3.11+, python3-venv and systemd, review and run `sudo sh install.sh`. It creates a dedicated harbor service account, installs under /opt/harbor, and enables harbor.service. State lives under /var/lib/harbor. Read the first setup code with `sudo journalctl -u harbor -n 20`. Access the loopback service locally or through an SSH tunnel. Use `sudo systemctl stop harbor` to stop it.
+On a fresh Debian or Ubuntu system with Python 3.11+, python3-venv and systemd, review and run `sudo sh deploy/install.sh`. It creates a dedicated harbor service account, installs under /opt/harbor, and enables harbor.service. State lives under /var/lib/harbor. Read the first setup code with `sudo journalctl -u harbor -n 20`. Access the loopback service locally or through an SSH tunnel. Use `sudo systemctl stop harbor` to stop it.
 
 For mobile access use a private HTTPS reverse proxy with a phone-trusted certificate, preserving the Host header and forwarding to 127.0.0.1:8787. Set `HARBOR_URL=https://your-private-name` in /etc/harbor.env and restart. Access the dashboard through that HTTPS origin for secure cookies. Keep the service off the public internet. PORT changes the listener. HARBOR_DEBUG=1 enables request method and route logging without bodies, keys or query strings.
 
 ## Adaptive compute
 
 Open **Activity** to approve local indexing and video jobs, set focus or quiet hours, inspect capacity trends and opt individual containers into bounded recovery. Video playback needs FFmpeg and ffprobe on the server. The [compute guide](docs/compute.md) covers setup, controls and limitations.
+
+To use a second machine, open **Devices → Pair worker** and follow the [trusted worker guide](docs/workers.md). You choose which videos to send and where to process them.
 
 ## Apps and administration
 
@@ -61,15 +63,26 @@ The web service never receives root privileges. Devices → Storage shows partit
 
 The optional host utility accepts empty target directories directly below /mnt or /srv. Run with appropriate host privileges and review the paths first. It does not partition or format disks.
 
-- `python3 harbor-storage.py mount /mnt/data` mounts an existing fstab entry such as a USB partition, NFS or CIFS share. Use `unmount` after stopping Harbor.
-- `python3 harbor-storage.py pool /mnt/pool /mnt/a /mnt/b` combines already mounted branches using mergerfs.
-- `python3 harbor-storage.py cloud /mnt/cloud photos:` uses a preconfigured rclone remote. Check rename, permissions and offline behavior with disposable data first.
-- `sudo python3 harbor-storage.py health | sudo tee /run/harbor-smart.json` collects a point-in-time smartctl report. Refresh manually or with a host timer. Unsupported devices show unknown.
+- `python3 scripts/harbor-storage.py mount /mnt/data` mounts an existing fstab entry such as a USB partition, NFS or CIFS share. Use `unmount` after stopping Harbor.
+- `python3 scripts/harbor-storage.py pool /mnt/pool /mnt/a /mnt/b` combines already mounted branches using mergerfs.
+- `python3 scripts/harbor-storage.py cloud /mnt/cloud photos:` uses a preconfigured rclone remote. Check rename, permissions and offline behavior with disposable data first.
+- `sudo python3 scripts/harbor-storage.py health | sudo tee /run/harbor-smart.json` collects a point-in-time smartctl report. Refresh manually or with a host timer. Unsupported devices show unknown.
 - For SMB install Samba, configure an authenticated Samba account named harbor and add `include = /var/lib/harbor/samba.conf` in the Samba configuration after creating a share. Files → top-level folder → Share via SMB generates a read-only section. Review with testparm and reload Samba after every change, including removal. Do not reuse a removed share path before reload. Do not expose SMB to the internet.
+
+## Project layout
+
+| Directory | Contents |
+|---|---|
+| [harbor](harbor/) | Python service, scheduler, worker agent and bundled web dashboard |
+| [mobile](mobile/) | Android and iOS companion app |
+| [deploy](deploy/) | Linux installer and systemd unit |
+| [scripts](scripts/) | Host storage tools and Linux test runner |
+| [tests](tests/) | Python tests and browser checks |
+| [docs](docs/) | Setup guides and screenshots |
 
 ## Verification
 
-Install pytest in the Python environment. Run `python -m pytest -q test_server.py test_admin.py` or `sh linux-test.sh` for a temporary Linux environment. For browser tests install Chrome, run `npm ci` and `python browser_test.py`. The script creates an isolated server, exercises demo and owner flows, and writes screenshots under test-results. Mobile bundle check: run `npm run bundle` in mobile. This does not install a native binary.
+Install pytest in the Python environment. Run `python -m pytest -q tests` or `sh scripts/linux-test.sh` for a temporary Linux environment. For browser tests install Chrome, run `npm ci --prefix tests/browser` and `python -m tests.browser`. The script creates an isolated server, exercises demo and owner flows, and writes screenshots under test-results. Mobile bundle check: run `npm run bundle` in mobile. This does not install a native binary.
 
 ## Reference workflow map
 
@@ -81,4 +94,4 @@ Install pytest in the Python environment. Run `python -m pytest -q test_server.p
 | Drive management | Devices → Storage, host utility | Inventory tested. Physical media, shares and pools pending |
 | Notifications and mobile | Activity, Devices → Pair phone | Pair and revoke API tests. Physical phone checks pending |
 
-Full comparison against a running CasaOS v0.4.15 reference remains open. Harbor is an original interface. Lucide and Manrope licenses are in static.
+Full comparison against a running CasaOS v0.4.15 reference remains open. Harbor is an original interface. Lucide and Manrope licenses are in [harbor/static](harbor/static/).

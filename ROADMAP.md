@@ -31,6 +31,8 @@ Complete each row with evidence before checking it off. [Implementation and test
 
 **04 · Implementation available, hardware checks open.** [Operations guide](docs/apps.md). Windows and Ubuntu passed 29 backend tests. Docker Desktop passed two disposable project tests with a media server, database export, failed and successful updates, verified volume restore and removal. Chrome checks cover the owner catalog. Mobile bundles and Android prebuild succeeded. Physical pairing, push delivery, widgets, biometrics and actual Linux reboot recovery still need device tests. Power dispatch was simulated. The separate 03a and 04a milestones remain open.
 
+**06 · In progress.** [Trusted workers](docs/workers.md) support pairing, availability windows, power limits, manual video handoff and local fallback. Loopback conversion and late-result rejection are covered. Remaining work includes automatic ranking, the device map, a real two-machine HTTPS trial and physical wake testing.
+
 **Next verification** — Compare with a running CasaOS reference, inventory target hardware and apps, run the first-time usability trial, pair physical phones with two HTTPS hosts and test a disconnected host. Verify service startup after reboot, physical disks, SMART, Samba, cloud drives and pooling on disposable storage. NVIDIA utilization is optional and tested with simulated readings. Verified backup readings depend on 03a. 03a is a separate milestone.
 
 | Done | Milestone | Deliver | Pass when |

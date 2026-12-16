@@ -5,11 +5,10 @@ import pytest
 import yaml
 from werkzeug.exceptions import HTTPException
 
-import admin
-import server
-from catalog import parse, preflight
-from test_server import client as client
-from test_server import password
+from harbor import admin, server
+from harbor.catalog import parse, preflight
+from tests.test_server import client as client
+from tests.test_server import password
 
 
 def manage(c, op, **data):

@@ -10,7 +10,7 @@ StateDirectory=harbor
 StateDirectoryMode=0700
 Environment=HARBOR_HOME=/var/lib/harbor
 EnvironmentFile=-/etc/harbor.env
-ExecStart=/opt/harbor/venv/bin/python server.py
+ExecStart=/opt/harbor/venv/bin/python -m harbor
 UMask=0077
 PrivateTmp=true
 NoNewPrivileges=true

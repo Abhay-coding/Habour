@@ -260,6 +260,7 @@ async function action(command) {
     a = account.apps[+arg];
   if (cmd === "manage" && !demo) return manage(arg);
   if (cmd === "compute" && !demo) return computeAction(arg);
+  if (cmd === "pool" && !demo) return poolAction(arg);
   if (cmd === "permissions") {
     const phone = account.phones[arg];
     await api("permissions", { id: phone.id, control: !phone.control });

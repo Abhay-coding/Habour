@@ -7,7 +7,7 @@ from pathlib import Path
 
 from waitress import create_server
 
-from server import create_app
+from harbor.server import create_app
 
 with tempfile.TemporaryDirectory() as directory:
     os.environ.pop("HARBOR_URL", None)
@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as directory:
     http = create_server(app, host="127.0.0.1", port=0)
     threading.Thread(target=http.run, daemon=True).start()
     subprocess.run(
-        ["node", "check.cjs"],
+        ["node", str(Path(__file__).with_name("check.cjs"))],
         check=True,
         env=dict(
             os.environ,

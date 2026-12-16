@@ -11,8 +11,8 @@ import pytest
 import yaml
 from werkzeug.exceptions import HTTPException
 
-import recovery
-from engine import Engine, docker
+from harbor import recovery
+from harbor.engine import Engine, docker
 
 
 def test_health_recovery(engine):
@@ -43,7 +43,7 @@ def test_health_recovery(engine):
         "300",
     )
     try:
-        from storage import Library
+        from harbor.storage import Library
 
         lib = Library(engine.base)
         rules = {cid: dict(attempts=0, due=0)}

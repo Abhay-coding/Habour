@@ -7,8 +7,9 @@ import time
 
 from flask import abort, jsonify, request, send_file
 
-import playback
-from scheduler import Scheduler, settings
+from harbor import playback
+from harbor.scheduler import Scheduler, settings
+from harbor.workers import register_workers
 
 
 def register_compute(app, base, guard, state, identity, library, metrics):
@@ -19,6 +20,8 @@ def register_compute(app, base, guard, state, identity, library, metrics):
         with guard:
             if identity() != "owner":
                 abort(401)
+
+    register_workers(app, q, owner)
 
     @app.get("/api/v1/compute")
     def compute_overview():

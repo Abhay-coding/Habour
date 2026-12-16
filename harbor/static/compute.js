@@ -34,6 +34,9 @@ function jobCard(job) {
     (index ? " · " + job.count + " files" : "") +
     '</small></div></div><div class="tools">' +
     controls +
+    (!index && ["Suggested", "Queued", "Waiting", "Paused"].includes(job.state)
+      ? workerButton("choose/" + job.id, "Send to worker", "laptop")
+      : "") +
     "</div></article>"
   );
 }
@@ -320,7 +323,10 @@ function videoPlan(f) {
         res.recipe.mode === "remux" ? "Repackage video" : "Convert video",
         "<p>" +
           esc(res.recipe.reason) +
-          "</p><p>Open Activity to track progress and play the finished file.</p>",
+          "</p><p>Open Activity to track progress and play the finished file.</p>" +
+          (approve
+            ? workerButton("choose/" + res.id, "Send to worker", "laptop")
+            : ""),
         approve ? "Approve & view queue" : "View queue",
         async () => {
           if (approve) await computePost("resume", { id: res.id });

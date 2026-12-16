@@ -61,6 +61,58 @@ const { chromium } = require("playwright");
       await click("Save source");
       await p.getByText("sample", { exact: true }).waitFor();
       await click("Devices");
+      await click("Pair worker");
+      await p.getByText("Pair a worker", { exact: true }).waitFor();
+      const agent = await browser.newContext();
+      const endpoint = new URL("/api/v1/worker/", p.url()).href;
+      const pair = await agent.request.post(endpoint + "pair", {
+        headers: { "X-Harbor": "1" },
+        data: {
+          name: "Studio PC",
+          code: await p.locator("dialog pre").last().textContent(),
+        },
+      });
+      if (!pair.ok()) throw Error("Pairing failed");
+      const headers = {
+        "X-Harbor": "1",
+        Authorization: "Bearer " + (await pair.json()).token,
+      };
+      const stats = {
+        cores: 8,
+        cpu: 12,
+        ram: 4096,
+        free: 5368709120,
+        arch: "x64",
+        ffmpeg: true,
+        hot: false,
+        battery: false,
+      };
+      await agent.request.post(endpoint + "poll", { headers, data: stats });
+      await click("Done");
+      const studio = p.getByRole("button", { name: /Studio PC/ });
+      await studio.waitFor();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+          throw Error("Worker layout overflow");
+      }
+      await studio.click();
+      await p.fill("[name=start]", "7");
+      await click("Save availability");
+      await p.locator("dialog").waitFor({ state: "hidden" });
+      await studio.click();
+      if ((await p.inputValue("[name=start]")) !== "7")
+        throw Error("Policy did not persist");
+      await click("Revoke worker");
+      await click("Revoke access");
+      await studio.waitFor({ state: "hidden" });
+      if (
+        (
+          await agent.request.post(endpoint + "poll", { headers, data: stats })
+        ).status() !== 401
+      )
+        throw Error("Revoked worker still connected");
+      await agent.close();
       await click("Storage");
       await p.getByText("Disk health").waitFor();
       await click("Close");

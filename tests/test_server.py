@@ -3,8 +3,8 @@ import zipfile
 
 import pytest
 
-import server
-from server import create_app
+from harbor import server
+from harbor.server import create_app
 
 password = "long testing password"
 

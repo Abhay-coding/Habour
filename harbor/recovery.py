@@ -5,7 +5,7 @@ import time
 
 from werkzeug.exceptions import HTTPException
 
-from engine import docker
+from harbor.engine import docker
 
 BACKOFF = (60, 120, 240)
 STABLE = 300

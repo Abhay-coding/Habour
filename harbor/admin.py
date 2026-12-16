@@ -11,9 +11,9 @@ import psutil
 from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
-from catalog import require
-from engine import Engine
-from recovery import recover
+from harbor.catalog import require
+from harbor.engine import Engine
+from harbor.recovery import recover
 
 
 def power_action(op):

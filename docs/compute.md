@@ -31,4 +31,4 @@ Stopping a container through Harbor disables its rule. Paused containers, ambigu
 
 ## Verification
 
-Run `python -m pytest -q test_server.py test_admin.py test_compute.py` followed by `python browser_test.py`. With FFmpeg and ffprobe installed, the tests generate short disposable videos and exercise real conversion, byte ranges and browser decoding. The media integration test skips when the tools are unavailable. Use the [isolated Docker test instructions](apps.md#validation) for the container recovery check. No third-party media is required.
+Run `python -m pytest -q tests` followed by `python -m tests.browser`. With FFmpeg and ffprobe installed, the tests generate short disposable videos and exercise real conversion, byte ranges and browser decoding. The media integration test skips when the tools are unavailable. Use the [isolated Docker test instructions](apps.md#validation) for the container recovery check. No third-party media is required.

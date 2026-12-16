@@ -4,13 +4,11 @@ import time
 
 import pytest
 
-import playback
-import recovery
-import scheduler
-from scheduler import DEFAULTS, Scheduler, blocked, forecast
-from test_admin import manage
-from test_admin import phone as phone
-from test_server import client as client
+from harbor import playback, recovery, scheduler
+from harbor.scheduler import DEFAULTS, Scheduler, blocked, forecast
+from tests.test_admin import manage
+from tests.test_admin import phone as phone
+from tests.test_server import client as client
 
 CLIENT = dict(
     codecs=["h264", "aac"], types=["video/mp4"], height=1080, width=1920, kbps=10000

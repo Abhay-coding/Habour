@@ -13,7 +13,7 @@ import yaml
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-from catalog import bindings, catalog, parse, preflight, require, slug
+from harbor.catalog import bindings, catalog, parse, preflight, require, slug
 
 
 def docker(*args, stdin=None, stdout=None, timeout=120):
