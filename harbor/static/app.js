@@ -275,6 +275,7 @@ function login(mode) {
   );
 }
 async function start() {
+  if (location.hash.startsWith("#receive/")) return receiveFile();
   const s = await api("status");
   if (s.setup) preview();
   else if (s.signed) await refresh();

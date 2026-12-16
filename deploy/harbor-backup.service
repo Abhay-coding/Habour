@@ -1,0 +1,18 @@
+[Unit]
+Description=Back up and verify Harbor
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=harbor
+Group=harbor
+WorkingDirectory=/opt/harbor
+Environment=HARBOR_HOME=/var/lib/harbor
+EnvironmentFile=-/etc/harbor.env
+EnvironmentFile=/etc/harbor-backup.env
+ExecStart=/opt/harbor/venv/bin/python -m harbor.backup run
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true

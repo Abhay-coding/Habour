@@ -33,6 +33,8 @@ Complete each row with evidence before checking it off. [Implementation and test
 
 **06 · Software implemented, hardware checks open.** [Trusted workers](docs/workers.md) support pairing, availability windows, power limits, manual video handoff and local fallback. Loopback conversion and late-result rejection are covered. Automatic ranking, per-job permission lists, worker failover and the interactive device map are implemented. A real two-machine HTTPS trial and physical wake testing remain open.
 
+**03a and 04a · In progress.** [Personal cloud](docs/cloud.md) adds opt-in encrypted daily recovery kits with restore checks, bulk-change detection, conflict-preserving offline folder sync, resumable camera uploads, folder albums, expiring file links, a device inbox and temporary text transfers. Physical camera and network checks, background operation, filesystem snapshots and a graphical recovery wizard remain open.
+
 **07 · In progress.** [Release and recovery](docs/release.md) covers household roles, private HTTPS, an independent heartbeat, hardware checks, staged upgrades and offline recovery. A clean-directory restore has been exercised with files, permissions and a disposable Docker app. Real-host rollback, cellular access, CasaOS parity and hardware usability trials remain open.
 
 **Current verification** — 62 Windows tests passed including three disposable Docker checks. Ubuntu passed 59 and skipped the Docker checks. Chrome exercised job approval, the worker map and household login at responsive widths. Android and iOS JavaScript bundles exported. Native iOS signing still needs APPLE_TEAM_ID. The upgrade test simulates systemd. The HTTPS worker trial used loopback.

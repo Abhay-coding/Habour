@@ -862,3 +862,29 @@ video {
   text-align: right;
   overflow-wrap: anywhere;
 }
+#timeline {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+}
+#timeline h3 {
+  grid-column: 1/-1;
+}
+.photo {
+  padding: 0;
+  display: grid;
+  grid-template-rows: auto 44px;
+  overflow: hidden;
+  background: var(--panel);
+}
+.photo img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.photo span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding: 0 8px;
+}

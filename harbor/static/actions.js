@@ -89,6 +89,10 @@ async function showFiles() {
     btn("root", "Library", "folder", "outline") +
     btn("versions", "Versions", "history") +
     btn("trash", "Trash", "trash-2") +
+    (demo
+      ? ""
+      : btn("gallery", "Photos", "images") +
+        btn("links", "Shared files", "link")) +
     btn("storage", "Drives", "hard-drive") +
     "</div>" +
     '<div class="tools">' +
@@ -189,6 +193,7 @@ function fileMenu(f) {
             "share-2",
           )
         : "") +
+      (!demo && !f.dir ? btn("sendFile", "Share file", "send") : "") +
       btn("move", "Move or rename", "move") +
       btn("archive", "Create ZIP", "archive") +
       btn("delete", "Move to trash", "trash") +
@@ -261,6 +266,13 @@ async function action(command) {
   if (cmd === "manage" && !demo) return manage(arg);
   if (cmd === "compute" && !demo) return computeAction(arg);
   if (cmd === "pool" && !demo) return poolAction(arg);
+  if (cmd === "gallery") return gallery();
+  if (cmd === "sendFile") return shareFile(f);
+  if (cmd === "links") return sharedFiles();
+  if (cmd === "withdraw") {
+    await api("links", { revoke: arg });
+    return sharedFiles();
+  }
   if (cmd === "house") return household(arg);
   if (cmd === "readiness") return readiness();
   if (cmd === "reload") return refresh();
@@ -480,11 +492,25 @@ async function action(command) {
       '<img alt="Pairing code" src="' + qr.image + '">',
     );
   }
+  if (cmd === "clip") {
+    const phone = account.phones[arg];
+    return dialog(
+      "Send text to " + phone.name,
+      '<label>Paste text<textarea name="text" required maxlength="4096" autocomplete="off"></textarea></label><p>Available once for two minutes. Tap Receive text on that phone.</p>',
+      "Send text",
+      async (d) => {
+        await api("clipboard", { device: phone.id, text: d.text });
+        modal.close();
+        notify("Text ready on phone");
+      },
+    );
+  }
   if (cmd === "phone") {
     const phone = account.phones[arg];
     return dialog(
       phone.name,
       accessOptions(phone.role, true) +
+        btn("clip:" + arg, "Send text", "clipboard") +
         btn("disconnect:" + arg, "Revoke phone", "unlink"),
       "Save access",
       async (data) => {

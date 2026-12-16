@@ -11,6 +11,7 @@ import psutil
 from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
+from harbor.backup import status as backup_status
 from harbor.catalog import require
 from harbor.engine import Engine
 from harbor.recovery import recover
@@ -119,7 +120,11 @@ def register(app, base, state, guard, identity, token, save, library):
                         )
                     )
                     require(re.fullmatch(r"server\d+", d.get("profile", "")))
-                    phone.update(push=d["push"], profile=d["profile"])
+                    phone.update(
+                        push=d["push"],
+                        profile=d["profile"],
+                        quiet=d.get("quiet") is True,
+                    )
                 else:
                     phone.pop("push", None)
                 save()
@@ -200,6 +205,9 @@ def register(app, base, state, guard, identity, token, save, library):
         if engine.lock.locked():
             return
         problems = {}
+        protection = backup_status(base)["status"]
+        if protection not in ("Not configured", "Verified"):
+            problems["backup"] = protection
         if psutil.disk_usage(str(library.root)).percent >= 90:
             problems["disk"] = "Low disk space"
         if not engine.lock.acquire(blocking=False):
@@ -238,7 +246,11 @@ def register(app, base, state, guard, identity, token, save, library):
             for k, phone in phones:
                 with guard:
                     if (
-                        issue["ack"]
+                        (
+                            phone.get("quiet")
+                            and time.localtime().tm_hour not in range(7, 22)
+                        )
+                        or issue["ack"]
                         or phone["id"] in issue["sent"]
                         or state["auth"].get(k) != phone
                     ):

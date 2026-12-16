@@ -160,6 +160,13 @@ async function readiness() {
   const rows = [
     ["Processor", d.system + " · " + d.arch + " · " + d.cores + " cores"],
     ["Memory", size(d.ram)],
+    [
+      "Backup",
+      (m.backup?.status || "Not configured") +
+        (m.backup?.verified
+          ? " · Last verified " + date(m.backup.verified)
+          : ""),
+    ],
     ["Library", size(d.free) + " free"],
     ["GPU usage", d.gpu == null ? "Unavailable" : d.gpu + "%"],
     [

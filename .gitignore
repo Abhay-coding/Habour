@@ -15,6 +15,10 @@
 /SETUP.txt
 /samba.conf
 harbor.env
+harbor-backup.env
+restic-password
+/backup.json
+/last-inventory.json
 .env
 .env.*
 !.env.example

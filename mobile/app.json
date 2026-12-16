@@ -36,6 +36,7 @@
         }
       ],
       "expo-secure-store",
+      ["expo-media-library", {"photosPermission":"Copy your selected photos and videos to your trusted Harbor server.","granularPermissions":["photo","video"]}],
       [
         "expo-camera",
         {

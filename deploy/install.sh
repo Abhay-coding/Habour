@@ -34,5 +34,10 @@ else
   sed "s|/opt/harbor|$stage|g" deploy/harbor.service > "$stage/harbor.service"
   switch_release "$stage/harbor.service"
 fi
+if [ "${1:-}" != rollback ]; then
+  sed "s|/opt/harbor|$stage|g" deploy/harbor-backup.service > "$stage/harbor-backup.service"
+  install -m 644 "$stage/harbor-backup.service" deploy/harbor-backup.timer /etc/systemd/system/
+  systemctl daemon-reload
+fi
 systemctl enable harbor
 echo "Loopback service on port $port. Read the setup code with sudo journalctl -u harbor -n 20."

@@ -15,6 +15,7 @@ import { registerRootComponent } from "expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Store from "expo-secure-store";
 import { Lock, Controls, useAlerts } from "./controls";
+import { Cloud } from "./cloud";
 import { publish } from "./widgets";
 
 async function request(url, options) {
@@ -205,7 +206,13 @@ function App() {
                               GB free · {m.temp ? m.temp + "°C" : "No sensor"}
                             </Text>
                             <Text style={s.text}>
-                              Verified backup · Not configured
+                              Backup · {m.backup?.status || "Not configured"}
+                              {m.backup?.verified
+                                ? " · Last verified " +
+                                  new Date(
+                                    m.backup.verified * 1000,
+                                  ).toLocaleString()
+                                : ""}
                             </Text>
                             {m.services.map((x) => (
                               <Text style={s.text} key={x.name}>
@@ -214,6 +221,16 @@ function App() {
                             ))}
                           </>
                         )}
+                        <Cloud
+                          key={p.id}
+                          profile={p}
+                          metric={m}
+                          button={button}
+                          text={s.text}
+                          offline={
+                            !!error || !time || Date.now() - time > 35000
+                          }
+                        />
                         <Controls
                           profile={p}
                           metric={m}
@@ -228,6 +245,7 @@ function App() {
                           }
                         />
                         {button("Forget server", async () => {
+                          await Store.deleteItemAsync("camera." + p.id);
                           await Store.deleteItemAsync(p.id);
                           await save(profiles.filter((a) => a.id !== p.id));
                         })}

@@ -59,7 +59,7 @@ def transfer(op, home, kit):
             if linked(home / "state.json") or not (home / "Library").is_dir():
                 raise ValueError("Expected an initialized internal library")
             state = json.loads((home / "state.json").read_text("utf8"))
-            state.update(auth={}, incidents={})
+            state.update(auth={}, incidents={}, links={})
             state.pop("server_id", None)
             data = stage / "data"
             data.mkdir(parents=True, mode=0o700)

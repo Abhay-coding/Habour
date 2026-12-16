@@ -206,7 +206,8 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
             ? "Reboot requested. Check uptime after reconnecting."
             : "Done"),
       );
-      if (op === "alerts") await save({ ...p, alerts: !!extra.push });
+      if (op === "alerts")
+        await save({ ...p, alerts: !!extra.push, quiet: !!extra.quiet });
     } catch (e) {
       note(e.message + " · Check server state before retrying.");
     } finally {
@@ -276,6 +277,26 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                   }
                 }}
               />
+              {p.alerts && (
+                <Button
+                  label={
+                    p.quiet
+                      ? "Disable quiet hours"
+                      : "Mute alerts 22:00–07:00 server time"
+                  }
+                  action={async () => {
+                    try {
+                      await submit("alerts", null, {
+                        push: await pushToken(),
+                        profile: p.id,
+                        quiet: !p.quiet,
+                      });
+                    } catch (e) {
+                      Alert.alert(e.message);
+                    }
+                  }}
+                />
+              )}
               {status.compute?.jobs
                 .filter(
                   (j) =>

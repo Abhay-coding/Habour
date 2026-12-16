@@ -19,6 +19,8 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from harbor.admin import register
+from harbor.backup import status as backup_status
+from harbor.cloud import register_cloud
 from harbor.compute import register_compute
 from harbor.storage import Library
 
@@ -138,6 +140,7 @@ def create_app(directory=None):
         return rec.get("kind") if rec.get("until", 0) > time.time() else None
 
     register(app, base, state, guard, identity, token, save, library)
+    register_cloud(app, state, library, guard, identity, token, save, origin)
     register_compute(app, base, guard, state, identity, library, metrics)
 
     @app.before_request
@@ -264,6 +267,8 @@ def create_app(directory=None):
                     pairing.clear()
                     if action == "recover":
                         state["members"] = {}
+                        state["links"] = {}
+                        app.extensions["clips"].clear()
                         queue = app.extensions["compute"]
                         with queue.lock:
                             queue.pool.invite = None
@@ -378,6 +383,12 @@ def create_app(directory=None):
                     for k, v in state["auth"].items()
                     if not (v["kind"] == "phone" and v["id"] == data.get("id"))
                 }
+                state["links"] = {
+                    key: v
+                    for key, v in state.get("links", {}).items()
+                    if v["device"] != data.get("id")
+                }
+                app.extensions["clips"].pop(str(data.get("id")),None)
                 save("Phone access revoked")
             elif action == "prefs":
                 state["prefs"] = {
@@ -434,6 +445,7 @@ def create_app(directory=None):
                         if role == "phone"
                         else role,
                     ),
+                    backup=backup_status(base),
                     server_id=state["server_id"],
                 )
                 try:
