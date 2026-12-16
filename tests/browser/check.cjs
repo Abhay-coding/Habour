@@ -61,6 +61,16 @@ const { chromium } = require("playwright");
       await click("Save source");
       await p.getByText("sample", { exact: true }).waitFor();
       await click("Devices");
+      await click("Server checks");
+      await p.getByText("HTTPS address", { exact: true }).waitFor();
+      await click("Close");
+      await click("Household");
+      await click("Add member");
+      await p.fill("[name=name]", "Jamie");
+      await p.fill("[name=password]", "test-household-password");
+      await click("Create account");
+      await p.getByText("viewer", { exact: true }).waitFor();
+      await click("Close");
       await click("Pair worker");
       await p.getByText("Pair a worker", { exact: true }).waitFor();
       const agent = await browser.newContext();
@@ -89,12 +99,47 @@ const { chromium } = require("playwright");
       };
       await agent.request.post(endpoint + "poll", { headers, data: stats });
       await click("Done");
-      const studio = p.getByRole("button", { name: /Studio PC/ });
+      const studio = p
+        .locator(".topology")
+        .getByRole("button", { name: /Studio PC/ });
       await studio.waitFor();
       for (const width of [1440, 768, 360]) {
         await p.setViewportSize({ width, height: 900 });
         if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
           throw Error("Worker layout overflow");
+        await p
+          .locator(".topology")
+          .screenshot({ path: "test-results/map" + width + ".png" });
+      }
+      if (process.env.TEST_PLAY) {
+        const planned = await p.request.post(
+          new URL("/api/v1/compute", p.url()).href,
+          {
+            headers: { "X-Harbor": "1" },
+            data: {
+              op: "plan",
+              path: "sample.mp4",
+              client: { codecs: ["h264"], types: ["video/mp4"], width: 144 },
+            },
+          },
+        );
+        if (!planned.ok()) throw Error("Could not queue sample");
+        await click("Activity");
+        await click("Send to worker");
+        await click("Choose automatically");
+        await p.locator("dialog input[type=checkbox]").check();
+        await click("Approve & schedule");
+        await p
+          .locator(".work")
+          .getByText(/Assigned.*estimated/)
+          .waitFor();
+        await click("Pause");
+        await p
+          .locator(".work")
+          .getByText(/Paused/)
+          .waitFor();
+        await click("Devices");
+        await p.getByText("Placement history").waitFor();
       }
       await studio.click();
       await p.fill("[name=start]", "7");
@@ -169,6 +214,23 @@ const { chromium } = require("playwright");
       await click("Customize");
       await click("Sign out");
       await p.getByText("Welcome back").waitFor();
+      await click("Use recovery key");
+      await p.getByText("Recover account", { exact: true }).waitFor();
+      await click("Close");
+      await click("Sign in");
+      await p.fill("[name=member]", "Jamie");
+      await p.fill("[name=password]", "test-household-password");
+      await p.locator("dialog .primary").click();
+      await p.getByText("Jamie · viewer").waitFor();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p
+          .locator("main")
+          .screenshot({ path: "test-results/house" + width + ".png" });
+        if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+          throw Error("Household overflow");
+      }
+      await click("Sign out");
     }
     console.log("Browser flows passed");
   } finally {

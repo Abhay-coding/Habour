@@ -36,14 +36,16 @@ with tempfile.TemporaryDirectory() as directory:
         )
     http = create_server(app, host="127.0.0.1", port=0)
     threading.Thread(target=http.run, daemon=True).start()
-    subprocess.run(
-        ["node", str(Path(__file__).with_name("check.cjs"))],
-        check=True,
-        env=dict(
-            os.environ,
-            PORT=str(http.effective_port),
-            TEST_SETUP_CODE=app.config["SETUP_CODE"],
-            TEST_PLAY="yes" if media else "",
-        ),
-    )
-    app.extensions["compute"].db.close()
+    try:
+        subprocess.run(
+            ["node", str(Path(__file__).with_name("check.cjs"))],
+            check=True,
+            env=dict(
+                os.environ,
+                PORT=str(http.effective_port),
+                TEST_SETUP_CODE=app.config["SETUP_CODE"],
+                TEST_PLAY="yes" if media else "",
+            ),
+        )
+    finally:
+        app.extensions["compute"].db.close()

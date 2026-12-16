@@ -28,15 +28,37 @@ async function loadWorkers() {
   const target = $("#workers");
   if (!target) return;
   try {
-    const { workers } = await api("workers");
+    const { workers, local, history } = await api("workers");
     if (!target.isConnected) return;
     target.innerHTML =
       '<div class="title"><h2>Trusted workers</h2>' +
       workerButton("pair", "Pair worker", "plus", "") +
       "</div>" +
       (workers.length
-        ? list(workers.map(workerLine))
-        : '<div class="card"><h3>Share video processing</h3><p class="muted">Pair a computer, then choose which video jobs it can run. Files stay here until you send a job.</p></div>');
+        ? '<div class="topology" aria-label="Device map">' +
+          row(
+            "Activity",
+            "server",
+            m.host,
+            "Local server · " + (local.join(", ") || "Idle"),
+          ) +
+          '<div class="branches">' +
+          workers.map(workerLine).join("") +
+          "</div></div>"
+        : '<div class="card"><h3>Share video processing</h3><p class="muted">Pair a computer, then choose which video jobs it can run. Files stay here until you send a job.</p></div>') +
+      (history.length
+        ? "<h3>Placement history</h3>" +
+          list(
+            history.map((h) =>
+              row(
+                "Activity",
+                "route",
+                h.text,
+                h.kind + " · " + date(h.at) + " · " + h.job.slice(0, 6),
+              ),
+            ),
+          )
+        : "");
     icons();
   } catch (error) {
     target.textContent = error.message;
@@ -64,7 +86,10 @@ async function poolAction(command) {
   if (op === "choose") {
     return dialog(
       "Choose a worker",
-      "<p>Only the selected computer receives this video.</p>" +
+      (workers.length
+        ? workerButton("auto/" + id, "Choose automatically", "route", "primary")
+        : "") +
+        "<p>Or send this video to one computer.</p>" +
         (workers.length
           ? list(
               workers.map((w) =>
@@ -78,6 +103,27 @@ async function poolAction(command) {
               ),
             )
           : btn("Devices", "Pair a worker in Devices", "laptop", "primary")),
+    );
+  }
+  if (op === "auto") {
+    const task = (await api("compute")).jobs.find((j) => j.id === id);
+    if (!task) throw Error("Job is no longer available.");
+    return dialog(
+      "Automatic placement",
+      "<p>" +
+        esc(task.path) +
+        "</p><p>Allow only checked computers to receive this original video. Harbor chooses the fastest available option and retries on another selection if needed. If none qualify, the server takes over.</p>" +
+        workers
+          .map((w) => check(w.id, esc(w.name + " · " + w.status)))
+          .join(""),
+      "Approve & schedule",
+      async (data) => {
+        const selected = workers.filter((w) => data[w.id]).map((w) => w.id);
+        if (!selected.length) throw Error("Choose at least one computer.");
+        await workerPost("auto", { id, workers: selected });
+        modal.close();
+        await action("Activity");
+      },
     );
   }
   const w = workers.find((item) => item.id === id);
@@ -122,6 +168,10 @@ async function poolAction(command) {
       field("start", "Start hour", "number", w.start) +
       field("end", "End hour", "number", w.end) +
       "</div><small>Server time, 0–23. Equal hours allow all day.</small>" +
+      '<div class="limits">' +
+      field("mbps", "Link · Mbps", "number", w.mbps) +
+      field("watts", "Load · watts", "number", w.watts) +
+      "</div><small>Estimates used for automatic placement.</small>" +
       check("battery", "Allow jobs on battery power", w.battery) +
       '<label>Wake-on-LAN address (optional)<input name="mac" placeholder="00:11:22:33:44:55" value="' +
       esc(w.mac) +
@@ -133,6 +183,8 @@ async function poolAction(command) {
         worker: id,
         start: Number(d.start),
         end: Number(d.end),
+        mbps: Number(d.mbps),
+        watts: Number(d.watts),
         battery: !!d.battery,
         mac: d.mac.trim(),
       });

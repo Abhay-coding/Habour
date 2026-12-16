@@ -1,6 +1,6 @@
 # Trusted video workers
 
-An owner can send one pending video conversion to a computer they trust. The server still owns the library and publishes the result. Databases, containers, indexing and direct playback stay on the server. Automatic placement across multiple computers is still planned.
+An owner can send one pending video conversion to a computer they trust. The server still owns the library and publishes the result. Databases, containers, indexing and direct playback stay on the server. Use **Choose automatically** to allow multiple computers for just this job.
 
 ## Pair a computer
 
@@ -29,8 +29,10 @@ The remote machine receives the entire original file, including embedded metadat
 - **Wake-on-LAN** is optional. Enter the worker's MAC address only if the machine supports wake and shares the server's broadcast network. An explicit assignment can trigger a wake request at most once every five minutes per machine. Clear the MAC address to disable it.
 - The assignment lasts 60 seconds. A busy worker renews every 12 seconds for up to two hours. On expiry, revocation, restart, focus mode or a failed wake, the job returns to the local queue under the normal resource limits. Pause or cancel a job to withdraw its assignment.
 - The server checks the source metadata, result format and duration, then rechecks authorization before replacing the output atomically. Expired and duplicate submissions cannot publish a second result. These checks do not prove that a worker returned the correct content.
-- **Activity** records assignment and fallback events. The current implementation supports manual selection. Automatic ranking and a topology view are follow-up work.
+- **Activity** records assignment and fallback events. The device map connects the server to each enrolled computer. Select a computer for its settings or select an entry in placement history to open Activity.
+- Automatic placement excludes busy, stale, unreported and low-space computers. The software encoder runs on any reported architecture with compatible FFmpeg. Estimates use input and output size, link speed (100 Mbps default), video duration and available CPU cores. Lower estimated energy breaks time ties (65 W default). Adjust these estimates under Devices. The scheduler keeps the assignment until completion or failure and tries each selected computer at most once. Only manual assignments wake sleeping computers.
+- Set `HARBOR_YIELD_TO` on a worker to comma-separated process names such as `game.exe,obs64.exe`. While any listed process runs, the worker declines new work and yields active work at its next renewal.
 
 ## Verification
 
-Run `python -m pytest -q tests/test_workers.py` with FFmpeg and ffprobe installed. This exercises a real worker over loopback, generated video conversion, access boundaries, power restrictions, wake failure, revocation, local fallback and rejection of late results. Physical Wake-on-LAN and cross-machine networking require a separate hardware check.
+Run `python -m pytest -q tests/test_workers.py` with FFmpeg and ffprobe installed. This exercises a real worker over HTTP and, with OpenSSL installed, HTTPS on loopback, generated video conversion, access boundaries, power restrictions, wake failure, revocation, local fallback and rejection of late results. Physical Wake-on-LAN and cross-machine networking require a separate hardware check.

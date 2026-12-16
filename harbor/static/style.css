@@ -796,3 +796,69 @@ video {
     display: none;
   }
 }
+.topology .row {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+}
+.topology .row:hover {
+  background: var(--selected);
+}
+.topology > .row > svg:first-child {
+  color: var(--accent);
+}
+.branches {
+  margin-left: 22px;
+}
+.branches .row {
+  position: relative;
+  margin: 12px 0 0 22px;
+  width: calc(100% - 22px);
+}
+.branches .row::before {
+  content: "";
+  position: absolute;
+  left: -23px;
+  top: -14px;
+  bottom: -1px;
+  border-left: 2px solid var(--line);
+}
+.branches .row:last-child::before {
+  bottom: 50%;
+}
+.branches .row::after {
+  content: "";
+  position: absolute;
+  left: -23px;
+  top: calc(50% - 2px);
+  width: 22px;
+  border-bottom: 2px solid var(--line);
+}
+.household aside {
+  display: none;
+}
+.household main {
+  margin: 0 auto;
+  max-width: 1100px;
+}
+.household header {
+  justify-content: space-between;
+}
+.household h2,
+.household p {
+  overflow-wrap: anywhere;
+}
+.checks {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+}
+.checks dt {
+  color: var(--mute);
+}
+.checks dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}

@@ -70,6 +70,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                 recipe=recipe,
                 key=key,
                 reserve=reserve,
+                duration=info["duration"],
             )
             return jsonify(
                 recipe=recipe, source=info, id=job["id"], status=job["state"]

@@ -143,3 +143,12 @@ def test_corrupt_backup(client, tmp_path):
     with pytest.raises(HTTPException) as exc:
         engine.verify(tmp_path)
     assert exc.value.code == 409
+
+
+def test_operator_phone(client, phone):
+    client.post_json("permissions", id=phone.device, role="operator")
+    assert phone.get("/api/v1/metrics").json["role"] == "operator"
+    assert manage(phone, "logs").status_code == 403
+    assert manage(phone, "reboot", password=password).status_code == 403
+    client.post_json("permissions", id=phone.device, role="viewer")
+    assert phone.get("/api/v1/manage").status_code == 403

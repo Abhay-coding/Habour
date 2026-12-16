@@ -36,6 +36,9 @@ mobile/ios/
 mobile/google-services.json
 mobile/GoogleService-Info.plist
 
+# Private recovery kits
+*.harbor-kit/
+
 # Python environments and caches
 .venv/
 .venv-*/

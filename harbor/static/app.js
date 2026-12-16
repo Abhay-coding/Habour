@@ -235,7 +235,10 @@ function login(mode) {
   }
   dialog(
     setup ? "Set up Harbor" : recover ? "Recover account" : "Welcome back",
-    (setup ? field("name", "Owner name") : "") +
+    (mode === "login"
+      ? '<label>Household name<input name="member" autocomplete="username" placeholder="Leave blank for owner"></label>'
+      : "") +
+      (setup ? field("name", "Owner name") : "") +
       (setup || recover
         ? field(
             "code",
@@ -287,6 +290,7 @@ async function refresh() {
   m = stats;
   last = now();
   historyData.push(m);
+  if (account.role) return memberHome();
   render();
 }
 function uptime() {
@@ -330,7 +334,7 @@ function metric(key, label, sym, tone, value, desc) {
       ' 100"/></svg>';
   return (
     '<button data-action="' +
-    (key === "disk" ? "storage" : "stats") +
+    (key === "disk" && !account.role ? "storage" : "stats") +
     '" style="--tone:var(--' +
     tone +
     ')" class="metric card ' +
@@ -481,17 +485,16 @@ function render() {
     page.innerHTML =
       '<div class="tools">' +
       btn("pair", "Pair phone", "qr-code", "primary") +
+      (demo
+        ? ""
+        : btn("house:list", "Household", "users", "outline") +
+          btn("readiness", "Server checks", "clipboard-check", "outline")) +
       btn("storage", "Storage", "hard-drive", "outline") +
       "</div>" +
       list([
         row("stats", "server", m.host, health()),
         ...account.phones.map((a, i) =>
-          row(
-            "phone:" + i,
-            "smartphone",
-            a.name,
-            a.control ? "Paired · Controls enabled" : "Paired · Read only",
-          ),
+          row("phone:" + i, "smartphone", a.name, "Paired · " + a.role),
         ),
         ...(demo
           ? [

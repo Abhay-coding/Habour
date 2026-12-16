@@ -53,7 +53,7 @@ async function loadCompute() {
     );
     const completed = s.jobs.filter((j) => !waiting.includes(j));
     target.innerHTML =
-      '<div class="between"><h2>Local compute</h2>' +
+      '<div class="between"><h2>Compute</h2>' +
       computeButton("settings", "Preferences", "sliders-horizontal", "") +
       "</div>" +
       '<div class="tools">' +

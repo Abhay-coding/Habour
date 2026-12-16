@@ -28,7 +28,17 @@ class Denied(Exception):
 def telemetry():
     battery = psutil.sensors_battery()
     temp = getattr(psutil, "sensors_temperatures", lambda: {})()
+    protected = {
+        name.strip().lower()
+        for name in os.getenv("HARBOR_YIELD_TO", "").split(",")
+        if name.strip()
+    }
     return dict(
+        foreground=bool(protected)
+        and any(
+            (p.info["name"] or "").lower() in protected
+            for p in psutil.process_iter(["name"])
+        ),
         arch=platform.machine(),
         cores=psutil.cpu_count() or 1,
         cpu=int(psutil.cpu_percent()),

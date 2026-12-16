@@ -43,11 +43,15 @@ On a fresh Debian or Ubuntu system with Python 3.11+, python3-venv and systemd, 
 
 For mobile access use a private HTTPS reverse proxy with a phone-trusted certificate, preserving the Host header and forwarding to 127.0.0.1:8787. Set `HARBOR_URL=https://your-private-name` in /etc/harbor.env and restart. Access the dashboard through that HTTPS origin for secure cookies. Keep the service off the public internet. PORT changes the listener. HARBOR_DEBUG=1 enables request method and route logging without bodies, keys or query strings.
 
+## Household access and recovery
+
+Open **Devices → Household** to add a viewer or operator. Use **Server checks** to review hardware and connections. The [release guide](docs/release.md) covers private HTTPS, independent outage alerts, verified offline transfers, upgrades and rollback.
+
 ## Adaptive compute
 
 Open **Activity** to approve local indexing and video jobs, set focus or quiet hours, inspect capacity trends and opt individual containers into bounded recovery. Video playback needs FFmpeg and ffprobe on the server. The [compute guide](docs/compute.md) covers setup, controls and limitations.
 
-To use a second machine, open **Devices → Pair worker** and follow the [trusted worker guide](docs/workers.md). You choose which videos to send and where to process them.
+To use a second machine, open **Devices → Pair worker** and follow the [trusted worker guide](docs/workers.md). Choose a single machine or let Harbor rank an approved set for each video.
 
 ## Apps and administration
 

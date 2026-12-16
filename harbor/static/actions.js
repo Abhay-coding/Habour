@@ -257,16 +257,15 @@ function settings() {
 async function action(command) {
   const [cmd, arg] = command.split(":"),
     f = activeFile,
-    a = account.apps[+arg];
+    a = account.apps?.[+arg];
   if (cmd === "manage" && !demo) return manage(arg);
   if (cmd === "compute" && !demo) return computeAction(arg);
   if (cmd === "pool" && !demo) return poolAction(arg);
-  if (cmd === "permissions") {
-    const phone = account.phones[arg];
-    await api("permissions", { id: phone.id, control: !phone.control });
-    modal.close();
-    return refresh();
-  }
+  if (cmd === "house") return household(arg);
+  if (cmd === "readiness") return readiness();
+  if (cmd === "reload") return refresh();
+  if (["operate", "work", "acknowledge"].includes(cmd))
+    return operate(cmd, arg);
   if (nav.includes(cmd)) {
     section = cmd;
     modal.close();
@@ -311,8 +310,10 @@ async function action(command) {
           ),
         ) +
         '<div class="tools">' +
-        btn("Devices", "Devices", "monitor") +
-        btn("storage", "Storage", "hard-drive") +
+        (account.role
+          ? ""
+          : btn("Devices", "Devices", "monitor") +
+            btn("storage", "Storage", "hard-drive")) +
         (demo ? btn("queue", "Queued job", "timer") : "") +
         "</div>",
     );
@@ -479,18 +480,24 @@ async function action(command) {
       '<img alt="Pairing code" src="' + qr.image + '">',
     );
   }
-  if (cmd === "phone")
+  if (cmd === "phone") {
+    const phone = account.phones[arg];
     return dialog(
-      account.phones[arg].name,
-      "<p>Controls allow logs and lifecycle actions for managed apps. Reboot also requires the owner password.</p>" +
-        btn(
-          "permissions:" + arg,
-          account.phones[arg].control
-            ? "Switch to read only"
-            : "Enable controls",
-          "smartphone",
-          "outline",
-        ),
+      phone.name,
+      accessOptions(phone.role, true) +
+        btn("disconnect:" + arg, "Revoke phone", "unlink"),
+      "Save access",
+      async (data) => {
+        await api("permissions", { id: phone.id, role: data.role });
+        modal.close();
+        await refresh();
+      },
+    );
+  }
+  if (cmd === "disconnect")
+    return dialog(
+      "Revoke " + account.phones[arg].name + "?",
+      "<p>This phone will need a new pairing code.</p>",
       "Revoke",
       async () => {
         await api("revoke", { id: account.phones[arg].id });
@@ -595,7 +602,12 @@ document.addEventListener("click", (e) => {
   if (b) action(b.dataset.action).catch((err) => notify(err.message));
 });
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && account.name) {
+  if (
+    (e.ctrlKey || e.metaKey) &&
+    e.key.toLowerCase() === "k" &&
+    !account.role &&
+    account.name
+  ) {
     e.preventDefault();
     action("search");
   }

@@ -13,7 +13,7 @@ Harbor schedules work on the local server. After owner setup, open **Activity**.
 
 The queue runs one job at a time. Video preparation gets priority over indexing. A running conversion keeps its slot until it finishes or pauses. Active playback defers indexing. Use **Prioritize** to move a waiting job ahead. Phones granted control can pause, resume, prioritize and cancel approved jobs from the selected server's controls. Only the web owner can approve new jobs or change policies.
 
-Use **Focus mode** for an immediate hold, or list exact process names under **Preferences** to protect work or gaming automatically. Match names as reported on the server, such as `game.exe`. The scheduler does not observe activity on other machines. Quiet hours apply to indexing in the server's local time. Equal start and end hours disable the schedule. Overnight intervals are supported.
+Use **Focus mode** for an immediate hold, or list exact process names under **Preferences** to protect work or gaming automatically. Match names as reported on the server, such as `game.exe`. Trusted workers can independently yield to their own protected processes. See [worker placement](workers.md). Quiet hours apply to indexing in the server's local time. Equal start and end hours disable the schedule. Overnight intervals are supported.
 
 The scheduler samples host conditions roughly every five seconds. It yields on battery, high CPU or memory usage, reported GPU or temperature limits, low disk space or stale readings. Missing optional sensors do not block jobs. A 15-second cooldown follows pressure. A manually paused job always requires explicit resume.
 

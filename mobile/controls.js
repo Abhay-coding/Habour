@@ -250,15 +250,16 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
         </Text>
       ) : null}
       {!m?.control ? (
-        <Text style={text}>
-          Read only · Enable controls in Devices on the web.
-        </Text>
+        <Text style={text}>Viewer · Only server health is shared.</Text>
       ) : stale ? (
         <Text style={text}>Offline · Controls unavailable</Text>
       ) : busy ? (
         <Text style={text}>Checking server…</Text>
       ) : (
         <>
+          <Text style={text}>
+            {m.role === "operator" ? "Operator" : "Trusted phone"}
+          </Text>
           <Button label="Refresh controls" action={refresh} />
           {status && (
             <>
@@ -337,10 +338,12 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                         <View
                           style={{ flexDirection: "row", flexWrap: "wrap" }}
                         >
-                          <Button
-                            label="Logs"
-                            action={() => submit("logs", c)}
-                          />
+                          {m.role !== "operator" && (
+                            <Button
+                              label="Logs"
+                              action={() => submit("logs", c)}
+                            />
+                          )}
                           {(c.state === "running"
                             ? ["stop", "restart", "pause"]
                             : c.state === "paused"

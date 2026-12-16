@@ -49,7 +49,9 @@ async function loadManager() {
         "manage:project/" + i,
         "boxes",
         p.name,
-        p.status + " · " + p.containers.length + " containers",
+        p.status === "Removed"
+          ? "Restore from backup · " + p.backups.length + " snapshots"
+          : p.status + " · " + p.containers.length + " containers",
         p.ports.length ? "<small>" + p.ports.join(", ") + "</small>" : "",
       ),
     );
@@ -98,7 +100,7 @@ function project(i) {
       "manage:restore/" + i + "/" + b,
       "history",
       date(+b.split("-")[1]),
-      "Restore into fresh volumes",
+      b + " · Restore into fresh volumes",
     ),
   );
   const active = p.status !== "Removed";

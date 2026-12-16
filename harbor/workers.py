@@ -32,6 +32,10 @@ def availability(worker, stats, now):
         return "Outside schedule"
     if not stats or now - stats["seen"] > 25:
         return "Offline"
+    if stats.get("foreground"):
+        return "Foreground app active"
+    if not stats["cores"] or stats["arch"].lower() in ("", "unknown"):
+        return "Hardware unknown"
     if not stats["ffmpeg"]:
         return "FFmpeg missing"
     if stats["battery"] and not worker["battery"]:
@@ -42,6 +46,7 @@ def availability(worker, stats, now):
 
 
 def release(j, reason):
+    j.pop("remaining", None)
     j.pop("assignment", None)
     j.update(state="Queued", reason=reason, placement="Local server")
 
@@ -61,6 +66,7 @@ def report(d, now):
         abort(400)
     return dict(
         seen=now,
+        foreground=d.get("foreground") is True,
         arch=str(d.get("arch", ""))[:32],
         **{k: d[k] for k in (*fields, "ffmpeg", "hot", "battery")},
     )
@@ -74,6 +80,50 @@ class Pool:
         self.invite = None
         self.last_wake = {}
 
+    def note(self, j, message):
+        history = self.q.state.setdefault("placements", [])
+        history.insert(
+            0, dict(at=int(time.time()), job=j["id"], kind=j["kind"], text=message)
+        )
+        del history[32:]
+        self.q.save(message)
+
+    def place(self, j, keys, now):
+        choices = []
+        for key in keys:
+            worker = self.workers.get(key)
+            stats = self.stats.get(key)
+            if not worker or availability(worker, stats, now) != "Available":
+                continue
+            if any(
+                task.get("assignment", {}).get("worker") == key for task in self.q.jobs
+            ):
+                continue
+            size = j["stamp"][0] + j["reserve"]
+            if stats["free"] < size + 512 * 1024**2:
+                continue
+            # Software encoding is portable. Estimate wall time and break ties by energy.
+            cores = min(16, stats["cores"]) * (1 - stats["cpu"] / 100)
+            transfer = size * 8 / (worker.get("mbps", 100) * 1e6)
+            work = j.get("duration", 60) * (0.04 if j["kind"] == "remux" else 4)
+            seconds = max(1, round(transfer + work / cores))
+            choices.append((seconds, seconds * worker.get("watts", 65), key))
+        if not choices:
+            return False
+        seconds, energy, key = min(choices)
+        name = self.workers[key]["name"]
+        reason = f"Automatic · {name} · estimated {seconds}s including transfer, {energy / 3600:.2f} Wh"
+        j.update(
+            approved=True,
+            state="Assigned",
+            placement=name,
+            reason=reason,
+            remaining=[k for k in keys if k != key],
+            assignment=dict(worker=key, until=now + LEASE),
+        )
+        self.note(j, reason)
+        return True
+
     def expire(self, now):
         for j in self.q.jobs:
             if j["state"] not in REMOTE:
@@ -86,12 +136,17 @@ class Pool:
                 or not allowed(worker, now)
                 or self.q.state["prefs"]["focus"]
             ):
-                self.fallback(j, "Assignment ended")
+                self.fallback(j, "Assignment ended", now)
 
-    def fallback(self, j, reason):
+    def fallback(self, j, reason, now=None):
         worker = j["placement"]
+        keys = j.get("remaining", [])
+        if keys and not self.q.state["prefs"]["focus"]:
+            if self.place(j, keys, now if now is not None else time.time()):
+                self.note(j, f"{worker} → {j['placement']} · {reason}")
+                return
         release(j, reason)
-        self.q.save(f"{worker} → local server · {reason}")
+        self.note(j, f"{worker} → local server · {reason}")
 
     def listing(self):
         now = time.time()
@@ -111,6 +166,8 @@ class Pool:
                     end=w["end"],
                     battery=w["battery"],
                     mac=w["mac"],
+                    mbps=w.get("mbps", 100),
+                    watts=w.get("watts", 65),
                     stats=stats,
                     tasks=tasks,
                     status=availability(w, stats, now),
@@ -126,9 +183,19 @@ class Pool:
             self.invite = (digest(code), now + 120)
             return dict(code=code)
         key = d.get("worker")
-        if not isinstance(key, str) or key not in self.workers:
+        if op == "auto":
+            keys = d.get("workers")
+            if (
+                not isinstance(keys, list)
+                or not keys
+                or len(keys) > len(self.workers)
+                or not all(isinstance(k, str) and k in self.workers for k in keys)
+                or len(set(keys)) != len(keys)
+            ):
+                abort(400, "Select paired computers for this video.")
+        elif not isinstance(key, str) or key not in self.workers:
             abort(404, "Worker unavailable.")
-        w = self.workers[key]
+        w = self.workers.get(key) if op != "auto" else None
         if op == "revoke":
             del self.workers[key]
             self.stats.pop(key, None)
@@ -146,7 +213,17 @@ class Pool:
                 and not re.fullmatch(r"([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", mac)
             ):
                 abort(400, "Use six colon-separated MAC bytes.")
+            for field, limit in (("mbps", 100000), ("watts", 5000)):
+                if field in d and (
+                    type(d[field]) is not int or not 1 <= d[field] <= limit
+                ):
+                    abort(
+                        400,
+                        "Enter a positive connection speed and power estimate within range.",
+                    )
             w.update(
+                mbps=d.get("mbps", w.get("mbps", 100)),
+                watts=d.get("watts", w.get("watts", 65)),
                 start=d["start"],
                 end=d["end"],
                 mac=mac,
@@ -154,7 +231,7 @@ class Pool:
             )
             self.expire(now)
             self.q.save("Updated worker policy · " + w["name"])
-        elif op == "send":
+        elif op in ("send", "auto"):
             j = self.q.job(d.get("id"))
             if j["kind"] not in ("remux", "transcode") or j["state"] not in (
                 "Suggested",
@@ -167,6 +244,12 @@ class Pool:
                 abort(409, "Exit focus mode first.")
             if max(j["stamp"][0], j["reserve"]) > MAX_TRANSFER:
                 abort(409, "Large transfers stay local.")
+            if op == "auto":
+                if not self.place(j, keys, now):
+                    release(j, "No selected worker available")
+                    j["approved"] = True
+                    self.note(j, "No selected worker available · queued locally")
+                return dict(ok=True)
             status = availability(w, self.stats.get(key), now)
             if status == "Offline" and w["mac"]:
                 if now - self.last_wake.get(key, 0) < 300:
@@ -180,7 +263,7 @@ class Pool:
                         state="Queued",
                         reason="Wake failed · queued locally",
                     )
-                    self.q.save("Wake failed · queued locally")
+                    self.note(j, "Wake failed · queued locally")
                     return dict(ok=True)
             elif status != "Available":
                 abort(409, status)
@@ -191,7 +274,7 @@ class Pool:
                 reason="Waiting for " + w["name"],
                 assignment=dict(worker=key, until=now + LEASE),
             )
-            self.q.save("Assigned " + j["kind"] + " to " + w["name"])
+            self.note(j, "Assigned " + j["kind"] + " to " + w["name"])
         else:
             abort(400)
         return dict(ok=True)
@@ -255,7 +338,7 @@ class Pool:
             ticket=digest(ticket), until=now + LEASE, deadline=now + 7200
         )
         j.update(state="Remote", reason="Processing on " + w["name"])
-        self.q.save("Started " + j["kind"] + " on " + w["name"])
+        self.note(j, "Started " + j["kind"] + " on " + w["name"])
         return dict(ticket=ticket, recipe=j["recipe"], size=j["stamp"][0])
 
     def lease(self):
@@ -285,7 +368,15 @@ def register_workers(app, q, owner):
         owner()
         with q.lock:
             if request.method == "GET":
-                return jsonify(workers=pool.listing())
+                return jsonify(
+                    workers=pool.listing(),
+                    history=q.state.get("placements", []),
+                    local=[
+                        j["kind"]
+                        for j in q.jobs
+                        if j["state"] in ("Running", "Waiting", "Queued")
+                    ],
+                )
             data = request.get_json()
             if not isinstance(data, dict):
                 abort(400)
@@ -319,11 +410,15 @@ def register_workers(app, q, owner):
                 now = time.time()
                 stats = pool.stats[key] = report(d, now)
                 if (
-                    stats["hot"]
+                    stats["foreground"]
+                    or stats["ram"] < 512
+                    or stats["hot"]
                     or stats["battery"]
                     and not pool.workers[key]["battery"]
                 ):
-                    pool.fallback(job, "Worker power or temperature limit")
+                    pool.fallback(
+                        job, "Worker yielded to foreground or resource limits"
+                    )
                     abort(409)
                 a = job["assignment"]
                 a["until"] = min(now + LEASE, a["deadline"])
@@ -361,8 +456,9 @@ def register_workers(app, q, owner):
                 job, _ = pool.lease()
                 path.replace(q.output(job))
                 job.pop("assignment")
+                job.pop("remaining", None)
                 job.update(state="Ready", reason="Completed on " + job["placement"])
-                q.save("Received video from " + job["placement"])
+                pool.note(job, "Received video from " + job["placement"])
                 return jsonify(ok=True)
         finally:
             path.unlink(missing_ok=True)

@@ -129,7 +129,8 @@ def test_capacity_policy_and_wake_failure(client, tmp_path, monkeypatch):
     not all(shutil.which(tool) for tool in ("ffprobe", "ffmpeg")),
     reason="Requires media tools",
 )
-def test_real_handoff(client, tmp_path, monkeypatch):
+@pytest.mark.parametrize("tls", [False, True])
+def test_real_handoff(client, tmp_path, monkeypatch, tls):
     path = tmp_path / "Library" / "video.mp4"
     subprocess.run(
         [
@@ -167,12 +168,43 @@ def test_real_handoff(client, tmp_path, monkeypatch):
         client.post_json("workers", op="send", id=j["id"], worker=a.key).status_code
         == 200
     )
-    http = make_server("127.0.0.1", 0, client.application, threaded=True)
+    context = None
+    if tls:
+        if not shutil.which("openssl"):
+            pytest.skip("OpenSSL needed to issue a temporary test certificate")
+        cert, key = str(tmp_path / "cert.pem"), str(tmp_path / "key.pem")
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-keyout",
+                key,
+                "-out",
+                cert,
+                "-subj",
+                "/CN=localhost",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+            ],
+            check=True,
+        )
+        context = (cert, key)
+        monkeypatch.setenv("SSL_CERT_FILE", cert)
+    http = make_server(
+        "127.0.0.1", 0, client.application, threaded=True, ssl_context=context
+    )
     thread = threading.Thread(target=http.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setattr(worker, "telemetry", lambda: STATS)
     try:
-        agent = Worker(f"http://127.0.0.1:{http.server_port}", a.token)
+        scheme = "https" if tls else "http"
+        agent = Worker(f"{scheme}://127.0.0.1:{http.server_port}", a.token)
         assert agent.once()
         assert not agent.once()
         assert j["state"] == "Ready" and playback.probe(q.output(j))["height"] == 180
@@ -212,3 +244,66 @@ def test_account_recovery_revokes_workers(client):
     )
     assert a.call("poll", **STATS).status_code == 401
     assert a.call("pair", name="Test", **invite).status_code == 401
+
+
+def test_automatic_failover(client, tmp_path):
+    first, second, other = (pair(client) for _ in range(3))
+    j = pending(client, tmp_path)
+    q = client.application.extensions["compute"]
+    first.call("poll", **dict(STATS, cores=16))
+    other.call("poll", **dict(STATS, cores=16, cpu=0))
+    assert (
+        client.post_json("workers", op="auto", id=j["id"], workers=[]).status_code
+        == 400
+    )
+    assert (
+        client.post_json(
+            "workers", op="auto", id=j["id"], workers=[second.key, first.key]
+        ).status_code
+        == 200
+    )
+    assert j["assignment"]["worker"] == first.key
+    first.environ_base["HTTP_X_ASSIGNMENT"] = first.call("poll", **STATS).json["ticket"]
+    second.call("poll", **STATS)
+    j["assignment"]["until"] = time.time() - 1
+    q.pool.expire(time.time())
+    assert first.call("source").status_code == 409
+    assert j["assignment"]["worker"] == second.key
+    second.environ_base["HTTP_X_ASSIGNMENT"] = second.call("poll", **STATS).json[
+        "ticket"
+    ]
+    assert second.call("renew", **dict(STATS, foreground=True)).status_code == 409
+    assert j["state"] == "Queued" and "assignment" not in j
+    assert other.call("poll", **STATS).json["wait"] == "Idle"
+    assert "local server" in client.get("/api/v1/workers").json["history"][0]["text"]
+
+
+def test_placement_costs_and_limits(client, tmp_path):
+    a, b = pair(client), pair(client)
+    j = pending(client, tmp_path)
+    j["reserve"] = 100_000_000
+    for agent, speed, power in [(a, 10, 20), (b, 100, 60)]:
+        client.post_json(
+            "workers",
+            op="policy",
+            worker=agent.key,
+            start=0,
+            end=0,
+            mbps=speed,
+            watts=power,
+        )
+
+    def schedule():
+        client.post_json("workers", op="auto", id=j["id"], workers=[a.key, b.key])
+
+    schedule()
+    assert j["assignment"]["worker"] == b.key
+    client.post_json("compute", op="pause", id=j["id"])
+    client.post_json("workers", op="policy", worker=a.key, start=0, end=0, mbps=100)
+    schedule()
+    assert j["assignment"]["worker"] == a.key
+    client.post_json("compute", op="pause", id=j["id"])
+    a.call("poll", **dict(STATS, free=100))
+    b.call("poll", **dict(STATS, battery=True))
+    schedule()
+    assert j["state"] == "Queued" and "assignment" not in j

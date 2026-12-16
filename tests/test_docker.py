@@ -13,6 +13,7 @@ from werkzeug.exceptions import HTTPException
 
 from harbor import recovery
 from harbor.engine import Engine, docker
+from harbor.transfer import transfer
 
 
 def test_health_recovery(engine):
@@ -154,6 +155,28 @@ def test_roundtrip(engine, app):
         assert docker("inspect", "--format", "{{.State.Running}}", cid) == "true"
     else:
         assert (engine.root / app / saved / "db.sql").stat().st_size > 0
+    if app == "navidrome":
+        base = engine.base
+        (base / "Library").mkdir()
+        (base / "state.json").write_text('{"auth":{}}')
+        kit = base.with_name(base.name + "-kit")
+        clean = base.with_name(base.name + "-restore")
+        # The failed update also took a newer snapshot after marker removal.
+        newest = transfer("backup", base, kit)["apps"][app]
+        assert newest != saved
+        assert (kit / "data" / "projects" / app / saved / "manifest.json").is_file()
+        transfer("restore", clean, kit)
+        call("uninstall")
+        restored = Engine(clean)
+        restored.enabled = True
+        try:
+            restored.perform(dict(op="restore", name=app, backup=saved), True)
+            instance = restored.overview(False)["projects"][0]["containers"][0]
+            docker("exec", instance["id"], "test", "-f", "/data/marker")
+        finally:
+            for folder in restored.root.glob("*/harbor-*"):
+                if not (engine.root / app / folder.name).exists():
+                    restored.compose(folder, "down", "-v")
     call("restore", backup=saved)
     if app == "navidrome":
         docker("exec", container(), "test", "-f", "/data/marker")

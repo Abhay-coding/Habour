@@ -96,6 +96,7 @@ def create_app(directory=None):
         if db.exists()
         else dict(name="", auth={}, events=[], prefs={}, apps=[], shares=[])
     )
+    state.setdefault("members", {})
     library = Library(base)
     guard = threading.RLock()
     setup = secrets.token_urlsafe(18)
@@ -103,7 +104,17 @@ def create_app(directory=None):
     pairing = {}
     failures = []
     origin = os.getenv("HARBOR_URL", "").rstrip("/")
-    if origin and (not origin.startswith("https://") or urlsplit(origin).path):
+    parsed = urlsplit(origin)
+    if origin and (
+        not origin.startswith("https://")
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or any(c.isspace() for c in origin)
+        or parsed.port == 0
+    ):
         raise ValueError("HARBOR_URL must be an HTTPS origin")
 
     def save(event=None):
@@ -177,7 +188,10 @@ def create_app(directory=None):
     @app.get("/api/v1/status")
     def status():
         with guard:
-            return jsonify(setup=not state["name"], signed=identity() == "owner")
+            return jsonify(
+                setup=not state["name"],
+                signed=identity() in ("owner", "operator", "viewer"),
+            )
 
     @app.post("/api/v1/<action>")
     def change(action):
@@ -209,11 +223,21 @@ def create_app(directory=None):
                 password = data.get("password", "")
                 if not isinstance(password, str) or len(password) > 512:
                     abort(400)
+                role = "owner"
+                member = ""
                 if action == "login":
-                    if not state["name"] or not check_password_hash(
-                        state["password"], password
+                    member = str(data.get("member", "")).strip().casefold()
+                    profile = state["members"].get(member) if member else state
+                    if (
+                        not state["name"]
+                        or not check_password_hash(
+                            (profile or state)["password"], password
+                        )
+                        or not profile
                     ):
-                        abort(401, "Incorrect password.")
+                        abort(401, "Check the account and password.")
+                    if member:
+                        role = profile["role"]
                 else:
                     expected = (
                         digest(setup)
@@ -239,6 +263,7 @@ def create_app(directory=None):
                     )
                     pairing.clear()
                     if action == "recover":
+                        state["members"] = {}
                         queue = app.extensions["compute"]
                         with queue.lock:
                             queue.pool.invite = None
@@ -250,8 +275,13 @@ def create_app(directory=None):
                 state["auth"] = {
                     k: v for k, v in state["auth"].items() if v["until"] > now
                 }
-                state["auth"][digest(key)] = dict(kind="owner", until=now + 86400)
-                save("Owner signed in")
+                state["auth"][digest(key)] = dict(
+                    kind=role,
+                    member=member,
+                    control=role == "operator",
+                    until=now + 86400,
+                )
+                save(role.capitalize() + " signed in")
                 res = jsonify(recovery=recovery)
                 res.set_cookie(
                     "harbor",
@@ -261,6 +291,12 @@ def create_app(directory=None):
                     secure=bool(origin),
                     max_age=86400,
                 )
+                return res
+            if action == "logout" and identity() in ("operator", "viewer"):
+                state["auth"].pop(token())
+                save()
+                res = jsonify(ok=True)
+                res.delete_cookie("harbor")
                 return res
             if identity() != "owner":
                 abort(401)
@@ -273,6 +309,43 @@ def create_app(directory=None):
                 res = jsonify(ok=True)
                 res.delete_cookie("harbor")
                 return res
+            if action == "member":
+                name = str(data.get("name", "")).strip()
+                member = name.casefold()
+                role = data.get("role")
+                if not 1 <= len(name) <= 40 or member in (
+                    "owner",
+                    state["name"].casefold(),
+                ):
+                    abort(400, "Choose a unique household name.")
+                if role == "remove":
+                    if member not in state["members"]:
+                        abort(404)
+                    del state["members"][member]
+                else:
+                    if role not in ("viewer", "operator"):
+                        abort(400)
+                    password = data.get("password")
+                    if member in state["members"]:
+                        if password:
+                            abort(409, "This account already exists.")
+                        state["members"][member]["role"] = role
+                    else:
+                        if (
+                            not isinstance(password, str)
+                            or not 12 <= len(password) <= 512
+                        ):
+                            abort(400, "Use a password of 12 to 512 characters.")
+                        state["members"][member] = dict(
+                            name=name,
+                            password=generate_password_hash(password),
+                            role=role,
+                        )
+                state["auth"] = {
+                    k: v for k, v in state["auth"].items() if v.get("member") != member
+                }
+                save(f"Household · {name} · {role}")
+                return jsonify(ok=True)
             if action == "qr":
                 if not origin:
                     abort(409, "Configure an HTTPS HARBOR_URL to pair a phone.")
@@ -287,7 +360,14 @@ def create_app(directory=None):
             if action == "permissions":
                 for device in state["auth"].values():
                     if device["kind"] == "phone" and device["id"] == data.get("id"):
-                        device["control"] = data.get("control") is True
+                        access = data.get(
+                            "role",
+                            "trusted" if data.get("control") is True else "viewer",
+                        )
+                        if access not in ("viewer", "operator", "trusted"):
+                            abort(400)
+                        device["role"] = access
+                        device["control"] = access != "viewer"
                         device.pop("push", None)
                         save("Phone permissions updated")
                         return jsonify(ok=True)
@@ -346,6 +426,14 @@ def create_app(directory=None):
                 result.update(
                     control=role == "owner"
                     or state["auth"][token()].get("control", False),
+                    role=state["auth"][token()].get(
+                        "role",
+                        "trusted"
+                        if role == "phone" and state["auth"][token()].get("control")
+                        else "viewer"
+                        if role == "phone"
+                        else role,
+                    ),
                     server_id=state["server_id"],
                 )
                 try:
@@ -353,11 +441,38 @@ def create_app(directory=None):
                 except (HTTPException, OSError):
                     result["services"][1]["status"] = "Unavailable"
                 return jsonify(result)
+            if action == "home" and role in ("viewer", "operator"):
+                return jsonify(
+                    name=state["members"][state["auth"][token()]["member"]]["name"],
+                    role=role,
+                    prefs={},
+                    apps=[],
+                )
             if role != "owner":
                 abort(401)
+            if action == "readiness":
+                library.check()
+                host = metrics(library.root)
+                return jsonify(
+                    system=host["system"],
+                    arch=platform.machine(),
+                    cores=host["cores"],
+                    ram=host["total"],
+                    free=host["capacity"] - host["taken"],
+                    gpu=host["gpu"],
+                    temperature=host["temp"],
+                    media=all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")),
+                    docker=app.extensions["engine"].overview(False)["online"],
+                    origin=origin,
+                )
             if action == "home":
                 phones = [
-                    dict(name=v["name"], id=v["id"], control=v.get("control", False))
+                    dict(
+                        name=v["name"],
+                        id=v["id"],
+                        control=v.get("control", False),
+                        role=v.get("role", "trusted" if v.get("control") else "viewer"),
+                    )
                     for v in state["auth"].values()
                     if v["kind"] == "phone" and v["until"] > time.time()
                 ]
@@ -366,6 +481,10 @@ def create_app(directory=None):
                         k: state[k]
                         for k in ("name", "events", "prefs", "apps", "shares")
                     },
+                    members=[
+                        dict(name=v["name"], role=v["role"])
+                        for v in state["members"].values()
+                    ],
                     phones=phones,
                     recent=library.recent(),
                 )

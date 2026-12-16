@@ -52,6 +52,11 @@ def register(app, base, state, guard, identity, token, save, library):
             abort(403, "Enable phone controls on the server.")
         return role == "owner"
 
+    def limited():
+        return (
+            identity() == "operator" or state["auth"][token()].get("role") == "operator"
+        )
+
     def verify(password):
         bad[:] = [t for t in bad if time.time() - t < 60]
         if len(bad) >= 6:
@@ -72,6 +77,8 @@ def register(app, base, state, guard, identity, token, save, library):
         result["compute"] = app.extensions["compute"].view(False)
         with guard:
             authorize()
+            if limited():
+                result["power"] = False
             now = time.time()
             for key in list(tickets):
                 if tickets[key][1] < now:
@@ -91,7 +98,18 @@ def register(app, base, state, guard, identity, token, save, library):
             owner = authorize()
             if d.get("host") != host:
                 abort(409, "Server identity changed.")
-            if op == "alerts" and not owner:
+            if limited() and op not in (
+                "start",
+                "stop",
+                "restart",
+                "pause",
+                "unpause",
+                "ack",
+                "job",
+                "alerts",
+            ):
+                abort(403, "This role cannot perform that action.")
+            if op == "alerts" and identity() == "phone":
                 phone = state["auth"][token()]
                 if d.get("push"):
                     require(
@@ -152,12 +170,14 @@ def register(app, base, state, guard, identity, token, save, library):
         try:
             with guard:
                 authorize()
+                if limited() and op == "logs":
+                    abort(403)
+            result = engine.perform(d, owner)
             if op == "stop":
                 queue = app.extensions["compute"]
                 with queue.lock:
                     if queue.state["rules"].pop(d.get("id"), None):
                         queue.save("Recovery disabled for stopped service")
-            result = engine.perform(d, owner)
             if op not in ("logs", "export"):
                 with guard:
                     save(
