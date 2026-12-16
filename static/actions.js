@@ -202,6 +202,7 @@ modal.addEventListener("close", () => {
 });
 async function openPreview(f) {
   if (demo) return dialog(f.name, "<p>Sample file · " + esc(f.name) + "</p>");
+  if (/\.(webm|mkv|mp4|m4v|mov|avi|ts)$/i.test(f.name)) return videoPlan(f);
   if (f.size > 25 * 1024 ** 2)
     throw Error("Download files over 25 MB to preview.");
   const r = await fetch("/api/v1/download?path=" + encodeURIComponent(f.path));
@@ -258,6 +259,7 @@ async function action(command) {
     f = activeFile,
     a = account.apps[+arg];
   if (cmd === "manage" && !demo) return manage(arg);
+  if (cmd === "compute" && !demo) return computeAction(arg);
   if (cmd === "permissions") {
     const phone = account.phones[arg];
     await api("permissions", { id: phone.id, control: !phone.control });

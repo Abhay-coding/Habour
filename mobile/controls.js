@@ -275,6 +275,40 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                   }
                 }}
               />
+              {status.compute?.jobs
+                .filter(
+                  (j) =>
+                    j.approved &&
+                    !["Failed", "Cancelled", "Ready"].includes(j.state),
+                )
+                .map((j) => (
+                  <View key={j.id}>
+                    <Text style={text}>
+                      {j.kind} · {j.state} · {j.reason}
+                    </Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                      {[
+                        j.state === "Paused" ? "resume" : "pause",
+                        "prioritize",
+                        "cancel",
+                      ].map((action) => (
+                        <Button
+                          key={action}
+                          label={action}
+                          action={() =>
+                            Alert.alert(action + " " + j.kind + "?", p.url, [
+                              { text: "Cancel", style: "cancel" },
+                              {
+                                text: "Confirm",
+                                onPress: () => submit("job", j, { action }),
+                              },
+                            ])
+                          }
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ))}
               {Object.entries(status.incidents).map(([key, v]) => (
                 <View key={key}>
                   <Text style={text}>{v.text}</Text>

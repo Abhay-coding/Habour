@@ -43,6 +43,10 @@ On a fresh Debian or Ubuntu system with Python 3.11+, python3-venv and systemd, 
 
 For mobile access use a private HTTPS reverse proxy with a phone-trusted certificate, preserving the Host header and forwarding to 127.0.0.1:8787. Set `HARBOR_URL=https://your-private-name` in /etc/harbor.env and restart. Access the dashboard through that HTTPS origin for secure cookies. Keep the service off the public internet. PORT changes the listener. HARBOR_DEBUG=1 enables request method and route logging without bodies, keys or query strings.
 
+## Adaptive compute
+
+Open **Activity** to approve local indexing and video jobs, set focus or quiet hours, inspect capacity trends and opt individual containers into bounded recovery. Video playback needs FFmpeg and ffprobe on the server. The [compute guide](docs/compute.md) covers setup, controls and limitations.
+
 ## Apps and administration
 
 Open **Apps** after owner setup. The [operations guide](docs/apps.md) covers Docker access, Compose imports, backups, updates, host power and mobile alerts. Docker, container commands and host power are individually opt-in.

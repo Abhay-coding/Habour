@@ -1,0 +1,335 @@
+let computeState;
+const computeButton = (key, text, symbol, css = "outline") =>
+  btn("compute:" + key, text, symbol, css);
+const computePost = (op, values = {}) => api("compute", { op, ...values });
+
+function jobCard(job) {
+  const done = ["Failed", "Cancelled", "Ready"].includes(job.state);
+  const index = job.kind === "index";
+  const controls = done
+    ? job.state === "Ready" && !index
+      ? computeButton("play/" + job.id, "Play", "play", "primary")
+      : ""
+    : (job.approved && job.state !== "Paused"
+        ? computeButton("pause/" + job.id, "Pause", "pause")
+        : computeButton(
+            "resume/" + job.id,
+            job.approved ? "Resume" : "Approve",
+            "play",
+            "primary",
+          )) +
+      computeButton(
+        "prioritize/" + job.id,
+        job.priority === 3 ? "Lower priority" : "Prioritize",
+        "arrow-up",
+      ) +
+      computeButton("cancel/" + job.id, "Cancel", "x", "");
+  return (
+    '<article class="work"><div>' +
+    icon(index ? "folder-search" : "film") +
+    "<div><h3>" +
+    esc(index ? "Library indexing" : job.path) +
+    "</h3><small>" +
+    esc(job.kind + " · " + job.state + " · " + job.reason) +
+    (index ? " · " + job.count + " files" : "") +
+    '</small></div></div><div class="tools">' +
+    controls +
+    "</div></article>"
+  );
+}
+async function loadCompute() {
+  const target = $("#compute");
+  if (!target || demo || target.contains(document.activeElement)) return;
+  try {
+    const s = await api("compute");
+    if (!target.isConnected || target.contains(document.activeElement)) return;
+    computeState = s;
+    const p = s.prefs;
+    const waiting = s.jobs.filter(
+      (j) => !["Cancelled", "Failed", "Ready"].includes(j.state),
+    );
+    const completed = s.jobs.filter((j) => !waiting.includes(j));
+    target.innerHTML =
+      '<div class="between"><h2>Local compute</h2>' +
+      computeButton("settings", "Preferences", "sliders-horizontal", "") +
+      "</div>" +
+      '<div class="tools">' +
+      computeButton(
+        "focus",
+        p.focus ? "Exit focus mode" : "Focus mode",
+        "moon",
+        p.focus ? "primary" : "outline",
+      ) +
+      computeButton("index", "Index files", "folder-search") +
+      (s.indexed ? computeButton("find", "Search index", "search") : "") +
+      computeButton("recovery", "Recovery", "heart-pulse") +
+      "</div>" +
+      Object.values(s.rules)
+        .filter((rule) => rule.status === "Retry limit reached")
+        .map(
+          (rule) =>
+            '<p role="alert" class="warning">' +
+            esc(rule.name) +
+            " · Automatic recovery stopped after three attempts. Check the app logs.</p>",
+        )
+        .join("") +
+      '<div class="card queue">' +
+      (p.focus
+        ? '<p class="warning">Background work is on hold until you exit focus mode.</p>'
+        : "") +
+      (waiting.length
+        ? waiting.map(jobCard).join("")
+        : '<p class="muted">' +
+          (p.autoIndex || p.autoMedia
+            ? "Queue empty"
+            : "Approval required for new jobs") +
+          "</p>") +
+      completed.slice(0, 3).map(jobCard).join("") +
+      (completed.length > 3
+        ? computeButton("history", "All completed jobs", "history", "")
+        : "") +
+      "</div>" +
+      '<div class="title"><h2>Capacity outlook</h2><small>' +
+      s.samples +
+      " samples</small></div>" +
+      '<div class="outlook">' +
+      ["disk", "cpu", "ram", "gpu"]
+        .map(
+          (k, i) =>
+            '<div class="card"><small>' +
+            ["Storage", "CPU", "Memory", "GPU"][i] +
+            "</small><h3>" +
+            esc(s.forecast[k]) +
+            "</h3></div>",
+        )
+        .join("") +
+      "</div>" +
+      '<p class="muted">Sampled every five minutes. Trends need six hours of data.</p>' +
+      (s.events.length
+        ? list(
+            s.events
+              .slice(0, 6)
+              .map(
+                (e) =>
+                  '<div class="row">' +
+                  icon("activity") +
+                  "<b>" +
+                  esc(e.text) +
+                  "</b><small>" +
+                  date(e.at) +
+                  "</small></div>",
+              ),
+          )
+        : "") +
+      '<div class="title"><h2>Server history</h2></div>';
+    icons();
+  } catch (e) {
+    target.textContent = e.message;
+  }
+}
+
+async function computeAction(key) {
+  const [op, id] = key.split("/");
+  if (op === "play") return player("id=" + id, "Adapted video");
+  if (op === "recovery") {
+    const s = await api("compute?services=1");
+    const items = s.services.slice();
+    for (const [target, rule] of Object.entries(s.rules))
+      if (!items.some((c) => c.id === target))
+        items.push({ name: rule.name, id: target, status: "Unavailable" });
+    dialog(
+      "Service recovery",
+      "<p>Opt in per running container. Harbor checks dependencies and mounts, then allows three attempts with increasing delays. Stopping a container here disarms recovery.</p>" +
+        (items.length
+          ? items
+              .map((c) => {
+                const rule = s.rules[c.id];
+                return (
+                  '<div class="work"><div><div><b>' +
+                  esc(c.name) +
+                  "</b><small>" +
+                  esc(
+                    rule
+                      ? rule.status + " · " + rule.attempts + "/3"
+                      : c.status,
+                  ) +
+                  "</small></div></div>" +
+                  computeButton(
+                    (rule ? "disable/" : "enable/") + c.id,
+                    rule ? "Disable" : "Enable",
+                    rule ? "shield-off" : "shield-check",
+                  ) +
+                  "</div>"
+                );
+              })
+              .join("")
+          : '<p class="muted">Install a managed app to enable recovery.</p>'),
+    );
+    return;
+  }
+  if (op === "enable" || op === "disable") {
+    await computePost("recovery", { id, enabled: op === "enable" });
+    return computeAction("recovery");
+  }
+  const s = computeState,
+    p = s?.prefs;
+  if (op === "history")
+    return dialog(
+      "Recent jobs",
+      s.jobs
+        .filter((j) => ["Ready", "Cancelled", "Failed"].includes(j.state))
+        .map(jobCard)
+        .join(""),
+    );
+  if (op === "settings") {
+    const numbers = {
+      cpu: "CPU %",
+      ram: "Memory %",
+      gpu: "GPU %",
+      temperature: "Temperature °C",
+      quietStart: "Quiet from (0–23)",
+      quietEnd: "Quiet until (0–23)",
+    };
+    return dialog(
+      "Compute preferences",
+      check("autoIndex", "Auto-approve new index requests", p.autoIndex) +
+        check("autoMedia", "Auto-approve new video conversions", p.autoMedia) +
+        '<p>Pause work at these limits. Equal quiet hours disable the schedule. Times use the server clock.</p><div class="limits">' +
+        Object.entries(numbers)
+          .map(([k, label]) => field(k, label, "number", p[k]))
+          .join("") +
+        "</div>" +
+        '<label>Pause for these running processes<input name="processes" placeholder="game.exe, blender" value="' +
+        esc(p.processes) +
+        '"></label><small>Use exact process names separated by commas. Battery power and focus mode also pause jobs.</small>',
+      "Save preferences",
+      async (data) => {
+        for (const k of Object.keys(numbers)) data[k] = Number(data[k]);
+        await computePost("settings", {
+          prefs: {
+            ...p,
+            ...data,
+            autoMedia: !!data.autoMedia,
+            autoIndex: !!data.autoIndex,
+          },
+        });
+        modal.close();
+        await loadCompute();
+      },
+    );
+  }
+  if (op === "find")
+    return dialog(
+      "Indexed files",
+      field("q", "File name"),
+      "Search",
+      async (d) => {
+        const data = await computePost("search", d);
+        dialog(
+          "Index results",
+          list(
+            data.results.map(
+              (f) =>
+                '<div class="row"><b>' +
+                esc(f.path) +
+                "</b>" +
+                size(f.size) +
+                "</div>",
+            ),
+          ),
+        );
+      },
+    );
+  if (op === "focus")
+    await computePost("settings", { prefs: { ...p, focus: !p.focus } });
+  else await computePost(op, { id });
+  modal.close();
+  document.activeElement?.blur();
+  await loadCompute();
+}
+
+function player(query, title) {
+  dialog(
+    title,
+    '<video controls autoplay playsinline preload="metadata"></video><p class="muted">Playback has priority over indexing.</p>',
+  );
+  const v = $("dialog video");
+  v.src = "/api/v1/play?" + query;
+  let last = 0;
+  v.ontimeupdate = () => {
+    if (!v.paused && Date.now() - last > 9000) {
+      last = Date.now();
+      computePost("heartbeat").catch(() => {});
+    }
+  };
+  v.onerror = () => {
+    if (v.isConnected && modal.open)
+      notify("Playback failed. Try a lower bandwidth limit.");
+  };
+  modal.addEventListener(
+    "close",
+    () => {
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    },
+    { once: true },
+  );
+}
+function videoPlan(f) {
+  const v = document.createElement("video");
+  const codecTests = {
+    h264: 'video/mp4; codecs="avc1.42E01E"',
+    aac: 'audio/mp4; codecs="mp4a.40.2"',
+    hevc: 'video/mp4; codecs="hvc1.1.6.L93.B0"',
+    vp9: 'video/webm; codecs="vp9"',
+    vp8: 'video/webm; codecs="vp8"',
+    opus: 'audio/webm; codecs="opus"',
+    vorbis: 'audio/webm; codecs="vorbis"',
+  };
+  const codecs = Object.keys(codecTests).filter((k) =>
+    v.canPlayType(codecTests[k]),
+  );
+  const types = [
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "video/x-matroska",
+  ].filter((t) => v.canPlayType(t));
+  const rate = Math.max(1, Math.round(navigator.connection?.downlink || 12));
+  dialog(
+    f.name,
+    field("rate", "Bandwidth budget in Mbps", "number", rate) +
+      "<p>Use the original video when possible. If conversion is needed, Harbor checks your job preferences first.</p>",
+    "Check playback",
+    async (data) => {
+      const client = {
+        codecs,
+        types,
+        width: Math.max(320, Math.round(screen.width * devicePixelRatio)),
+        height: Math.max(180, Math.round(screen.height * devicePixelRatio)),
+        kbps: Number(data.rate) * 1000,
+      };
+      const res = await computePost("plan", { path: f.path, client });
+      if (res.recipe.mode === "direct")
+        return player("path=" + encodeURIComponent(f.path), "Direct play");
+      if (res.status === "Ready")
+        return player("id=" + res.id, "Adapted video");
+      const approve = res.status === "Suggested";
+      dialog(
+        res.recipe.mode === "remux" ? "Repackage video" : "Convert video",
+        "<p>" +
+          esc(res.recipe.reason) +
+          "</p><p>Open Activity to track progress and play the finished file.</p>",
+        approve ? "Approve & view queue" : "View queue",
+        async () => {
+          if (approve) await computePost("resume", { id: res.id });
+          await action("Activity");
+        },
+      );
+    },
+  );
+}
+setInterval(() => {
+  if (!document.hidden && !modal.open && section === "Activity") loadCompute();
+}, 4000);

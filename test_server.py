@@ -34,7 +34,8 @@ def client(tmp_path, monkeypatch):
     )
     assert r.status_code == 200
     c.recovery = r.json["recovery"]
-    return c
+    yield c
+    app.extensions["compute"].db.close()
 
 
 def test_auth_and_recovery(client):

@@ -1,0 +1,34 @@
+# Adaptive compute
+
+Harbor schedules work on the local server. After owner setup, open **Activity**. New tasks require approval by default. The separate switches under **Preferences** automatically approve future indexing or conversion requests. Turning a switch off leaves previously approved jobs in the queue. Use Pause or Cancel to stop one.
+
+## Library and playback
+
+- **Index files** builds a searchable list of file paths and sizes in batches of 64 entries. Use **Search index** for the latest completed scan. To pick up later file changes, request another scan. A paused scan continues where it left off. After a server restart the queue survives and an unfinished scan starts over.
+- **Files → Preview** on a supported video checks the original against browser codec and container support, display resolution and a bandwidth budget. Adjust the suggested Mbps value for the connection. The server uses the average source bitrate. This is a playback estimate, not a throughput measurement.
+- An eligible source plays immediately with HTTP byte ranges. When only the container is incompatible, compatible H.264 and AAC streams can be remuxed into MP4. Other supported conversions produce H.264/AAC MP4 up to 1080p using the CPU. The first video and optional first audio stream are selected. Subtitles and extra tracks are omitted from converted copies.
+- Install maintained **FFmpeg and ffprobe** binaries on the server PATH, including libx264 and AAC support. The installer does not install those tools. Supported input extensions are mp4, m4v, mov, webm, mkv, avi and ts. A conversion finishes before playback begins. Use **Activity → Play** for a completed copy. Paused conversions restart from the beginning. The original file stays unchanged.
+
+## Scheduling and capacity
+
+The queue runs one job at a time. Video preparation gets priority over indexing. A running conversion keeps its slot until it finishes or pauses. Active playback defers indexing. Use **Prioritize** to move a waiting job ahead. Phones granted control can pause, resume, prioritize and cancel approved jobs from the selected server's controls. Only the web owner can approve new jobs or change policies.
+
+Use **Focus mode** for an immediate hold, or list exact process names under **Preferences** to protect work or gaming automatically. Match names as reported on the server, such as `game.exe`. The scheduler does not observe activity on other machines. Quiet hours apply to indexing in the server's local time. Equal start and end hours disable the schedule. Overnight intervals are supported.
+
+The scheduler samples host conditions roughly every five seconds. It yields on battery, high CPU or memory usage, reported GPU or temperature limits, low disk space or stale readings. Missing optional sensors do not block jobs. A 15-second cooldown follows pressure. A manually paused job always requires explicit resume.
+
+**Capacity outlook** uses up to 14 days of five-minute samples and needs at least 12 readings spanning six hours. Disk estimates extrapolate the linear trend of used bytes at the current volume capacity. CPU, memory and GPU show the share of readings at or above 80%, or a recurring hour of pressure seen on two or more dates. These are estimates and can change after a large transfer or cleanup.
+
+Keep HARBOR_HOME private. It contains compute.json, index.sqlite and cached videos under renditions. Finished copies are pruned as newer jobs displace old history. They can take substantial disk space. Original access and file metadata are checked again before playback. These files are local working data, not independent backups.
+
+## Service recovery
+
+Enable **Activity → Recovery** for an individual running Harbor-managed container. Docker management must be enabled as described in the [app guide](apps.md). A replacement container gets a different ID and needs separate approval.
+
+Harbor checks roughly once per minute. It waits at least 1, 2 and 4 minutes before successive attempts, checking declared dependencies, named volumes and library availability first. It checks health again after a restart. Three failed attempts trigger an Activity warning and a server incident. Paired phones with alerts enabled can receive the incident. Five consecutive minutes of observed health reset the retry budget.
+
+Stopping a container through Harbor disables its rule. Paused containers, ambiguous exits and manual stops are held for review. Recovery considers Docker health failures and confirmed abnormal exits with retained event history and no Docker restart policy. Docker's own restart policies operate independently of Harbor's limit. A running process without a Docker health check only provides process-level status.
+
+## Verification
+
+Run `python -m pytest -q test_server.py test_admin.py test_compute.py` followed by `python browser_test.py`. With FFmpeg and ffprobe installed, the tests generate short disposable videos and exercise real conversion, byte ranges and browser decoding. The media integration test skips when the tools are unavailable. Use the [isolated Docker test instructions](apps.md#validation) for the container recovery check. No third-party media is required.

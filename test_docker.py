@@ -1,6 +1,8 @@
 """Opt-in integration tests using only random, disposable Compose projects."""
 
+import json
 import os
+import secrets
 import socket
 import subprocess
 import time
@@ -9,7 +11,56 @@ import pytest
 import yaml
 from werkzeug.exceptions import HTTPException
 
+import recovery
 from engine import Engine, docker
+
+
+def test_health_recovery(engine):
+    name = "harbor-" + secrets.token_hex(8)
+    folder = engine.root / "disposable" / name
+    folder.mkdir(parents=True)
+    (folder.parent / "current.json").write_text(json.dumps(name))
+    (folder / "compose.json").write_text(
+        json.dumps({"services": {"app": {"image": "alpine:3.22"}}})
+    )
+    cid = docker(
+        "run",
+        "-d",
+        "--network",
+        "none",
+        "--label",
+        "com.docker.compose.project=" + name,
+        "--label",
+        "com.docker.compose.service=app",
+        "--health-cmd",
+        "exit 1",
+        "--health-interval",
+        "1s",
+        "--health-retries",
+        "1",
+        "alpine:3.22",
+        "sleep",
+        "300",
+    )
+    try:
+        from storage import Library
+
+        lib = Library(engine.base)
+        rules = {cid: dict(attempts=0, due=0)}
+        for _ in range(15):
+            if recovery.classification(cid)[0] == "failure":
+                break
+            time.sleep(1)
+        assert recovery.classification(cid)[0] == "failure"
+        before = recovery.inspect(cid)[0]["StartedAt"]
+        recovery.recover(engine, lib, rules, engine.overview(False), lambda msg: None)
+        assert rules[cid]["attempts"] == 1
+        assert recovery.inspect(cid)[0]["StartedAt"] != before
+        docker("stop", "-t", "1", cid)
+        assert recovery.classification(cid)[0] == "held"
+    finally:
+        docker("rm", "-f", cid)
+
 
 pytestmark = pytest.mark.skipif(
     os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"

@@ -104,6 +104,7 @@ class Engine:
                     image=raw["Image"],
                     ports=raw["Ports"],
                     project=project,
+                    service=labels.get("com.docker.compose.service", ""),
                     status=raw["Status"],
                     state=raw["State"],
                 )

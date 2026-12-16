@@ -80,6 +80,37 @@ const { chromium } = require("playwright");
       await click("Preview");
       await p.getByText("hello harbor").waitFor();
       await click("Close");
+      if (process.env.TEST_PLAY) {
+        await p.getByText("sample.mp4", { exact: true }).click();
+        await click("Preview");
+        await p.fill('[name="rate"]', "25");
+        await click("Check playback");
+        await p.waitForFunction(
+          () => document.querySelector("video")?.readyState >= 2,
+        );
+        await click("Close");
+      }
+      await click("Activity");
+      await click("Index files");
+      await click("Approve");
+      await click("Pause");
+      await click("Focus mode");
+      await p
+        .getByRole("button", { name: "Exit focus mode", exact: true })
+        .waitFor();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.screenshot({ path: "test-results/compute" + width + ".png" });
+        if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+          throw Error("Compute overflow");
+      }
+      await click("Preferences");
+      await p.fill("[name=processes]", "game.exe");
+      await click("Save preferences");
+      await click("Exit focus mode");
+      await click("Resume");
+      await click("Recovery");
+      await click("Close");
       await click("Home");
       await p.reload();
       await p.waitForSelector(".hero");

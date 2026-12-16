@@ -19,6 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from admin import register
+from compute import register_compute
 from storage import Library
 
 
@@ -126,6 +127,7 @@ def create_app(directory=None):
         return rec.get("kind") if rec.get("until", 0) > time.time() else None
 
     register(app, base, state, guard, identity, token, save, library)
+    register_compute(app, base, guard, state, identity, library, metrics)
 
     @app.before_request
     def protect():

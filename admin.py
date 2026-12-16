@@ -1,3 +1,4 @@
+import copy
 import json
 import re
 import secrets
@@ -12,6 +13,7 @@ from werkzeug.security import check_password_hash
 
 from catalog import require
 from engine import Engine
+from recovery import recover
 
 
 def power_action(op):
@@ -67,6 +69,7 @@ def register(app, base, state, guard, identity, token, save, library):
         with guard:
             owner = authorize()
         result = engine.overview(owner)
+        result["compute"] = app.extensions["compute"].view(False)
         with guard:
             authorize()
             now = time.time()
@@ -116,6 +119,7 @@ def register(app, base, state, guard, identity, token, save, library):
                 "pause",
                 "unpause",
                 "logs",
+                "job",
                 "reboot",
             ):
                 abort(403)
@@ -123,6 +127,15 @@ def register(app, base, state, guard, identity, token, save, library):
                 user, until = tickets.pop(d.get("ticket"), (None, 0))
                 if user != token() or until < time.time():
                     abort(409, "Confirmation expired. Refresh the app list.")
+            if op == "job":
+                if d.get("action") not in ("pause", "resume", "cancel", "prioritize"):
+                    abort(400)
+                queue = app.extensions["compute"]
+                with queue.lock:
+                    if not owner and not queue.job(d.get("id"))["approved"]:
+                        abort(403)
+                    queue.control(d.get("id"), d["action"])
+                return jsonify(ok=True)
             if op in ("reboot", "poweroff", "terminal"):
                 verify(d.get("password"))
             if op in ("reboot", "poweroff"):
@@ -139,6 +152,11 @@ def register(app, base, state, guard, identity, token, save, library):
         try:
             with guard:
                 authorize()
+            if op == "stop":
+                queue = app.extensions["compute"]
+                with queue.lock:
+                    if queue.state["rules"].pop(d.get("id"), None):
+                        queue.save("Recovery disabled for stopped service")
             result = engine.perform(d, owner)
             if op not in ("logs", "export"):
                 with guard:
@@ -164,7 +182,24 @@ def register(app, base, state, guard, identity, token, save, library):
         problems = {}
         if psutil.disk_usage(str(library.root)).percent >= 90:
             problems["disk"] = "Low disk space"
-        inventory = engine.overview(False)
+        if not engine.lock.acquire(blocking=False):
+            return
+        try:
+            inventory = engine.overview(False)
+            queue = app.extensions["compute"]
+            if inventory["online"] and queue.state["rules"]:
+                # The engine lock serializes rule edits. Don't block job controls during Docker calls.
+                rules = copy.deepcopy(queue.state["rules"])
+
+                def checkpoint(event=None):
+                    with queue.lock:
+                        queue.state["rules"] = copy.deepcopy(rules)
+                        queue.save(event)
+
+                problems.update(recover(engine, library, rules, inventory, checkpoint))
+                checkpoint()
+        finally:
+            engine.lock.release()
         if engine.enabled and not inventory["online"]:
             problems["docker"] = "Docker unavailable"
         for p in inventory["projects"]:

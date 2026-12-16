@@ -1,0 +1,452 @@
+"""Single-host queue, resumable library indexing and capacity history."""
+
+import copy
+import json
+import math
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import threading
+import time
+
+import psutil
+from flask import abort
+from werkzeug.exceptions import HTTPException
+
+import playback
+from engine import write
+
+DEFAULTS = dict(
+    focus=False,
+    autoIndex=False,
+    autoMedia=False,
+    quietStart=0,
+    quietEnd=0,
+    cpu=75,
+    ram=85,
+    gpu=80,
+    temperature=85,
+    processes="",
+)
+DAY = 86400
+DONE = ("Ready", "Cancelled", "Failed")
+
+
+def forecast(samples):
+    result = {
+        "disk": "Insufficient history",
+        "cpu": "Insufficient history",
+        "ram": "Insufficient history",
+        "gpu": "Insufficient history",
+    }
+    if len(samples) < 12 or samples[-1]["at"] - samples[0]["at"] < 6 * 3600:
+        return result
+    current = samples[-1]
+    same = [s for s in samples if s["capacity"] == current["capacity"]]
+    if len(same) >= 12 and same[-1]["at"] - same[0]["at"] >= 6 * 3600:
+        times = [(s["at"] - same[0]["at"]) / DAY for s in same]
+        mean = sum(times) / len(times)
+        slope = sum(
+            (t - mean) * (s["taken"] - same[0]["taken"]) for t, s in zip(times, same)
+        ) / sum((t - mean) ** 2 for t in times)
+        free = current["capacity"] - current["taken"]
+        result["disk"] = (
+            "Full"
+            if free <= 0
+            else "Stable or declining use"
+            if slope < 1024**2
+            else f"About {math.ceil(free / slope)} days left"
+        )
+    for key in ("cpu", "ram", "gpu"):
+        vals = [s for s in samples if s.get(key) is not None]
+        if len(vals) < 12 or vals[-1]["at"] - vals[0]["at"] < 6 * 3600:
+            continue
+        hours = {}
+        for s in vals:
+            if s[key] >= 80:
+                hours.setdefault(time.localtime(s["at"]).tm_hour, set()).add(
+                    time.strftime("%Y-%j", time.localtime(s["at"]))
+                )
+        peak = max(hours, key=lambda h: len(hours[h]), default=None)
+        result[key] = (
+            f"Recurring pressure near {peak:02}:00"
+            if peak is not None and len(hours[peak]) >= 2
+            else f"{round(100 * sum(s[key] >= 80 for s in vals) / len(vals))}% of samples at 80%+"
+        )
+    return result
+
+
+def blocked(p, m, now, interactive=False):
+    if not m or now - m["at"] > 20:
+        return "Waiting for fresh host metrics"
+    if p["focus"]:
+        return "Work or gaming mode is on"
+    if m.get("busy"):
+        return "A protected application is active"
+    if m.get("battery"):
+        return "Waiting for AC power"
+    if (m.get("temp") or 0) >= p["temperature"]:
+        return "Cooling down"
+    if m["capacity"] - m["taken"] < 512 * 1024**2:
+        return "Less than 512 MB of free storage"
+    if m["ram"] >= p["ram"]:
+        return "Memory pressure"
+    if (m.get("gpu") or 0) >= p["gpu"]:
+        return "GPU reserved for foreground work"
+    if m["cpu"] >= p["cpu"]:
+        return "CPU reserved for foreground work"
+    a, b = p["quietStart"], p["quietEnd"]
+    if not interactive and (time.localtime(now).tm_hour - a) % 24 < (b - a) % 24:
+        return "Quiet hours"
+    return ""
+
+
+def settings(d):
+    if not isinstance(d, dict) or set(d) != set(DEFAULTS):
+        abort(400, "Missing compute preferences.")
+    for key in ("focus", "autoIndex", "autoMedia"):
+        if type(d[key]) != bool:
+            abort(400)
+    for key in ("cpu", "gpu", "ram", "temperature", "quietStart", "quietEnd"):
+        x = d[key]
+        lo, hi = (0, 23) if key.startswith("quiet") else (10, 100)
+        if type(x) != int or not lo <= x <= hi:
+            abort(400, "Invalid limit or quiet hour.")
+    if not isinstance(d["processes"], str) or len(d["processes"]) > 512:
+        abort(400)
+    return d
+
+
+class Scheduler:
+    def __init__(self, base, library):
+        self.library = library
+        self.lock = threading.RLock()
+        self.file = base / "compute.json"
+        self.cache = base / "renditions"
+        self.cache.mkdir(exist_ok=True, mode=0o700)
+        self.db = sqlite3.connect(base / "index.sqlite", check_same_thread=False)
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, scan TEXT)"
+        )
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY, data TEXT)"
+        )
+        self.state = (
+            json.loads(self.file.read_text())
+            if self.file.exists()
+            else dict(prefs=DEFAULTS.copy(), jobs=[], events=[], rules={}, indexed=0)
+        )
+        self.last = 0
+        self.metrics = {}
+        self.cooldown = 0
+        self.playing = 0
+        self.child = None
+        self.scanner = None
+        self.process = None
+        for partial in self.cache.glob("*.part.mp4"):
+            partial.unlink(missing_ok=True)
+        for job in self.jobs:
+            if job["state"] == "Running":
+                job.update(state="Queued", reason="Resuming after restart")
+
+    @property
+    def jobs(self):
+        return self.state["jobs"]
+
+    def save(self, message=None):
+        if message:
+            self.state["events"] = [
+                dict(at=int(time.time()), text=message),
+                *self.state["events"][:39],
+            ]
+        write(self.file, self.state)
+
+    def view(self, owner=True):
+        with self.lock:
+            history = [
+                json.loads(row[0])
+                for row in self.db.execute("SELECT data FROM samples ORDER BY at")
+            ]
+            jobs = [
+                {
+                    k: v
+                    for k, v in j.items()
+                    if k
+                    in (
+                        "id",
+                        "state",
+                        "reason",
+                        "kind",
+                        "count",
+                        "priority",
+                        "approved",
+                        "at",
+                    )
+                }
+                for j in self.jobs
+            ]
+            if owner:
+                for j, src in zip(jobs, self.jobs):
+                    j["path"] = src.get("path")
+            return dict(
+                jobs=jobs,
+                indexed=self.state["indexed"],
+                forecast=forecast(history),
+                samples=len(history),
+                **(
+                    dict(
+                        prefs=self.state["prefs"],
+                        rules=copy.deepcopy(self.state["rules"]),
+                        events=self.state["events"],
+                    )
+                    if owner
+                    else {}
+                ),
+            )
+
+    def job(self, key):
+        for j in self.jobs:
+            if j["id"] == key:
+                return j
+        abort(404, "Job not found.")
+
+    def enqueue(self, kind, **kw):
+        with self.lock:
+            for old in self.jobs:
+                if (
+                    old["kind"] == kind
+                    and old.get("key") == kw.get("key")
+                    and old["state"] not in ("Failed", "Cancelled")
+                ):
+                    if (
+                        old["state"] != "Ready"
+                        or kind != "index"
+                        and self.output(old).exists()
+                    ):
+                        return old
+            if sum(j["state"] not in DONE for j in self.jobs) >= 16:
+                abort(409, "Queue full. Finish or cancel another job.")
+            auto = self.state["prefs"]["autoIndex" if kind == "index" else "autoMedia"]
+            job = dict(
+                id=secrets.token_hex(10),
+                kind=kind,
+                at=int(time.time()),
+                approved=auto,
+                state="Queued" if auto else "Suggested",
+                reason="Waiting for capacity" if auto else "Approval required",
+                count=0,
+                priority=1 if kind == "index" else 2,
+                **kw,
+            )
+            self.jobs.insert(0, job)
+            for old in self.jobs[32:].copy():
+                if old["state"] in DONE:
+                    if old["kind"] != "index":
+                        try:
+                            self.output(old).unlink(missing_ok=True)
+                        except PermissionError:
+                            continue
+                    self.jobs.remove(old)
+            self.save(kind + " · " + job["state"])
+            return job
+
+    def output(self, j):
+        return self.cache / (j["id"] + ".mp4")
+
+    def control(self, key, action):
+        with self.lock:
+            job = self.job(key)
+            if job["state"] in DONE:
+                abort(409, "Job already finished.")
+            if action == "prioritize":
+                job["priority"] = 3 if job["priority"] != 3 else 1
+            elif action in ("pause", "cancel"):
+                if self.child and job["id"] == self.process:
+                    self.stop_child()
+                job.update(
+                    state="Paused" if action == "pause" else "Cancelled",
+                    reason="By owner",
+                )
+                if action == "cancel" and job["kind"] == "index":
+                    self.scanner = None
+            elif action == "resume":
+                if job["state"] == "Running":
+                    abort(409)
+                job.update(approved=True, state="Queued", reason="Waiting for capacity")
+            else:
+                abort(400)
+            self.save(job["kind"] + " · " + action)
+
+    def sample(self, m, now):
+        m = dict(m, at=now)
+        battery = psutil.sensors_battery()
+        m["battery"] = bool(battery and not battery.power_plugged)
+        protected = {
+            s.strip().lower()
+            for s in self.state["prefs"]["processes"].split(",")
+            if s.strip()
+        }
+        m["busy"] = bool(
+            protected
+            and any(
+                (p.info["name"] or "").lower() in protected
+                for p in psutil.process_iter(["name"])
+            )
+        )
+        with self.lock:
+            self.metrics = m
+            if now - self.last >= 300:
+                self.last = now
+                with self.db:
+                    self.db.execute(
+                        "INSERT OR REPLACE INTO samples VALUES (?,?)",
+                        (now, json.dumps(m)),
+                    )
+                    self.db.execute("DELETE FROM samples WHERE at<?", (now - 14 * DAY,))
+
+    def index(self, j):
+        # Publish only completed scans. A cancelled refresh leaves search intact.
+        with self.db:
+            if not self.scanner:
+                self.db.execute("DROP TABLE IF EXISTS staging")
+                self.db.execute(
+                    "CREATE TABLE staging(path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, scan TEXT)"
+                )
+                self.scanner = self.library.items(self.library.root, True)
+                j["count"] = 0
+            for _ in range(64):
+                f = next(self.scanner, None)
+                if f is None:
+                    self.scanner = None
+                    self.db.execute("DELETE FROM files")
+                    self.db.execute("INSERT INTO files SELECT * FROM staging")
+                    self.db.execute("DROP TABLE staging")
+                    self.state["indexed"] = j["at"]
+                    j.update(state="Ready", reason="Library catalog refreshed")
+                    self.save("Library index ready")
+                    break
+                if f.is_file():
+                    stat = f.stat()
+                    self.db.execute(
+                        "INSERT OR REPLACE INTO staging VALUES (?,?,?,?)",
+                        (
+                            f.relative_to(self.library.root).as_posix(),
+                            stat.st_size,
+                            stat.st_mtime_ns,
+                            j["id"],
+                        ),
+                    )
+                    j["count"] += 1
+
+    def search(self, q):
+        if not q:
+            abort(400)
+        with self.lock:
+            return [
+                dict(path=row[0], size=row[1])
+                for row in self.db.execute(
+                    "SELECT path,size FROM files WHERE instr(lower(path),lower(?)) ORDER BY path LIMIT 50",
+                    (q,),
+                )
+            ]
+
+    def stop_child(self, keep=False):
+        if self.child:
+            if self.child.poll() is None:
+                self.child.kill()
+            self.child.wait()
+            if not keep:
+                self.output(self.job(self.process)).with_suffix(".part.mp4").unlink(
+                    missing_ok=True
+                )
+            self.child = None
+            self.process = None
+
+    def media(self, j):
+        path = self.library.path(j["path"])
+        if playback.signature(path) != j["stamp"]:
+            raise ValueError("Source changed")
+        output = self.output(j)
+        temp = output.with_suffix(".part.mp4")
+        if not self.child:
+            if shutil.disk_usage(self.cache).free < j["reserve"] + 512 * 1024**2:
+                j.update(state="Waiting", reason="Free space needed for playback cache")
+                return
+            self.child = subprocess.Popen(
+                playback.command(path, j["recipe"], temp),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.process = j["id"]
+            self.started = time.time()
+        elif self.child.poll() != None:
+            ok = self.child.returncode == 0
+            self.stop_child(keep=ok)
+            if not ok:
+                raise ValueError("Media conversion failed")
+            temp.replace(output)
+            j.update(state="Ready", reason="Ready to play")
+            self.save("Video ready")
+        elif (
+            time.time() - self.started > 7200
+            or shutil.disk_usage(self.cache).free < 512 * 1024**2
+        ):
+            raise ValueError("Conversion time or storage limit reached")
+
+    def tick(self, now):
+        with self.lock:
+            candidates = sorted(
+                (
+                    j
+                    for j in self.jobs
+                    if j["approved"] and j["state"] in ("Running", "Queued", "Waiting")
+                ),
+                key=lambda j: (-j["priority"], j["at"]),
+            )
+            changed = False
+            active = None
+            for j in candidates:
+                old = (j["state"], j["reason"])
+                media = j["kind"] != "index"
+                reason = blocked(self.state["prefs"], self.metrics, now, media)
+                if reason and reason != "Quiet hours":
+                    self.cooldown = now + 15
+                if not media and self.playing > now:
+                    reason = "Video playback is active"
+                if not reason and now < self.cooldown:
+                    reason = "Waiting for stable load"
+                if self.child and self.process != j["id"]:
+                    reason = "Preparing video"
+                if active and not reason:
+                    reason = "Higher priority work"
+                if reason:
+                    if self.child and self.process == j["id"]:
+                        self.stop_child()
+                        reason += " · conversion will restart"
+                    j.update(state="Waiting", reason=reason)
+                else:
+                    active = j
+                    j.update(state="Running", reason="Processing locally")
+                    try:
+                        self.library.check()
+                        if media:
+                            self.media(j)
+                            if j["state"] == "Waiting":
+                                active = None
+                        else:
+                            self.index(j)
+                    except (HTTPException, OSError, ValueError, sqlite3.Error):
+                        if media:
+                            self.stop_child()
+                        else:
+                            self.scanner = None
+                        j.update(
+                            state="Failed",
+                            reason="Check source, storage and media tools.",
+                        )
+                        self.save(j["kind"] + " failed")
+                changed |= old != (j["state"], j["reason"])
+            if changed:
+                self.save()

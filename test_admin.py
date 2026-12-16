@@ -8,7 +8,8 @@ from werkzeug.exceptions import HTTPException
 import admin
 import server
 from catalog import parse, preflight
-from test_server import client as client, password
+from test_server import client as client
+from test_server import password
 
 
 def manage(c, op, **data):
