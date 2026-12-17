@@ -301,6 +301,7 @@ async function action(command) {
   if (cmd === "manage" && !demo) return manage(arg);
   if (cmd === "compute" && !demo) return computeAction(arg);
   if (cmd === "pool" && !demo) return poolAction(arg);
+  if (cmd === "duplicates") return duplicates();
   if (cmd === "gallery") return gallery();
   if (cmd === "sendFile") return shareFile(f);
   if (cmd === "links") return sharedFiles();
@@ -521,11 +522,45 @@ async function action(command) {
         "<p>Complete owner setup and configure HTTPS to generate a one-time code.</p>" +
           btn("setup", "Set up server", "server"),
       );
-    const qr = await api("qr", {});
+    const home = await api("home");
+    if (!home.privateUrl)
+      return dialog(
+        "Connect your phone",
+        "<p>In the Harbor window on Windows, select <b>Enable private pairing</b>. Sign in to Tailscale on both devices with the same account, then try again.</p><p>On Linux, configure your private HTTPS address first.</p>" +
+          btn("pair", "Try again", "refresh-cw", "primary"),
+      );
     return dialog(
-      "Scan within two minutes",
-      '<img alt="Pairing code" src="' + qr.image + '">',
+      "Pair a phone",
+      "<p>Connect both devices to the same private network. Choose how to scan the code.</p>" +
+        btn("qr:browser", "Use phone camera", "camera", "primary") +
+        btn("qr:app", "Use Harbor app", "smartphone", "outline"),
     );
+  }
+  if (cmd === "qr") {
+    const browser = arg === "browser";
+    const qr = await api("qr", { browser });
+    dialog(
+      "Scan to pair",
+      "<p>" +
+        (browser
+          ? "Open your phone camera, scan, then tap Pair this device."
+          : "Open Harbor on your phone and choose Pair another server.") +
+        "</p>" +
+        '<img alt="Pairing code" src="' +
+        qr.image +
+        '"><p>Read-only access · Expires in two minutes</p>' +
+        btn(command, "New code", "refresh-cw") +
+        btn("paired", "Done", "check", "primary"),
+    );
+    const img = $("dialog img");
+    setTimeout(() => {
+      if (img.isConnected) img.replaceWith("Code expired. Request a new code.");
+    }, 120000);
+    return;
+  }
+  if (cmd === "paired") {
+    modal.close();
+    return refresh();
   }
   if (cmd === "clip") {
     const phone = account.phones[arg];
@@ -544,8 +579,8 @@ async function action(command) {
     const phone = account.phones[arg];
     return dialog(
       phone.name,
-      accessOptions(phone.role, true) +
-        btn("clip:" + arg, "Send text", "clipboard") +
+      accessOptions(phone.role, !phone.browser) +
+        (phone.browser ? "" : btn("clip:" + arg, "Send text", "clipboard")) +
         btn("disconnect:" + arg, "Revoke phone", "unlink"),
       "Save access",
       async (data) => {

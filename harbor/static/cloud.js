@@ -4,6 +4,7 @@ function shareFile(file) {
     "<p>Read-only access to this version. Anyone with the private link and password can download it while connected to your server.</p>" +
       '<label>Send to<select name="device"><option value="">Private link</option>' +
       account.phones
+        .filter((p) => !p.browser)
         .map(
           (p) =>
             '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>",
@@ -32,25 +33,41 @@ function shareFile(file) {
 }
 async function sharedFiles() {
   const rows = await api("links");
+  const status = await api("manage");
+  const paused = status.sharingPaused;
+  const label = paused ? "Resume sharing" : "Pause sharing";
   dialog(
     "Shared files",
-    list(
-      rows.map(
-        (item) =>
-          '<div class="row"><b>' +
-          esc(item.name) +
-          "<small>" +
-          esc(
-            (account.phones.find((p) => p.id === item.device)?.name ||
-              "Private link") +
-              " · Expires " +
-              date(item.until),
-          ) +
-          "</small></b>" +
-          btn("withdraw:" + item.id, "Revoke", "unlink") +
-          "</div>",
+    "<p>Pausing stops new downloads through Harbor links and phone inboxes, camera uploads and text transfers. Existing links keep their expiry dates. SMB is separate.</p>" +
+      list(
+        rows.map(
+          (item) =>
+            '<div class="row"><b>' +
+            esc(item.name) +
+            "<small>" +
+            esc(
+              (account.phones.find((p) => p.id === item.device)?.name ||
+                "Private link") +
+                " · Expires " +
+                date(item.until),
+            ) +
+            "</small></b>" +
+            btn("withdraw:" + item.id, "Revoke", "unlink") +
+            "</div>",
+        ),
       ),
-    ),
+    label,
+    async () => {
+      await api("manage", {
+        op: "hold",
+        scope: "sharing",
+        enabled: !paused,
+        host: status.host,
+        ticket: status.ticket,
+      });
+      modal.close();
+      notify(paused ? "Sharing resumed" : "Sharing paused");
+    },
   );
 }
 function receiveFile() {
@@ -99,6 +116,7 @@ async function gallery() {
   page.innerHTML =
     '<div class="tools">' +
     btn("root", "Library", "arrow-left") +
+    btn("duplicates", "Review duplicates", "copy") +
     '<h2>Photos & videos</h2></div><label>Album<select id="album"><option value="">All folders</option>' +
     [...new Set(files.map(album))]
       .map((name) => "<option>" + esc(name) + "</option>")
@@ -137,4 +155,47 @@ async function gallery() {
   }
   $("#album").onchange = show;
   show();
+}
+
+async function duplicates() {
+  dialog("Duplicate files", "<p>Reading the last verified backup…</p>");
+  const current = $("dialog p");
+  const { groups, backup } = await api("duplicates");
+  if (!current.isConnected || !modal.open) return;
+  const summary = backup.verified
+    ? "Matching content in the backup verified " +
+      date(backup.verified) +
+      ". Files may have changed since then. Compare current copies before removing anything."
+    : "Run an encrypted backup first. Harbor compares its verified checksums without modifying your files.";
+  dialog(
+    "Duplicate files",
+    "<p>" +
+      esc(summary) +
+      "</p>" +
+      groups
+        .map(
+          (group) =>
+            "<h3>" +
+            group.length +
+            " matching files</h3>" +
+            list(
+              group.map(
+                (file) =>
+                  '<a class="row" href="/api/v1/download?path=' +
+                  encodeURIComponent(file.path) +
+                  '"><b>' +
+                  esc(file.path) +
+                  "</b><small>" +
+                  size(file.size) +
+                  "</small>" +
+                  icon("download") +
+                  "</a>",
+              ),
+            ),
+        )
+        .join("") +
+      (backup.verified && !groups.length
+        ? '<p class="muted">No duplicate groups to review.</p>'
+        : ""),
+  );
 }

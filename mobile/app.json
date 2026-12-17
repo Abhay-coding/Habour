@@ -15,6 +15,7 @@
     "android": { "package": "local.harbor.monitor" },
     "plugins": [
       "expo-notifications",
+      "expo-background-task",
       [
         "expo-local-authentication",
         { "faceIDPermission": "Unlock your paired Harbor servers." }
@@ -36,7 +37,13 @@
         }
       ],
       "expo-secure-store",
-      ["expo-media-library", {"photosPermission":"Copy your selected photos and videos to your trusted Harbor server.","granularPermissions":["photo","video"]}],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Copy your selected photos and videos to your trusted Harbor server.",
+          "granularPermissions": ["photo", "video"]
+        }
+      ],
       [
         "expo-camera",
         {

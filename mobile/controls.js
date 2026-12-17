@@ -297,6 +297,44 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                   }}
                 />
               )}
+              {m.role === "trusted" &&
+                ["compute", "sharing"].map((scope) => {
+                  const paused =
+                    scope === "compute" ? status.focus : status.sharingPaused;
+                  const label =
+                    (paused ? "Resume " : "Pause ") +
+                    (scope === "compute"
+                      ? "background jobs"
+                      : "Harbor sharing");
+                  return (
+                    <Button
+                      key={scope}
+                      label={label}
+                      action={() =>
+                        Alert.alert(
+                          label + "?",
+                          (p.name || m.host) +
+                            " · " +
+                            p.url +
+                            (scope === "sharing"
+                              ? "\nApplies to file links, phone transfers and uploads. SMB is separate."
+                              : ""),
+                          [
+                            { text: "Cancel", style: "cancel" },
+                            {
+                              text: "Confirm",
+                              onPress: () =>
+                                submit("hold", null, {
+                                  scope,
+                                  enabled: !paused,
+                                }),
+                            },
+                          ],
+                        )
+                      }
+                    />
+                  );
+                })}
               {status.compute?.jobs
                 .filter(
                   (j) =>

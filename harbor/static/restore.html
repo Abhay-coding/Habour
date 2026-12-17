@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Harbor · Recover a backup</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <link rel="stylesheet" href="/static/restore.css" />
+    <script defer src="/static/restore.js"></script>
+  </head>
+  <body>
+    <main class="wizard">
+      <div class="brand">
+        <svg viewBox="0 0 36 36" fill="var(--accent)" aria-hidden="true">
+          <path d="M17 1L2 24H17ZM20 7V24H34Z M1 27H35L29 33H8Z" /></svg
+        >Harbor
+      </div>
+      <h1>Recover a backup</h1>
+      <p class="muted">
+        Restore files, settings and accounts to a new directory. Your running
+        server stays unchanged.
+      </p>
+      <ol>
+        <li>Choose</li>
+        <li>Verify</li>
+        <li>Restore</li>
+      </ol>
+      <section class="card">
+        <h2 tabindex="-1" id="title">Choose a snapshot</h2>
+        <p id="message" role="status"></p>
+        <div id="content"></div>
+        <div id="controls"></div>
+      </section>
+      <p class="muted">
+        Local recovery session · Close the wizard in your terminal when
+        finished.
+      </p>
+    </main>
+  </body>
+</html>

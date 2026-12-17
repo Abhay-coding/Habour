@@ -67,16 +67,30 @@ async function loadWorkers() {
 async function poolAction(command) {
   const [op, id, job] = command.split("/");
   if (op === "pair") {
+    const target = (await api("home")).privateUrl || location.origin;
     const result = await workerPost("invite");
+    const invite = target + "/#worker/" + result.code;
     return dialog(
       "Pair a worker",
-      '<p>On the trusted computer, run this in the Harbor project with its Python environment active.</p><pre class="console">python -m harbor.worker --pair ' +
-        esc(location.origin) +
+      (target.startsWith("https://")
+        ? '<p>On the other PC open Harbor.exe, choose Join as worker and paste this invitation within two minutes.</p><input aria-label="Worker invitation" readonly value="' +
+          esc(invite) +
+          '">' +
+          btn("pool:copy", "Copy invitation", "copy")
+        : "<p>For another computer, enable private pairing first. This address works on this computer only.</p>") +
+        '<p>Command line setup</p><pre class="console">python -m harbor.worker --pair ' +
+        esc(target) +
         '</pre><p>Enter this single-use code within two minutes.</p><pre class="console">' +
         esc(result.code) +
         "</pre><p>Use a private HTTPS address for a different machine. A loopback address works on this computer only.</p>" +
         workerButton("done", "Done", "check", "primary"),
     );
+  }
+  if (op === "copy") {
+    const field = $("dialog input[readonly]");
+    field.select();
+    await navigator.clipboard.writeText(field.value);
+    return notify("Invitation copied");
   }
   if (op === "done") {
     modal.close();

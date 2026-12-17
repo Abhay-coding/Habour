@@ -152,3 +152,14 @@ def test_operator_phone(client, phone):
     assert manage(phone, "reboot", password=password).status_code == 403
     client.post_json("permissions", id=phone.device, role="viewer")
     assert phone.get("/api/v1/manage").status_code == 403
+
+
+def test_emergency_controls(client, phone):
+    assert manage(phone, "hold", scope="sharing", enabled=True).status_code == 200
+    assert client.get("/api/v1/manage").json["sharingPaused"]
+    assert client.post_json("links", path="f", hours=1).status_code == 409
+    assert manage(phone, "hold", scope="compute", enabled=True).status_code == 200
+    assert client.get("/api/v1/compute").json["prefs"]["focus"]
+    client.post_json("permissions", id=phone.device, role="operator")
+    assert manage(phone, "hold", scope="sharing", enabled=False).status_code == 403
+    assert manage(client, "hold", scope="sharing", enabled=False).status_code == 200

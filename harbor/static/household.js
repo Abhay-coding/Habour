@@ -185,7 +185,7 @@ async function readiness() {
           ([name, value]) => "<dt>" + name + "</dt><dd>" + esc(value) + "</dd>",
         )
         .join("") +
-      "</dl><p>For private access, connect both devices to your private network and check the HTTPS address from your phone.</p>" +
+      '</dl><details><summary>Recover a backup</summary><p>On the recovery host, load your private backup settings and run this in the Harbor environment. Choose a new destination and open the terminal link on that host.</p><pre class="console">python -m harbor.restore recovered</pre></details><p>For private access, connect both devices to your private network and check the HTTPS address from your phone.</p>' +
       btn("readiness", "Check again", "refresh-cw", "outline"),
   );
 }

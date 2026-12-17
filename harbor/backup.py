@@ -5,10 +5,14 @@ import json
 import os
 import platform
 import re
+import secrets
 import subprocess
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
+
+from werkzeug.exceptions import HTTPException
 
 from harbor.engine import write
 from harbor.transfer import check_kit, transfer
@@ -26,6 +30,33 @@ def status(base):
     if report["status"] == "Verified" and time.time() - report["verified"] > 36 * 3600:
         report["status"] = "Backup overdue"
     return report
+
+
+def duplicate_groups(library):
+    """Review matching content in the last verified backup without modifying files."""
+    baseline = library.base / "last-inventory.json"
+    if not baseline.is_file():
+        return []
+    files = json.loads(baseline.read_text("utf8"))
+    groups = {}
+    for name, digest in files.items():
+        if digest and name.startswith("Library/"):
+            groups.setdefault(digest, []).append(name[8:])
+    result = []
+    for names in groups.values():
+        if len(names) < 2:
+            continue
+        existing = []
+        for name in names:
+            try:
+                path = library.path(name)
+                if path.is_file():
+                    existing.append(library.info(path))
+            except (HTTPException, OSError):
+                continue
+        if len(existing) > 1:
+            result.append(existing)
+    return result
 
 
 def suspicious(previous, current):
@@ -51,6 +82,44 @@ def restore(snapshot, target):
     return check_kit(target / "kit")
 
 
+@contextmanager
+def snapshot_source(home):
+    """Optionally keep a stable, read-only Btrfs source during the kit copy."""
+    parent = os.getenv("HARBOR_SNAPSHOT_DIR")
+    if not parent:
+        yield home
+        return
+    root = home.resolve(strict=True)
+    parent = Path(parent).resolve(strict=True)
+    if root == parent or root in parent.parents or not parent.is_dir():
+        raise ValueError("Choose a snapshot directory outside Harbor data")
+    if root.stat().st_ino != 256:
+        raise ValueError("HARBOR_HOME must be a Btrfs subvolume")
+
+    def inaccessible(error):
+        raise error
+
+    for directory, children, _ in os.walk(root, onerror=inaccessible):
+        for name in children:
+            child = Path(directory) / name
+            if (
+                child.is_symlink()
+                or os.path.ismount(child)
+                or child.stat().st_ino == 256
+            ):
+                raise ValueError(
+                    "Links, nested mounts and subvolumes require a separate backup"
+                )
+    dest = parent / ("harbor-" + secrets.token_hex(16))
+    subprocess.run(
+        ["btrfs", "subvolume", "snapshot", "-r", str(root), str(dest)], check=True
+    )
+    try:
+        yield dest
+    finally:
+        subprocess.run(["btrfs", "subvolume", "delete", str(dest)], check=True)
+
+
 def backup(home, approve=False, keep=30):
     if not 1 <= keep <= 3650:
         raise ValueError("Keep between 1 and 3650 snapshots")
@@ -59,7 +128,8 @@ def backup(home, approve=False, keep=30):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            meta = transfer("backup", home, work / "kit")
+            with snapshot_source(home) as source:
+                meta = transfer("backup", source, work / "kit")
             if (
                 baseline.exists()
                 and suspicious(json.loads(baseline.read_text()), meta["files"])

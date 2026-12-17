@@ -36,9 +36,10 @@ const { chromium } = require("playwright");
     if (process.env.TEST_SETUP_CODE) {
       const click = (name) =>
         p.getByRole("button", { name, exact: true }).first().click();
-      await click("Demo");
+      await p.goto("http://127.0.0.1:" + process.env.PORT + "/#setup/" + process.env.TEST_SETUP_CODE);
+      await p.reload();
       await p.fill("[name=name]", "Tester");
-      await p.fill("[name=code]", process.env.TEST_SETUP_CODE);
+      if(await p.locator("[name=code]").count() || p.url().includes("#setup")) throw Error("Desktop setup still needs a code");
       await p.fill("[name=password]", "test-only-password");
       await click("Create owner");
       await click("Saved");
@@ -71,6 +72,11 @@ const { chromium } = require("playwright");
       await click("Create account");
       await p.getByText("viewer", { exact: true }).waitFor();
       await click("Close");
+      await click("Pair phone");
+      await click("Use phone camera");
+      await p.locator('dialog img[alt="Pairing code"]').waitFor();
+      await click("New code");
+      await click("Done");
       await click("Pair worker");
       await p.getByText("Pair a worker", { exact: true }).waitFor();
       const agent = await browser.newContext();
@@ -164,6 +170,9 @@ const { chromium } = require("playwright");
       await click("Files");
       await click("Photos");
       await p.getByText("Photos & videos").waitFor();
+      await click("Review duplicates");
+      await p.getByText(/Run an encrypted backup first/).waitFor();
+      await click("Close");
       await click("Library");
       await click("Shared files");
       await p.getByText("Nothing here yet").first().waitFor();
@@ -255,6 +264,25 @@ const { chromium } = require("playwright");
           throw Error("Household overflow");
       }
       await click("Sign out");
+      await p.getByText("Welcome back").waitFor();
+    }
+    if (process.env.WIZARD_PORT) {
+      await p.goto(
+        "http://127.0.0.1:" + process.env.WIZARD_PORT + "/#test-only",
+      );
+      await p.getByText("Verify backup", { exact: true }).click();
+      await p.getByText("Preview files", { exact: true }).click();
+      await p.getByText("holiday.jpg", { exact: true }).waitFor();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+          throw Error("Recovery wizard overflow");
+        await p
+          .locator("main")
+          .screenshot({ path: "test-results/restore" + width + ".png" });
+      }
+      await p.getByText("Restore to new directory", { exact: true }).click();
+      await p.getByText("Recovery complete", { exact: true }).waitFor();
     }
     console.log("Browser flows passed");
   } finally {

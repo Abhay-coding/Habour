@@ -16,6 +16,10 @@ CHUNK = 512 * 1024
 
 
 def register_cloud(app, state, library, guard, identity, token, save, origin):
+    def check_sharing():
+        if state.get("sharingPaused"):
+            abort(409, "File sharing is paused. Resume it in Shared files.")
+
     def phone():
         if identity() != "phone":
             abort(401)
@@ -35,6 +39,7 @@ def register_cloud(app, state, library, guard, identity, token, save, origin):
     @app.post("/api/v1/clipboard")
     def clipboard():
         with guard:
+            check_sharing()
             now = time.time()
             for key, (_, until) in list(clips.items()):
                 if until <= now:
@@ -77,6 +82,7 @@ def register_cloud(app, state, library, guard, identity, token, save, origin):
 
     @app.post("/api/v1/links")
     def share():
+        origin = app.config["PRIVATE_URL"]
         with guard:
             if identity() != "owner":
                 abort(401)
@@ -88,6 +94,7 @@ def register_cloud(app, state, library, guard, identity, token, save, origin):
                 grants.pop(str(data["revoke"]), None)
                 save("File access withdrawn")
                 return jsonify(ok=True)
+            check_sharing()
             hours = data.get("hours")
             if type(hours) != int or not 1 <= hours <= 168 or len(grants) >= 100:
                 abort(400, "Use 1–168 hours and at most 100 active shares.")
@@ -129,6 +136,7 @@ def register_cloud(app, state, library, guard, identity, token, save, origin):
             )
 
     def download(item):
+        check_sharing()
         path = library.path(item["path"])
         if not path.is_file():
             abort(410)
@@ -181,6 +189,7 @@ def register_cloud(app, state, library, guard, identity, token, save, origin):
     @app.post("/api/v1/camera")
     def camera():
         with guard:
+            check_sharing()
             sender = phone()
             if (
                 sender.get("role", "trusted" if sender.get("control") else "viewer")

@@ -87,7 +87,12 @@ def register(app, base, state, guard, identity, token, save, library):
             ticket = secrets.token_hex(20)
             tickets[ticket] = (token(), now + 90)
             return jsonify(
-                **result, host=host, ticket=ticket, incidents=state["incidents"]
+                **result,
+                host=host,
+                ticket=ticket,
+                incidents=state["incidents"],
+                sharingPaused=state.get("sharingPaused", False),
+                focus=app.extensions["compute"].state["prefs"]["focus"],
             )
 
     @app.post("/api/v1/manage")
@@ -144,12 +149,38 @@ def register(app, base, state, guard, identity, token, save, library):
                 "logs",
                 "job",
                 "reboot",
+                "hold",
             ):
                 abort(403)
             if op not in ("logs", "export"):
                 user, until = tickets.pop(d.get("ticket"), (None, 0))
                 if user != token() or until < time.time():
                     abort(409, "Confirmation expired. Refresh the app list.")
+            if op == "hold":
+                enabled = d.get("enabled")
+                require(type(enabled) is bool)
+                if d.get("scope") == "sharing":
+                    state["sharingPaused"] = enabled
+                    if enabled:
+                        app.extensions["clips"].clear()
+                    save(
+                        "Harbor file sharing paused"
+                        if enabled
+                        else "Harbor file sharing resumed"
+                    )
+                elif d.get("scope") == "compute":
+                    queue = app.extensions["compute"]
+                    with queue.lock:
+                        queue.state["prefs"]["focus"] = enabled
+                        queue.pool.expire(time.time())
+                        queue.save(
+                            "Background jobs paused"
+                            if enabled
+                            else "Background jobs resumed"
+                        )
+                else:
+                    abort(400)
+                return jsonify(ok=True)
             if op == "job":
                 if d.get("action") not in ("pause", "resume", "cancel", "prioritize"):
                     abort(400)

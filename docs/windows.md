@@ -1,0 +1,21 @@
+## Start Harbor on Windows x64
+
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.0). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
+3. Create your owner account in the browser and save the recovery key somewhere safe. If the browser stays closed, choose **Open dashboard**.
+
+Keep the launcher open or minimized. Closing it stops the server. The default address is `http://127.0.0.1:8787`. Data stays in `%LOCALAPPDATA%\Harbor\Data` when you replace the EXE. Existing source installations are separate. To reuse one, stop it, back up its data and set `HARBOR_HOME` to its data directory before launch.
+
+## Pair a phone
+
+1. Install [Tailscale](https://tailscale.com/download) on both devices and sign in to the same private network. In the Windows launcher choose **Enable private pairing**. If prompted, enable MagicDNS, HTTPS and [Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) for your network. Wait for **Private access ready**.
+2. In the dashboard open **Devices → Pair phone → Use phone camera**. Scan the QR code with your phone camera within two minutes. Keep the code private.
+3. Open the link, name your phone and tap **Pair this device**. Bookmark the dashboard in that browser. Access starts read-only. The owner can grant controls or revoke access in **Devices**.
+
+Keep Tailscale connected and enable private access again after restarting Harbor. The phone browser works without a Harbor app install. Native mobile features require a separate app build.
+
+## Connect another Windows PC
+
+Connect it to the same private network. For video conversion, install FFmpeg and ffprobe on the worker's PATH. Choose **Devices → Pair worker → Copy invitation** on the server. Open **Harbor.exe** on the other PC, choose **Join as worker** and paste the invitation. Share it only with the intended worker.
+
+This is a development preview. Use test files and keep independent backups. Docker and media tools are separate downloads. Linux system services are outside the Windows package.

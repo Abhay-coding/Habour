@@ -27,6 +27,8 @@ Pass the same PORT if using a custom listener. Sign in through HTTPS and pair yo
 
 On a separate always-on machine, set `HARBOR_ALERT_WEBHOOK` to a private HTTPS receiver and run `python -m harbor.heartbeat https://your-node.your-tailnet.ts.net`. Every 30 seconds it checks for an initialized API. Three consecutive failures trigger a JSON POST containing the server origin and status `unreachable`. The first successful check after a delivered alert sends `recovered`. Failed delivery retries on the next matching check. Alert state is in memory. This measures connectivity from the observer. Loss of the observer or receiver can prevent alerts.
 
+For a graphical restore from an encrypted repository, follow [Guided recovery](cloud.md#guided-recovery).
+
 ## Offline recovery kit
 
 Kits contain private files, password hashes and app secrets in **plaintext**. Use an encrypted, independently stored drive and a trusted kit. SHA-256 detects accidental damage. It cannot authenticate a replacement kit. Use a new path outside both the data directory and the repository. Only the internal library is supported. External mounts, live Docker volumes, device credentials, queued work, system configuration and host permissions are excluded.
@@ -52,8 +54,27 @@ After a verified backup, run `sudo sh deploy/install.sh` on Debian or Ubuntu. Ea
 | HW | Inspect sensors, media support and mounts on target hosts | 07 | Server checks and physical inventory pending | Unknown |
 | ACL | Switch between owner, operator and viewer, then revoke | 07 | tests/test_release.py and tests/test_admin.py | Pass locally |
 | RESTORE | Recover an older app volume, a file and household permissions | 07 | Disposable Navidrome and clean data directories in tests/test_docker.py and tests/test_release.py | Pass locally |
-| UPDATE | Activate a bad build and roll back manually | 07 | sh tests/deploy.sh with simulated systemd | Real host pending |
+| UPDATE | Activate a bad build and roll back manually | 07 | tests/test_systemd.py with a disposable Ubuntu user unit | Pass on WSL, production host pending |
 | WAN | Test restricted access, phone revocation, outages and recovery | 07 | tests/test_release.py covers heartbeat transitions | Network and phones pending |
 | CASA | Compare settings, localization, apps, storage, shortcuts and failure paths with running CasaOS v0.4.15 | 01, 07 | Component inventory and user trials outstanding | Unknown |
 
 The separate scheduled backup, personal cloud and physical hardware requirements in the [roadmap](../ROADMAP.md) remain release gates.
+
+
+## Release checks still needed
+
+Run `HARBOR_TEST_SYSTEMD=1 sh scripts/linux-test.sh` with a working Linux user session to exercise activation, failed startup, automatic recovery and manual rollback. The test uses two disposable copies of the checkout and its own loopback port. It leaves the installed system service alone.
+
+The pinned [CasaOS v0.4.15 release](https://github.com/IceWhaleTech/CasaOS/releases/tag/v0.4.15) identifies commit `ba285cb`. Its cloud storage, storage type and user information changes are specific reference checks. Record actual installed component versions on a disposable reference machine before accepting parity. A source review alone leaves those results unknown.
+
+| ID | Reference action | Harbor check | Still required |
+|---|---|---|---|
+| CASA-1 | Connect a cloud drive, disconnect and reconnect | Check an externally mounted library and deny writes on mount loss | Compare native provider setup, recovery and errors |
+| CASA-2 | Inspect the storage type for removable and pooled drives | Devices → Storage | Compare filesystem, transport, SMART and pool status on actual disks |
+| CASA-3 | Sign in, change user settings and revoke access | Devices → Household | Compare profile fields, session expiry, language and permission states |
+| CASA-4 | Install, update, back up and remove an app | Apps and disposable Docker tests | Record catalog and third-party compatibility differences |
+| CASA-5 | Change layout, theme, shortcuts and language | Home and Settings | Review persistence, localization gaps and first-time users at all widths |
+
+## Windows release
+
+Run `./deploy/windows.ps1` in PowerShell on Windows x64 with Python 3.11 or 3.12 and Tk installed. The script builds in a separate environment, launches the packaged self-test and writes `dist/Harbor.exe` and its SHA-256 file. Publish both assets from the same commit. Verify the public download against the local hash. See [Windows setup](windows.md) for the first-run and pairing checks.

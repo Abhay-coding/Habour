@@ -225,7 +225,7 @@ function dialog(title, body, submit, callback) {
       }
     };
 }
-function login(mode) {
+function login(mode, setupCode) {
   const setup = mode === "setup",
     recover = mode === "recover";
   if (!demo) {
@@ -239,7 +239,7 @@ function login(mode) {
       ? '<label>Household name<input name="member" autocomplete="username" placeholder="Leave blank for owner"></label>'
       : "") +
       (setup ? field("name", "Owner name") : "") +
-      (setup || recover
+      (!setupCode && (setup || recover)
         ? field(
             "code",
             setup ? "Setup code from the server console" : "Recovery key",
@@ -255,6 +255,7 @@ function login(mode) {
         : ""),
     setup ? "Create owner" : recover ? "Reset password" : "Sign in",
     async (data) => {
+      if (setupCode) data.code = setupCode;
       const res = await api(mode, data);
       demo = false;
       historyData = [];
@@ -276,7 +277,33 @@ function login(mode) {
 }
 async function start() {
   if (location.hash.startsWith("#receive/")) return receiveFile();
+  const launch = location.hash.match(/^#(setup|pair)\/([a-zA-Z0-9_-]{20,64})$/);
+  if (launch) history.replaceState(null, "", location.pathname);
   const s = await api("status");
+  if (launch?.[1] === "pair") {
+    if (s.signed)
+      return dialog(
+        "Already signed in",
+        "<p>Open the pairing link in a separate browser profile to keep this account signed in.</p>",
+        "Continue",
+        () => location.reload(),
+      );
+    page.innerHTML = btn("login", "Sign in", "lock");
+    return dialog(
+      "Connect to Harbor",
+      "<p>" +
+        esc(location.host) +
+        " will share server health with this browser. Only connect to a server you recognize.</p>" +
+        field("name", "Device name", "text", "My phone"),
+      "Pair this device",
+      async (d) => {
+        await api("pair", { code: launch[2], browser: true, name: d.name });
+        modal.close();
+        await refresh();
+      },
+    );
+  }
+  if (s.setup && launch?.[1] === "setup") return login("setup", launch[2]);
   if (s.setup) preview();
   else if (s.signed) await refresh();
   else login("login");

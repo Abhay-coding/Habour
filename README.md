@@ -4,9 +4,13 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.0/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.0)
+
+Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
+
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
-## Run locally
+## Run from source
 
 Install Git and Python 3.11 or 3.12. The web UI assets are bundled.
 
@@ -45,7 +49,7 @@ For mobile access use a private HTTPS reverse proxy with a phone-trusted certifi
 
 ## Photos, sharing and backups
 
-See [Personal cloud](docs/cloud.md) for camera uploads, device transfers, two-way folder sync and the opt-in encrypted backup timer. Verify your first restore before enabling sync.
+See [Personal cloud](docs/cloud.md) for camera uploads, device transfers, two-way folder sync and the opt-in encrypted backup timer. Use `python -m harbor.restore recovered` for [guided recovery](docs/cloud.md#guided-recovery) from an existing restic repository. Verify your first restore before enabling sync.
 
 ## Household access and recovery
 

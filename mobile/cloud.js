@@ -3,35 +3,16 @@ import { AppState, Pressable, Text, View, Share } from "react-native";
 import * as Store from "expo-secure-store";
 import * as Files from "expo-file-system/legacy";
 import * as Photos from "expo-media-library";
-import * as Battery from "expo-battery";
-import * as Network from "expo-network";
+import { headers, request, upload, schedule } from "./uploads";
 import * as Sharing from "expo-sharing";
 
 export function Cloud({ profile: p, metric, offline, button, text }) {
   const [inbox, setInbox] = useState([]),
     [message, show] = useState(""),
     [policy, setPolicy] = useState(null);
-  const busy = useRef(false),
-    generation = useRef(0);
+  const generation = useRef(0);
   const trusted = metric?.role === "trusted";
   const key = "camera." + p.id;
-  async function headers() {
-    return {
-      Authorization: "Bearer " + (await Store.getItemAsync(p.id)),
-      "X-Harbor": "1",
-      "Content-Type": "application/json",
-    };
-  }
-  async function request(route, data) {
-    const response = await fetch(p.url + "/api/v1/" + route, {
-      headers: await headers(),
-      method: data ? "POST" : "GET",
-      body: data ? JSON.stringify(data) : undefined,
-    });
-    const value = await response.json();
-    if (!response.ok) throw Error(value.error || "Transfer unavailable");
-    return value;
-  }
   async function receive(item) {
     const file =
       Files.cacheDirectory +
@@ -42,7 +23,7 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
       const transfer = Files.createDownloadResumable(
         p.url + "/api/v1/inbox/" + item.id,
         file,
-        { headers: await headers() },
+        { headers: await headers(p) },
         (s) =>
           show("Received " + Math.floor(s.totalBytesWritten / 1048576) + " MB"),
       );
@@ -57,108 +38,12 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
       await Files.deleteAsync(file, { idempotent: true }).catch(() => {});
     }
   }
-  async function allowed(id) {
-    if (id !== generation.current || AppState.currentState !== "active")
-      throw Error("Uploads paused");
-    if (
-      policy.wifi &&
-      (await Network.getNetworkStateAsync()).type !==
-        Network.NetworkStateType.WIFI
-    )
-      throw Error("Waiting for Wi-Fi");
-    if (
-      policy.charging &&
-      ![Battery.BatteryState.CHARGING, Battery.BatteryState.FULL].includes(
-        await Battery.getBatteryStateAsync(),
-      )
-    )
-      throw Error("Waiting for charging");
-  }
-  async function upload(id) {
-    if (busy.current) return;
-    busy.current = true;
-    try {
-      if (
-        !(await Photos.getPermissionsAsync(false, ["photo", "video"])).granted
-      )
-        throw Error("Allow photo access to continue");
-      let after,
-        count = 0,
-        skipped = 0;
-      do {
-        await allowed(id);
-        const page = await Photos.getAssetsAsync({
-          mediaType: ["photo", "video"],
-          first: 30,
-          after,
-        });
-        for (const asset of page.assets) {
-          await allowed(id);
-          if (
-            !/\.(jpe?g|png|gif|webp|heic|heif|mov|mp4|m4v|webm|3gp|dng|avif)$/i.test(
-              asset.filename,
-            )
-          ) {
-            skipped++;
-            continue;
-          }
-          const details = await Photos.getAssetInfoAsync(asset, {
-            shouldDownloadFromNetwork: false,
-          });
-          const uri = details.localUri || asset.uri;
-          if (!uri.startsWith("file://")) {
-            skipped++;
-            continue;
-          }
-          const info = await Files.getInfoAsync(uri, { md5: true });
-          if (
-            !info.exists ||
-            !info.md5 ||
-            !info.size ||
-            info.size > 16 * 1024 ** 3
-          ) {
-            skipped++;
-            continue;
-          }
-          const file = {
-            name: asset.filename.replace(/[^a-z0-9._-]/gi, "_"),
-            size: info.size,
-            md5: info.md5,
-          };
-          let state = await request("camera", file);
-          while (!state.complete) {
-            await allowed(id);
-            const chunk = await Files.readAsStringAsync(uri, {
-              encoding: Files.EncodingType.Base64,
-              position: state.offset,
-              length: Math.min(524288, file.size - state.offset),
-            });
-            if (id !== generation.current) return;
-            state = await request("camera", {
-              ...file,
-              chunk,
-              offset: state.offset,
-            });
-            show(
-              "Uploading · " +
-                Math.floor((100 * state.offset) / file.size) +
-                "% · " +
-                count +
-                " verified",
-            );
-          }
-          count++;
-        }
-        after = page.hasNextPage ? page.endCursor : null;
-      } while (after);
-      show(count + " uploads verified · " + skipped + " skipped");
-    } catch (e) {
-      if (id === generation.current) show(e.message);
-    } finally {
-      busy.current = false;
-    }
-  }
   useEffect(() => {
+    Store.getItemAsync("progress." + p.id)
+      .then((msg) => {
+        if (msg) show("Background · " + msg);
+      })
+      .catch(() => {});
     Store.getItemAsync(key)
       .then((v) =>
         setPolicy(
@@ -170,7 +55,8 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
   useEffect(() => {
     if (!trusted || !policy?.enabled || offline) return;
     const id = ++generation.current;
-    const resume = () => upload(id);
+    const resume = () =>
+      upload(p, policy, show, () => id === generation.current);
     resume();
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active") resume();
@@ -191,6 +77,18 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
         throw Error("Photo permission required");
       const next = { ...policy, [field]: !policy[field] };
       await Store.setItemAsync(key, JSON.stringify(next));
+      try {
+        await schedule();
+      } catch {
+        if (next.enabled && next.background) {
+          next.background = false;
+          await Store.setItemAsync(key, JSON.stringify(next));
+          setPolicy(next);
+          throw Error(
+            "Background scheduling unavailable. Foreground uploads still work.",
+          );
+        }
+      }
       setPolicy(next);
       show("");
     } catch (e) {
@@ -202,7 +100,7 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
     <View>
       {button("Receive text", async () => {
         try {
-          const result = await request("clipboard", {});
+          const result = await request(p, "clipboard", {});
           if (result.text) await Share.share({ message: result.text });
           else show("No text waiting");
         } catch (e) {
@@ -211,7 +109,7 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
       })}
       {button("Check inbox", async () => {
         try {
-          const items = await request("links");
+          const items = await request(p, "links");
           setInbox(items);
           show(items.length ? "" : "No incoming files");
         } catch (e) {
@@ -227,12 +125,18 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
         <>
           <Text style={text}>
             Camera uploads copy accessible photos and videos to this server
-            while this screen is open. Originals stay on your phone.
+            while this screen is open. You can also allow checks when the system
+            schedules background work. Originals stay on your phone.
           </Text>
           {button(
             policy.enabled ? "Pause camera uploads" : "Enable camera uploads",
             () => toggle("enabled"),
           )}
+          {policy.enabled &&
+            button(
+              "Background uploads · " + (policy.background ? "On" : "Off"),
+              () => toggle("background"),
+            )}
           {button("Wi-Fi only · " + (policy.wifi ? "On" : "Off"), () =>
             toggle("wifi"),
           )}
@@ -240,7 +144,10 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
             toggle("charging"),
           )}
           {policy.enabled &&
-            button("Check camera roll", () => upload(generation.current))}
+            button("Check camera roll", () => {
+              const id = generation.current;
+              return upload(p, policy, show, () => id === generation.current);
+            })}
         </>
       )}
       {!!message && <Text style={text}>{message}</Text>}

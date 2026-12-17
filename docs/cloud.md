@@ -12,10 +12,24 @@ The optional Linux backup timer uses a **dedicated** [restic repository](https:/
 
 At least 20 modified or missing files affecting at least a quarter of the previous Library pause a run. Inspect the originals and independent copies before running `python -m harbor.backup run --approve-bulk` with the same HARBOR_HOME and repository settings. This heuristic cannot detect every destructive change. Keep an independent copy outside the server's write access.
 
+## Guided recovery
+
+Use a clean host with the Harbor environment and restic installed. Load the repository settings and separate password file as described above. Run the following from the project root with a destination that does not exist.
+
+```sh
+python -m harbor.restore /srv/harbor-restored
+```
+
+Open the private link printed in that terminal on the same machine. Choose a host and timestamp, verify the backup, review the file count, first 100 paths and app list, then confirm the destination. The wizard checks the complete kit before copying it. Allow space for both the temporary plaintext staging area and final copy. The link expires in one hour. Stop the wizard with Ctrl+C to clear the temporary copy. Follow the [clean installation guide](release.md#offline-recovery-kit) to switch servers, restore app volumes and pair devices. The existing installation is left untouched.
+
+## Optional Btrfs capture
+
+For a dedicated Btrfs subvolume containing the whole internal Harbor home, set HARBOR_SNAPSHOT_DIR in the backup service environment to a private existing directory on the same filesystem, outside Harbor home. The service account needs permission to create and delete its snapshots. Check this on disposable storage before scheduling it. Nested subvolumes, links and nested mounts are unsupported. Each backup uses a temporary [read-only snapshot](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html) while copying the kit, then removes that snapshot. If snapshot creation fails, the backup stops. Inspect the snapshot directory after a hard shutdown. Retention is still managed in the independent restic repository.
+
 ## Photos and transfers
 
 - Use **Files → Photos** for a timeline by modification date. Folders act as albums. Image previews use originals and can consume bandwidth.
-- Rebuild the native app with the new Expo modules. Select a **Trusted phone** in Devices. Open its server screen and enable camera uploads. Wi-Fi and charging are required by default. Keep that screen open in the foreground. Reopening it scans accessible local media again and resumes partial uploads. Local-only formats supported by the uploader are limited to 16 GiB each. The app checks content against an MD5 transfer checksum. This detects accidental damage and does not establish authenticity.
+- Rebuild the native app with the new Expo modules. Select a **Trusted phone** in Devices. Open its server screen and enable camera uploads. Wi-Fi and charging are required by default. Enable **Background uploads** on each desired server to allow short system-scheduled checks. Wi-Fi, charging, photo access and stored credentials must still be available. The operating system controls timing. Open the server screen to continue immediately. Reopening it scans accessible local media again and resumes partial uploads. Local-only formats supported by the uploader are limited to 16 GiB each. The app checks content against an MD5 transfer checksum. This detects accidental damage and does not establish authenticity.
 - Copies go to Library/Camera under a separate phone identifier. Removing a phone original leaves its server copy. Removing the server copy while the original remains eligible can cause a new upload. Pause uploads first. A successful upload is separate from a verified recovery snapshot.
 - Choose **Share file** for a password-protected private HTTPS link or a specific paired phone. Links last 1–168 hours. Send passwords separately. A recipient must be able to reach the server. **Shared files** lists active grants and can revoke access. Downloaded copies cannot be recalled. The phone inbox is read-only. **Devices → phone → Send text** offers a single-use transfer for two minutes. The server holds text only in memory.
 - Operators and trusted phones can opt into push alerts and mute delivery from 22:00 to 07:00 server time. Unresolved incidents can alert after quiet hours.
@@ -23,3 +37,10 @@ At least 20 modified or missing files affecting at least a quarter of the previo
 ## Two-way folder sync
 
 Stop writers on both sides. Set HARBOR_HOME and run `python -m harbor.sync Docs /mnt/private-peer/Docs` to preview changes between an existing Library subfolder and a trusted local or privately mounted folder. Verify the mount first. Add `--apply` to synchronize after a recent verified backup. Conflicts produce separate copies. Missing files are copied back instead of propagating deletion. Empty folders and continuous background sync are outside this command. Inspect large changes before passing `--approve-bulk`.
+
+
+## Review and emergency controls
+
+- **Files → Photos → Review duplicates** lists matches from the last verified backup. Paths are checked for existence. Compare the current files before removing any copy because their contents may have changed.
+- A trusted phone can pause background jobs or pause Harbor sharing from server controls. Pausing sharing blocks new file downloads through links and the inbox, text handoffs and new camera chunks. Existing browser downloads may finish. Outstanding links retain their expiration times. Resume in the same controls or under **Files → Shared files**. SMB and third-party apps have separate controls.
+- The [Expo background task](https://docs.expo.dev/versions/v54.0.0/sdk/background-task/) requires a rebuilt native app. Run `node --experimental-vm-modules tests/uploads.cjs` to exercise the JavaScript policy and simulated interruption without accessing a real photo library.

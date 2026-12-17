@@ -15,6 +15,7 @@ import { registerRootComponent } from "expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Store from "expo-secure-store";
 import { Lock, Controls, useAlerts } from "./controls";
+import { schedule } from "./uploads";
 import { Cloud } from "./cloud";
 import { publish } from "./widgets";
 
@@ -247,7 +248,10 @@ function App() {
                         {button("Forget server", async () => {
                           await Store.deleteItemAsync("camera." + p.id);
                           await Store.deleteItemAsync(p.id);
+                          await Store.deleteItemAsync("cursor." + p.id);
+                          await Store.deleteItemAsync("progress." + p.id);
                           await save(profiles.filter((a) => a.id !== p.id));
+                          await schedule().catch(() => {});
                         })}
                       </>
                     )}

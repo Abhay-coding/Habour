@@ -19,6 +19,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from harbor.admin import register
+from harbor.backup import duplicate_groups
 from harbor.backup import status as backup_status
 from harbor.cloud import register_cloud
 from harbor.compute import register_compute
@@ -119,6 +120,8 @@ def create_app(directory=None):
     ):
         raise ValueError("HARBOR_URL must be an HTTPS origin")
 
+    app.config["PRIVATE_URL"] = origin
+
     def save(event=None):
         if event:
             state["events"] = [
@@ -137,7 +140,9 @@ def create_app(directory=None):
 
     def identity():
         rec = state["auth"].get(token(), {})
-        return rec.get("kind") if rec.get("until", 0) > time.time() else None
+        if rec.get("until", 0) <= time.time():
+            return None
+        return rec["role"] if rec.get("kind") == "browser" else rec.get("kind")
 
     register(app, base, state, guard, identity, token, save, library)
     register_cloud(app, state, library, guard, identity, token, save, origin)
@@ -145,10 +150,11 @@ def create_app(directory=None):
 
     @app.before_request
     def protect():
+        origin = app.config["PRIVATE_URL"]
         if request.host.split(":")[0] not in (
             "127.0.0.1",
             "localhost",
-            urlsplit(origin).hostname,
+            urlsplit(origin).hostname or "localhost",
         ):
             abort(403)
         if request.method != "GET" and request.method != "HEAD":
@@ -198,6 +204,7 @@ def create_app(directory=None):
 
     @app.post("/api/v1/<action>")
     def change(action):
+        origin = app.config["PRIVATE_URL"]
         with guard:
             data = request.get_json() if request.is_json else request.form
             if not isinstance(data, dict):
@@ -212,16 +219,31 @@ def create_app(directory=None):
                 key = secrets.token_urlsafe(32)
                 if action == "pair":
                     code = data.get("code", "")
-                    if pairing.pop(digest(code), 0) < now:
+                    if not isinstance(code, str):
+                        abort(400)
+                    until, browser = pairing.pop(digest(code), (0, False))
+                    if until < now or browser != (data.get("browser") is True):
                         abort(401, "Pairing expired or already used.")
                     state["auth"][digest(key)] = dict(
-                        kind="phone",
+                        kind="browser" if browser else "phone",
+                        role="viewer",
                         until=now + 90 * 86400,
-                        name=str(data.get("name", "Phone"))[:48],
+                        name=str(data.get("name", "Phone")).strip()[:48] or "Phone",
                         id=secrets.token_hex(8),
                     )
                     save("Phone paired")
                     failures.pop()
+                    if browser:
+                        res = jsonify(ok=True)
+                        res.set_cookie(
+                            "harbor",
+                            key,
+                            httponly=True,
+                            samesite="Strict",
+                            secure=True,
+                            max_age=90 * 86400,
+                        )
+                        return res
                     return jsonify(token=key)
                 password = data.get("password", "")
                 if not isinstance(password, str) or len(password) > 512:
@@ -356,20 +378,27 @@ def create_app(directory=None):
                     abort(409, "Configure an HTTPS HARBOR_URL to pair a phone.")
                 code = secrets.token_urlsafe(24)
                 pairing.clear()
-                pairing[digest(code)] = now + 120
+                browser = data.get("browser") is True
+                pairing[digest(code)] = (now + 120, browser)
                 return jsonify(
                     image=segno.make(
-                        json.dumps(dict(url=origin, code=code))
+                        origin + "/#pair/" + code
+                        if browser
+                        else json.dumps(dict(url=origin, code=code))
                     ).png_data_uri(scale=6)
                 )
             if action == "permissions":
                 for device in state["auth"].values():
-                    if device["kind"] == "phone" and device["id"] == data.get("id"):
+                    if device["kind"] in ("phone", "browser") and device[
+                        "id"
+                    ] == data.get("id"):
                         access = data.get(
                             "role",
                             "trusted" if data.get("control") is True else "viewer",
                         )
                         if access not in ("viewer", "operator", "trusted"):
+                            abort(400)
+                        if device["kind"] == "browser" and access == "trusted":
                             abort(400)
                         device["role"] = access
                         device["control"] = access != "viewer"
@@ -381,14 +410,16 @@ def create_app(directory=None):
                 state["auth"] = {
                     k: v
                     for k, v in state["auth"].items()
-                    if not (v["kind"] == "phone" and v["id"] == data.get("id"))
+                    if not (
+                        v["kind"] in ("phone", "browser") and v["id"] == data.get("id")
+                    )
                 }
                 state["links"] = {
                     key: v
                     for key, v in state.get("links", {}).items()
                     if v["device"] != data.get("id")
                 }
-                app.extensions["clips"].pop(str(data.get("id")),None)
+                app.extensions["clips"].pop(str(data.get("id")), None)
                 save("Phone access revoked")
             elif action == "prefs":
                 state["prefs"] = {
@@ -455,7 +486,8 @@ def create_app(directory=None):
                 return jsonify(result)
             if action == "home" and role in ("viewer", "operator"):
                 return jsonify(
-                    name=state["members"][state["auth"][token()]["member"]]["name"],
+                    name=state["auth"][token()].get("name")
+                    or state["members"][state["auth"][token()]["member"]]["name"],
                     role=role,
                     prefs={},
                     apps=[],
@@ -475,18 +507,19 @@ def create_app(directory=None):
                     temperature=host["temp"],
                     media=all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")),
                     docker=app.extensions["engine"].overview(False)["online"],
-                    origin=origin,
+                    origin=app.config["PRIVATE_URL"],
                 )
             if action == "home":
                 phones = [
                     dict(
                         name=v["name"],
                         id=v["id"],
+                        browser=v["kind"] == "browser",
                         control=v.get("control", False),
                         role=v.get("role", "trusted" if v.get("control") else "viewer"),
                     )
                     for v in state["auth"].values()
-                    if v["kind"] == "phone" and v["until"] > time.time()
+                    if v["kind"] in ("phone", "browser") and v["until"] > time.time()
                 ]
                 return jsonify(
                     **{
@@ -498,7 +531,13 @@ def create_app(directory=None):
                         for v in state["members"].values()
                     ],
                     phones=phones,
+                    privateUrl=app.config["PRIVATE_URL"],
                     recent=library.recent(),
+                )
+            if action == "duplicates":
+                library.check()
+                return jsonify(
+                    groups=duplicate_groups(library), backup=backup_status(base)
                 )
             if action == "drives":
                 return jsonify(library.drives())
