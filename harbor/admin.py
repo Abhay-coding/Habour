@@ -262,8 +262,21 @@ def register(app, base, state, guard, identity, token, save, library):
 
     app.extensions["monitor"] = monitor
 
+    def cleanup():
+        with guard:
+            count = library.expire_trash()
+            if count:
+                save(f"Recycle bin · permanently deleted {count} expired item(s)")
+            return count
+
+    app.extensions["cleanup"] = cleanup
+
     def loop():
         while True:
+            try:
+                cleanup()
+            except Exception:
+                app.logger.warning("Recycle bin cleanup deferred. Check storage.")
             time.sleep(60)
             try:
                 monitor()

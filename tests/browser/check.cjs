@@ -28,7 +28,7 @@ const { chromium } = require("playwright");
       }
     }
     await p.locator('[data-action="Files"]').first().click();
-    await p.getByText("Trash", { exact: true }).click();
+    await p.getByText("Recycle bin", { exact: true }).click();
     await p.getByText("Lost photo.jpg", { exact: true }).first().click();
     await p.getByText("Restore", { exact: true }).click();
     await p.getByText("Library", { exact: true }).click();
@@ -183,6 +183,24 @@ const { chromium } = require("playwright");
       await click("Preview");
       await p.getByText("hello harbor").waitFor();
       await click("Close");
+      await p.getByText("note.txt", { exact: true }).first().click();
+      await click("Move to recycle bin");
+      await click("Move to recycle bin");
+      await click("Recycle bin");
+      await p.getByText(/^Deletes /).waitFor();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p
+          .locator("#page")
+          .screenshot({ path: "test-results/bin" + width + ".png" });
+        if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+          throw Error("Recycle bin overflow");
+      }
+      await p.getByRole("button", { name: /note.txt.*Deletes/ }).click();
+      await click("Restore");
+      await p.getByText("Your recycle bin is empty").waitFor();
+      await click("Library");
+      await p.getByText("note.txt", { exact: true }).first().waitFor();
       if (process.env.TEST_PLAY) {
         await p.getByText("sample.mp4", { exact: true }).click();
         await click("Preview");

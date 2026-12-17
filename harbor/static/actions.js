@@ -58,9 +58,17 @@ function fileRows(rows, recent = false) {
         (recent ? "recent:" : "file:") + i,
         f.dir ? "folder" : /jpg|png/i.test(f.name) ? "image" : "file-text",
         f.name,
-        f.view ? f.path : "",
+        f.expiresAt
+          ? (f.path.includes("/")
+              ? f.path.slice(0, f.path.lastIndexOf("/")) + " · "
+              : "") +
+              "Deletes " +
+              date(f.expiresAt)
+          : f.view
+            ? f.path
+            : "",
         "<time>" +
-          date(f.at) +
+          date(f.deletedAt ?? f.at) +
           "</time><small>" +
           (f.dir ? "Folder" : size(f.size)) +
           "</small>",
@@ -86,9 +94,14 @@ async function showFiles() {
   const id = ++version;
   page.innerHTML =
     '<div class="tools">' +
-    btn("root", "Library", "folder", "outline") +
-    btn("versions", "Versions", "history") +
-    btn("trash", "Trash", "trash-2") +
+    btn("root", "Library", "folder", !view ? "outline" : "") +
+    btn(
+      "versions",
+      "Versions",
+      "history",
+      view === "versions" ? "outline" : "",
+    ) +
+    btn("trash", "Recycle bin", "trash-2", view === "trash" ? "outline" : "") +
     (demo
       ? ""
       : btn("gallery", "Photos", "images") +
@@ -98,7 +111,7 @@ async function showFiles() {
     '<div class="tools">' +
     (path || view ? btn("back", "", "arrow-left", "", "Back") : "") +
     "<b>" +
-    esc(view || path || "All files") +
+    esc(view === "trash" ? "Recycle bin" : view || path || "All files") +
     "</b>" +
     (!view
       ? btn("find", "Search", "search") +
@@ -106,12 +119,19 @@ async function showFiles() {
         btn("upload", "Upload", "upload", "primary")
       : "") +
     (query ? btn("clear", query, "x") : "") +
-    '</div><div id="results">Loading…</div>';
+    "</div>" +
+    (view === "trash"
+      ? '<p class="muted tools">Items are permanently deleted after 30 days. Select an item to restore it.</p>'
+      : "") +
+    '<div id="results">Loading…</div>';
   icons();
   const rows = await browse();
   if (section !== "Files" || id !== version) return;
   files = rows;
-  $("#results").innerHTML = fileRows(files);
+  $("#results").innerHTML =
+    view === "trash" && !files.length
+      ? '<div class="card empty">Your recycle bin is empty</div>'
+      : fileRows(files);
   icons();
 }
 async function mutate(op, f, more = {}) {
@@ -135,8 +155,17 @@ async function mutate(op, f, more = {}) {
       account.shares = account.shares.includes(f.path)
         ? account.shares.filter((s) => s !== f.path)
         : [...account.shares, f.path];
-    if (op === "trash") f.view = "trash";
-    if (op === "restore") f.view = "";
+    if (op === "trash")
+      Object.assign(f, {
+        view: "trash",
+        deletedAt: now(),
+        expiresAt: now() + 30 * 86400,
+      });
+    if (op === "restore") {
+      f.view = "";
+      delete f.deletedAt;
+      delete f.expiresAt;
+    }
     if (op === "move") {
       f.path = dest;
       f.name = dest.split("/").pop();
@@ -167,7 +196,13 @@ function fileMenu(f) {
   if (f.view)
     return dialog(
       "Restore " + f.name,
-      field("to", "Restore to", "text", f.path),
+      (f.expiresAt
+        ? "<p>Moved here " +
+          date(f.deletedAt) +
+          " · Restore before " +
+          date(f.expiresAt) +
+          "</p>"
+        : "") + field("to", "Restore to", "text", f.path),
       "Restore",
       (d) => mutate("restore", f, { id: f.id, ...d }),
     );
@@ -196,7 +231,7 @@ function fileMenu(f) {
       (!demo && !f.dir ? btn("sendFile", "Share file", "send") : "") +
       btn("move", "Move or rename", "move") +
       btn("archive", "Create ZIP", "archive") +
-      btn("delete", "Move to trash", "trash") +
+      btn("delete", "Move to recycle bin", "trash") +
       "</div>",
   );
   activeFile = f;
@@ -618,8 +653,13 @@ async function action(command) {
       () => mutate("share", f),
     );
   if (cmd === "delete")
-    return dialog("Move to trash?", esc(f.name), "Move to trash", () =>
-      mutate("trash", f),
+    return dialog(
+      "Move to recycle bin?",
+      "<p>" +
+        esc(f.name) +
+        " will be permanently deleted after 30 days. You can restore it before then.</p>",
+      "Move to recycle bin",
+      () => mutate("trash", f),
     );
   if (cmd === "archive") return mutate("archive", f);
 }

@@ -5,12 +5,15 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
 import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
+
+TRASH_LIFETIME = 30 * 86400
 
 
 def valid(name):
@@ -102,16 +105,106 @@ class Library:
         except (OSError, HTTPException):
             return []
 
+    def safe_history_path(self, path):
+        return (
+            not linked(path)
+            and not os.path.ismount(path)
+            and path.stat().st_dev == self.device
+        )
+
+    def history_entry(self, folder):
+        if (
+            not re.fullmatch("[0-9a-f]{24}", folder.name)
+            or not folder.is_dir()
+            or not self.safe_history_path(folder)
+        ):
+            return None
+        meta = folder / "meta"
+        if not meta.is_file() or not self.safe_history_path(meta):
+            return None
+        row = json.loads(meta.read_text("utf8"))
+        if (
+            not isinstance(row, dict)
+            or row.get("view") not in ("trash", "versions")
+            or not isinstance(row.get("path"), str)
+            or not row["path"]
+            or type(row.get("at")) not in (float, int)
+        ):
+            return None
+        if row["view"] == "trash":
+            if "deletedAt" not in row:
+                # Before retention, 'at' was the source modification time.
+                # Grant a full interval on upgrade, even for decades-old files.
+                row["deletedAt"] = time.time()
+                with tempfile.NamedTemporaryFile(
+                    dir=folder, mode="w", encoding="utf8", delete=False
+                ) as tmp:
+                    json.dump(row, tmp)
+                Path(tmp.name).replace(meta)
+            deleted = row["deletedAt"]
+            if type(deleted) not in (int, float) or not 0 < deleted < 10**11:
+                return None
+            row["expiresAt"] = deleted + TRASH_LIFETIME
+        return dict(row, id=folder.name)
+
+    def safe_tree(self, item):
+        if not self.safe_history_path(item):
+            return False
+        if item.is_file():
+            return True
+        return item.is_dir() and all(self.safe_tree(child) for child in item.iterdir())
+
+    def expire_trash(self):
+        self.check()
+        now = time.time()
+        removed = 0
+        for folder in self.bin.iterdir():
+            try:
+                item = folder / "item"
+                expired = folder / "expired"
+                row = self.history_entry(folder)
+                if not row or row["view"] != "trash" or row["expiresAt"] > now:
+                    continue
+                self.check()
+                if item.exists():
+                    if expired.exists() or linked(expired) or not self.safe_tree(item):
+                        continue
+                    # Withdraw the item before deletion so an interrupted cleanup
+                    # cannot expose a partially removed directory for restoration.
+                    item.rename(expired)
+                if expired.exists():
+                    if not self.safe_tree(expired):
+                        continue
+                    if expired.is_dir():
+                        shutil.rmtree(expired)
+                    else:
+                        expired.unlink()
+                    removed += 1
+                (folder / "meta").unlink()
+                folder.rmdir()
+            except (ValueError, OSError, RecursionError):
+                # Broken metadata and inaccessible entries must not block others.
+                continue
+        return removed
+
     def listing(self, args):
         self.check()
         if args.get("view") in ("trash", "versions"):
             rows = []
             for d in self.bin.iterdir():
-                if (d / "item").exists() and (d / "meta").is_file():
-                    row = json.loads((d / "meta").read_text("utf8"))
-                    if row["view"] == args["view"]:
-                        rows.append(dict(row, id=d.name))
-            return sorted(rows, key=lambda r: -r["at"])
+                try:
+                    row = self.history_entry(d)
+                    if (
+                        not row
+                        or row["view"] != args["view"]
+                        or row.get("expiresAt", float("inf")) <= time.time()
+                    ):
+                        continue
+                    if (d / "item").exists() and self.safe_history_path(d / "item"):
+                        rows.append(row)
+                except (OSError, ValueError):
+                    continue
+            return sorted(rows, key=lambda r: -r.get("deletedAt", r["at"]))
         parent = self.path(args.get("path", ""))
         if not parent.is_dir():
             abort(404, "Folder unavailable.")
@@ -128,9 +221,10 @@ class Library:
     def remember(self, p, view):
         d = self.bin / secrets.token_hex(12)
         d.mkdir()
-        (d / "meta").write_text(
-            json.dumps(dict(self.info(p), view=view)), encoding="utf8"
-        )
+        meta = dict(self.info(p), view=view)
+        if view == "trash":
+            meta["deletedAt"] = time.time()
+        (d / "meta").write_text(json.dumps(meta), encoding="utf8")
         if view == "trash":
             p.rename(d / "item")
         else:
@@ -141,12 +235,31 @@ class Library:
         rel = data.get("path", "")
         p = self.path(rel)
         if op == "restore":
-            d = self.bin / valid(data["id"])
-            meta = json.loads((d / "meta").read_text("utf8"))
+            key = data.get("id")
+            if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{24}", key):
+                abort(400)
+            d = self.bin / key
+            try:
+                meta = self.history_entry(d)
+            except ValueError:
+                abort(409, "Damaged history entry.")
+            if (
+                not meta
+                or not (d / "item").exists()
+                or not self.safe_history_path(d / "item")
+            ):
+                abort(404, "This item is no longer available.")
+            if meta.get("expiresAt", float("inf")) <= time.time():
+                abort(410, "The 30-day restore window has ended.")
             dest = self.path(data.get("to") or meta["path"])
             if dest.exists() or not dest.parent.is_dir():
                 abort(409, "Choose a free path in an existing folder.")
             (d / "item").rename(dest)
+            try:
+                (d / "meta").unlink()
+                d.rmdir()
+            except OSError:
+                pass
             return "Restored " + dest.name
         if not rel:
             abort(400)
