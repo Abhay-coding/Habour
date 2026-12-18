@@ -18,10 +18,11 @@ from tkinter import messagebox
 
 from waitress import create_server
 
+from harbor import watchdog
 from harbor.server import create_app
 from harbor.worker import Denied, Worker
 
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 BG = "#101516"
 PANEL = "#20292b"
 TEXT = "#f2f8f6"
@@ -79,7 +80,9 @@ def tailscale_info(exe):
 
 
 class Desktop:
-    def __init__(self, root):
+    def __init__(self, root, marker=None):
+        self.marker = marker
+        self.restarting = marker is not None and marker.name != "0"
         self.root = root
         self.app = None
         self.proxy = None
@@ -171,6 +174,8 @@ class Desktop:
             msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
             self.guard = guard
         except OSError:
+            if self.restarting:
+                raise SystemExit(1)
             messagebox.showerror(
                 "Cannot start Harbor",
                 "Check whether Harbor is already running or its data folder is unavailable.",
@@ -186,6 +191,8 @@ class Desktop:
                 max_request_body_size=1024**3,
             )
         except Exception as exc:
+            if self.restarting:
+                raise SystemExit(1)
             messagebox.showerror(
                 "Harbor could not start",
                 f"Check the data folder and port 8787.\n{self.home}\n{type(exc).__name__}",
@@ -194,13 +201,30 @@ class Desktop:
             return
         threading.Thread(target=self.http.run, daemon=True).start()
         self.port = self.http.effective_port
-        self.title("Server running")
+        if self.marker:
+            if not watchdog.healthy(self.port):
+                self.http.close()
+                if not self.restarting:
+                    messagebox.showerror(
+                        "Startup check failed",
+                        "The local dashboard did not respond. Please start Harbor again.",
+                    )
+                raise SystemExit(1)
+            self.marker.touch(exist_ok=False)
+            self.app.config["WATCHDOG"] = True
+            if self.restarting:
+                watchdog.record(
+                    self.home, "Server restarted · local dashboard verified"
+                )
+        self.title("Server recovered" if self.restarting else "Server running")
         self.label(f"Local dashboard  ·  127.0.0.1:{self.port}", 11, MINT)
         self.button("Open dashboard", self.open_dashboard, True)
         self.button("Open data folder", lambda: os.startfile(self.home))
         self.connect = self.button("Enable private pairing", self.pair)
         self.info = self.label(
-            "Keep this window open. Finish setup in your browser, then enable pairing to connect a phone or another PC."
+            "Local dashboard verified. Recheck private access before connecting other devices."
+            if self.restarting
+            else "Keep this window open. Finish setup in your browser, then enable pairing to connect a phone or another PC."
         )
         self.button("Stop server and exit", self.close)
         if "--no-browser" not in sys.argv and "--self-test" not in sys.argv:
@@ -434,6 +458,8 @@ class Desktop:
             "The server will go offline. Minimize this window to keep it running.",
         ):
             return
+        if self.marker and self.http:
+            self.marker.unlink(missing_ok=True)
         self.worker_stop.set()
         self.stop_proxy()
         if self.http:
@@ -442,6 +468,8 @@ class Desktop:
 
 
 def main():
+    if "--desktop-child" not in sys.argv and "--self-test" not in sys.argv:
+        raise SystemExit(watchdog.run(data_home()))
     root = tk.Tk()
     if "--self-test" in sys.argv:
         root.withdraw()
@@ -496,7 +524,8 @@ def main():
             desktop.guard.close()
         root.destroy()
         return
-    desktop = Desktop(root)
+    marker = Path(sys.argv[sys.argv.index("--desktop-child") + 1])
+    desktop = Desktop(root, marker)
     if "--server" in sys.argv:
         desktop.start()
     root.mainloop()

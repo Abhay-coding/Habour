@@ -78,3 +78,13 @@ The pinned [CasaOS v0.4.15 release](https://github.com/IceWhaleTech/CasaOS/relea
 ## Windows release
 
 Run `./deploy/windows.ps1` in PowerShell on Windows x64 with Python 3.11 or 3.12 and Tk installed. The script builds in a separate environment, launches the packaged self-test and writes `dist/Harbor.exe` and its SHA-256 file. Publish both assets from the same commit. Verify the public download against the local hash. See [Windows setup](windows.md) for the first-run and pairing checks.
+
+### Windows watchdog drill
+
+After building the EXE, run the following in PowerShell from the project root with the test environment active. This starts a temporary owner account on loopback and terminates only the server processes launched for the drill. It checks recovery, file and session continuity, and the recovery opt-out.
+
+```powershell
+$env:HARBOR_TEST_EXE = "1"
+python -m pytest -q tests/test_windows_watchdog.py
+Remove-Item Env:HARBOR_TEST_EXE
+```

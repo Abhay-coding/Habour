@@ -8,7 +8,7 @@ import time
 from flask import abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from harbor import playback
+from harbor import playback, watchdog
 from harbor.scheduler import Scheduler, settings
 from harbor.workers import register_workers
 
@@ -28,6 +28,13 @@ def register_compute(app, base, guard, state, identity, library, metrics):
     def compute_overview():
         owner()
         result = q.view()
+        if app.config.get("WATCHDOG"):
+            result["care"]["watchdog"] = True
+            result["events"] = sorted(
+                watchdog.history(base) + result["events"],
+                key=lambda e: e["at"],
+                reverse=True,
+            )[:40]
         result["tools"] = bool(shutil.which("ffprobe") and shutil.which("ffmpeg"))
         if request.args.get("services"):
             result["services"] = [
