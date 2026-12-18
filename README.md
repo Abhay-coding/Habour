@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.0/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.0)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.1/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.1)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 

@@ -1,6 +1,6 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.0). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.1). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Create your owner account in the browser and save the recovery key somewhere safe. If the browser stays closed, choose **Open dashboard**.
 
@@ -11,6 +11,8 @@ Keep the launcher open or minimized. Closing it stops the server. The default ad
 1. Install [Tailscale](https://tailscale.com/download) on both devices and sign in to the same private network. In the Windows launcher choose **Enable private pairing**. If prompted, enable MagicDNS, HTTPS and [Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) for your network. Wait for **Private access ready**.
 2. In the dashboard open **Devices → Pair phone → Use phone camera**. Scan the QR code with your phone camera within two minutes. Keep the code private.
 3. Open the link, name your phone and tap **Pair this device**. Bookmark the dashboard in that browser. Access starts read-only. The owner can grant controls or revoke access in **Devices**.
+
+In 0.2.1, you can open **Pair phone** before enabling private access. Leave the dialog open and it will advance when the server verifies its private address. Check the device name on the confirmation screen. Revoke an unfamiliar device immediately. **New code** replaces the previous invitation. **Cancel** or closing the dialog asks the server to invalidate the unused code. If disconnected, the code still expires after two minutes.
 
 Keep Tailscale connected and enable private access again after restarting Harbor. The phone browser works without a Harbor app install. Native mobile features require a separate app build.
 

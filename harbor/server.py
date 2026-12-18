@@ -151,6 +151,8 @@ def create_app(directory=None):
     @app.before_request
     def protect():
         origin = app.config["PRIVATE_URL"]
+        if not origin and request.endpoint == "status":
+            origin = app.config.get("PROBE_URL", "")
         if request.host.split(":")[0] not in (
             "127.0.0.1",
             "localhost",
@@ -221,8 +223,14 @@ def create_app(directory=None):
                     code = data.get("code", "")
                     if not isinstance(code, str):
                         abort(400)
-                    until, browser = pairing.pop(digest(code), (0, False))
-                    if until < now or browser != (data.get("browser") is True):
+                    browser = data.get("browser") is True
+                    if (
+                        not origin
+                        or pairing.get("hash") != digest(code)
+                        or pairing["until"] <= now
+                        or pairing["browser"] != browser
+                        or pairing["origin"] != origin
+                    ):
                         abort(401, "Pairing expired or already used.")
                     state["auth"][digest(key)] = dict(
                         kind="browser" if browser else "phone",
@@ -232,6 +240,8 @@ def create_app(directory=None):
                         id=secrets.token_hex(8),
                     )
                     save("Phone paired")
+                    pairing.pop("hash")
+                    pairing["name"] = state["auth"][digest(key)]["name"]
                     failures.pop()
                     if browser:
                         res = jsonify(ok=True)
@@ -373,19 +383,42 @@ def create_app(directory=None):
                 }
                 save(f"Household · {name} · {role}")
                 return jsonify(ok=True)
+            if action == "pair-ready":
+                return jsonify(ready=bool(origin))
+            if action == "pair-status":
+                if not pairing or pairing["id"] != data.get("id"):
+                    return jsonify(status="inactive")
+                if "name" in pairing:
+                    return jsonify(status="paired", name=pairing["name"])
+                remaining = pairing["until"] - now
+                if (
+                    data.get("cancel") is True
+                    or remaining <= 0
+                    or pairing["origin"] != origin
+                ):
+                    pairing.clear()
+                    return jsonify(status="inactive")
+                return jsonify(status="waiting", remaining=remaining)
             if action == "qr":
                 if not origin:
                     abort(409, "Configure an HTTPS HARBOR_URL to pair a phone.")
                 code = secrets.token_urlsafe(24)
                 pairing.clear()
                 browser = data.get("browser") is True
-                pairing[digest(code)] = (now + 120, browser)
+                pairing.update(
+                    id=secrets.token_hex(16),
+                    hash=digest(code),
+                    until=now + 120,
+                    browser=browser,
+                    origin=origin,
+                )
                 return jsonify(
+                    id=pairing["id"],
                     image=segno.make(
                         origin + "/#pair/" + code
                         if browser
                         else json.dumps(dict(url=origin, code=code))
-                    ).png_data_uri(scale=6)
+                    ).png_data_uri(scale=6),
                 )
             if action == "permissions":
                 for device in state["auth"].values():

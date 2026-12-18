@@ -21,7 +21,7 @@ from waitress import create_server
 from harbor.server import create_app
 from harbor.worker import Denied, Worker
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 BG = "#101516"
 PANEL = "#20292b"
 TEXT = "#f2f8f6"
@@ -257,7 +257,7 @@ class Desktop:
         self.info.config(text=message)
 
     def enable_proxy(self, exe, origin):
-        self.app.config["PRIVATE_URL"] = origin
+        self.app.config["PROBE_URL"] = origin
         try:
             process = subprocess.Popen(
                 [exe, "serve", "--https=443", f"http://127.0.0.1:{self.port}"],
@@ -266,7 +266,7 @@ class Desktop:
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
         except OSError:
-            self.app.config["PRIVATE_URL"] = ""
+            self.app.config["PROBE_URL"] = ""
             self.proxy_error("Unable to start Tailscale Serve.")
             return
         self.proxy = process
@@ -309,6 +309,8 @@ class Desktop:
 
         def ready():
             if self.proxy is process:
+                self.app.config["PRIVATE_URL"] = origin
+                self.app.config["PROBE_URL"] = ""
                 self.info.config(
                     text="Private access ready. Open Devices → Pair phone or Pair worker in the dashboard."
                 )
@@ -325,6 +327,7 @@ class Desktop:
 
     def stop_proxy(self):
         if self.proxy:
+            self.app.config["PROBE_URL"] = ""
             self.app.config["PRIVATE_URL"] = ""
             self.proxy.terminate()
             self.proxy.wait(timeout=5)

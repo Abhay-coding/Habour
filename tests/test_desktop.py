@@ -13,7 +13,7 @@ def test_browser_pairing(client, monkeypatch):
         return qr(payload)
 
     monkeypatch.setattr(server.segno, "make", record)
-    assert client.post_json("qr", browser=True).status_code == 200
+    ticket = client.post_json("qr", browser=True).json["id"]
     assert raw[0].startswith("https://harbor.example/#pair/")
     code = raw[0].split("/")[-1]
     guest = client.application.test_client()
@@ -21,6 +21,9 @@ def test_browser_pairing(client, monkeypatch):
     payload = dict(code=code, browser=True, name="Test phone")
     response = guest.post("/api/v1/pair", json=payload)
     assert response.json == {"ok": True} and "Secure" in response.headers["Set-Cookie"]
+    assert client.post_json("pair-status", id=ticket).json == dict(
+        status="paired", name="Test phone"
+    )
     assert guest.post("/api/v1/pair", json=payload).status_code == 401
     assert guest.get("/api/v1/home").json["role"] == "viewer"
     assert guest.get("/api/v1/manage").status_code == 403
@@ -58,3 +61,38 @@ def test_launch_link(tmp_path):
             invitation("http://node.example/#worker/" + "a" * 32)
     finally:
         app.extensions["compute"].db.close()
+
+
+def test_pairing_lifecycle(client, monkeypatch):
+    codes = []
+    qr = server.segno.make
+
+    def capture(payload):
+        codes.append(payload.split("/")[-1])
+        return qr(payload)
+
+    monkeypatch.setattr(server.segno, "make", capture)
+    post = client.post_json
+    old = post("qr", browser=True).json["id"]
+    current = post("qr", browser=True).json["id"]
+    assert post("pair-status", id=old, cancel=True).json["status"] == "inactive"
+    assert post("pair-status", id=current).json["status"] == "waiting"
+    assert post("pair", code=codes[0], browser=True).status_code == 401
+    assert post("pair-status", id=current, cancel=True).json["status"] == "inactive"
+    assert post("pair", code=codes[1], browser=True).status_code == 401
+    latest = post("qr", browser=True).json["id"]
+    now = server.time.time()
+    monkeypatch.setattr(server.time, "time", lambda: now + 121)
+    assert post("pair", code=codes[2], browser=True).status_code == 401
+    assert post("pair-status", id=latest).json["status"] == "inactive"
+
+
+def test_readiness_probe(client):
+    config = client.application.config
+    config.update(PROBE_URL="https://pending.example", PRIVATE_URL="")
+    assert client.get("/api/v1/status", base_url=config["PROBE_URL"]).status_code == 200
+    assert client.get("/api/v1/home", base_url=config["PROBE_URL"]).status_code == 403
+    assert not client.post_json("pair-ready").json["ready"]
+    assert client.post_json("qr").status_code == 409
+    config["PRIVATE_URL"] = config["PROBE_URL"]
+    assert client.post_json("pair-ready").json["ready"]

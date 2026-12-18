@@ -75,7 +75,19 @@ const { chromium } = require("playwright");
       await click("Pair phone");
       await click("Use phone camera");
       await p.locator('dialog img[alt="Pairing code"]').waitFor();
+      const oldCode = await p.locator("dialog img").getAttribute("src");
       await click("New code");
+      await p.waitForFunction((old) => document.querySelector("dialog img")?.src !== old, oldCode);
+      const cancelled = p.waitForResponse((r) =>
+        r.url().endsWith("/pair-status") && r.request().postDataJSON()?.cancel);
+      await click("Cancel");
+      await cancelled;
+      await click("Pair phone");
+      await p.route("**/api/v1/pair-status", (route) =>
+        route.fulfill({ json: { status: "paired", name: "Office <phone>" } }));
+      await click("Use phone camera");
+      await p.getByText("Office <phone>", { exact: true }).waitFor();
+      await p.unroute("**/api/v1/pair-status");
       await click("Done");
       await click("Pair worker");
       await p.getByText("Pair a worker", { exact: true }).waitFor();

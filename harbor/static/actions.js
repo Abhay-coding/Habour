@@ -522,42 +522,27 @@ async function action(command) {
         "<p>Complete owner setup and configure HTTPS to generate a one-time code.</p>" +
           btn("setup", "Set up server", "server"),
       );
-    const home = await api("home");
-    if (!home.privateUrl)
-      return dialog(
-        "Connect your phone",
-        "<p>In the Harbor window on Windows, select <b>Enable private pairing</b>. Sign in to Tailscale on both devices with the same account, then try again.</p><p>On Linux, configure your private HTTPS address first.</p>" +
-          btn("pair", "Try again", "refresh-cw", "primary"),
-      );
-    return dialog(
-      "Pair a phone",
-      "<p>Connect both devices to the same private network. Choose how to scan the code.</p>" +
-        btn("qr:browser", "Use phone camera", "camera", "primary") +
-        btn("qr:app", "Use Harbor app", "smartphone", "outline"),
-    );
-  }
-  if (cmd === "qr") {
-    const browser = arg === "browser";
-    const qr = await api("qr", { browser });
     dialog(
-      "Scan to pair",
-      "<p>" +
-        (browser
-          ? "Open your phone camera, scan, then tap Pair this device."
-          : "Open Harbor on your phone and choose Pair another server.") +
-        "</p>" +
-        '<img alt="Pairing code" src="' +
-        qr.image +
-        '"><p>Read-only access · Expires in two minutes</p>' +
-        btn(command, "New code", "refresh-cw") +
-        btn("paired", "Done", "check", "primary"),
+      "Connect your phone",
+      '<p role="status" id="private-check">Checking private access…</p>' +
+        "<p>On Windows, sign in to Tailscale on both devices, then select <b>Enable private pairing</b> in the Harbor window. On Linux, configure your private HTTPS address.</p>",
     );
-    const img = $("dialog img");
-    setTimeout(() => {
-      if (img.isConnected) img.replaceWith("Code expired. Request a new code.");
-    }, 120000);
-    return;
+    const check = $("#private-check");
+    async function watchAccess() {
+      if (!modal.open || !check.isConnected) return;
+      try {
+        const result = await api("pair-ready", {});
+        if (!modal.open || !check.isConnected) return;
+        if (result.ready) return chooseScanner();
+        check.textContent = "Waiting for private access… This screen updates automatically.";
+      } catch {
+        check.textContent = "Connection lost. Retrying…";
+      }
+      setTimeout(watchAccess, 2500);
+    }
+    return watchAccess();
   }
+  if (cmd === "qr") return showPairingCode(command, arg === "browser");
   if (cmd === "paired") {
     modal.close();
     return refresh();
@@ -753,3 +738,79 @@ setInterval(async () => {
     render();
 }, 5000);
 start().catch((err) => notify(err.message));
+
+
+function chooseScanner() {
+  dialog(
+    "Pair a phone",
+    "<p>Connect both devices to the same private network. Choose how to scan the code.</p>" +
+      btn("qr:browser", "Use phone camera", "camera", "primary") +
+      btn("qr:app", "Use Harbor app", "smartphone", "outline"),
+  );
+}
+
+async function showPairingCode(command, browser) {
+  const previous = modal.firstElementChild;
+  const qr = await api("qr", { browser });
+  const cancel = () => api("pair-status", { id: qr.id, cancel: true }).catch(() => {});
+  if (!modal.open || previous !== modal.firstElementChild) return cancel();
+  dialog(
+    "Scan to pair",
+    "<p>" +
+      (browser
+        ? "Open your phone camera, scan, then tap Pair this device."
+        : "Open Harbor on your phone and choose Pair another server.") +
+      '</p><img alt="Pairing code" src="' + qr.image +
+      '"><p role="status" id="pair-state">Waiting for your phone…</p>' +
+      '<p>Read-only access · <span id="pair-time">2:00</span></p>' +
+      btn(command, "New code", "refresh-cw") +
+      btn("paired", "Cancel", "x"),
+  );
+  const img = $("dialog img"), status = $("#pair-state"), clock = $("#pair-time");
+  let deadline = Date.now() + 120000;
+  const active = () => modal.open && img.isConnected;
+  function stop() {
+    clearInterval(timer);
+    modal.removeEventListener("close", close);
+  }
+  function close() {
+    stop();
+    cancel();
+  }
+  function expired() {
+    close();
+    dialog("Code expired", "<p>This code is no longer active.</p>" +
+      btn(command, "New code", "refresh-cw", "primary"));
+  }
+  const timer = setInterval(() => {
+    if (!active()) return close();
+    const left = Math.ceil((deadline - Date.now()) / 1000);
+    if (left <= 0) return expired();
+    clock.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  }, 1000);
+  modal.addEventListener("close", close);
+  async function poll() {
+    if (!active()) return;
+    try {
+      const result = await api("pair-status", { id: qr.id });
+      if (!active()) return;
+      if (result.status === "paired") {
+        stop();
+        dialog(
+          "Phone paired",
+          "<p><b>" + esc(result.name) +
+            "</b> can now view server health. Manage access in Devices.</p>" +
+            btn("paired", "Done", "check", "primary"),
+        );
+        return;
+      }
+      if (result.status === "inactive") return expired();
+      deadline = Date.now() + result.remaining * 1000;
+      status.textContent = "Waiting for your phone…";
+    } catch {
+      status.textContent = "Connection lost. Retrying…";
+    }
+    setTimeout(poll, 1500);
+  }
+  poll();
+}
