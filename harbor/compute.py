@@ -6,6 +6,7 @@ import threading
 import time
 
 from flask import abort, jsonify, request, send_file
+from werkzeug.exceptions import HTTPException
 
 from harbor import playback
 from harbor.scheduler import Scheduler, settings
@@ -83,6 +84,16 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             if not isinstance(d.get("q"), str):
                 abort(400)
             return jsonify(results=q.search(d["q"]))
+        elif op == "care":
+            if type(d.get("enabled")) is not bool:
+                abort(400)
+            with q.lock:
+                q.state["care"] = d["enabled"]
+                q.save(
+                    "Automatic recovery enabled"
+                    if d["enabled"]
+                    else "Automatic recovery disabled"
+                )
         elif op == "settings":
             with q.lock:
                 q.state["prefs"] = settings(d.get("prefs"))
@@ -141,8 +152,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                     now = int(time.time())
                     if now >= due:
                         due = now + 5
-                        library.check()
-                        q.sample(metrics(library.root), now)
+                        sample_host(q, library, metrics, now)
                     q.tick(now)
             except Exception:
                 app.logger.exception("Local scheduler check failed")
@@ -151,3 +161,17 @@ def register_compute(app, base, guard, state, identity, library, metrics):
     if app.config["MONITOR"]:
         atexit.register(q.stop_child)
         threading.Thread(target=loop, daemon=True).start()
+
+
+def sample_host(q, library, metrics, now):
+    try:
+        library.check()
+    except (OSError, HTTPException):
+        q.observe(dict(at=now, offline=True), now)
+        return
+    try:
+        readings = metrics(library.root)
+    except OSError:
+        q.observe(dict(at=now, unreadable=True), now)
+        return
+    q.sample(readings, now)

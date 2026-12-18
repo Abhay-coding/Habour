@@ -14,7 +14,7 @@ import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-from harbor import playback
+from harbor import care, playback
 from harbor.engine import write
 from harbor.workers import REMOTE, Pool, release
 
@@ -140,6 +140,8 @@ class Scheduler:
         )
         self.last = 0
         self.metrics = {}
+        self.care = care.Care()
+        self.state.setdefault("care", True)
         self.cooldown = 0
         self.playing = 0
         self.child = None
@@ -201,6 +203,7 @@ class Scheduler:
                 samples=len(history),
                 **(
                     dict(
+                        care=self.care.view(self.metrics, self.state["care"]),
                         prefs=self.state["prefs"],
                         rules=copy.deepcopy(self.state["rules"]),
                         events=self.state["events"],
@@ -287,8 +290,7 @@ class Scheduler:
 
     def sample(self, m, now):
         m = dict(m, at=now)
-        battery = psutil.sensors_battery()
-        m["battery"] = bool(battery and not battery.power_plugged)
+        m["battery"], m["charge"] = care.power()
         protected = {
             s.strip().lower()
             for s in self.state["prefs"]["processes"].split(",")
@@ -302,7 +304,7 @@ class Scheduler:
             )
         )
         with self.lock:
-            self.metrics = m
+            self.observe(m, now)
             if now - self.last >= 300:
                 self.last = now
                 with self.db:
@@ -311,6 +313,15 @@ class Scheduler:
                         (now, json.dumps(m)),
                     )
                     self.db.execute("DELETE FROM samples WHERE at<?", (now - 14 * DAY,))
+
+    def observe(self, m, now):
+        with self.lock:
+            self.metrics = m
+            if m.get("offline"):
+                self.scanner = None
+            event = self.care.update(m, self.state["prefs"], now, self.state["care"])
+            if event:
+                self.save(event)
 
     def index(self, j):
         # Publish only completed scans. A cancelled refresh leaves search intact.
@@ -387,7 +398,8 @@ class Scheduler:
                 stderr=subprocess.DEVNULL,
             )
             self.process = j["id"]
-            self.started = time.time()
+            self.started = self.progress_at = time.time()
+            self.progress_size = 0
         elif self.child.poll() != None:
             ok = self.child.returncode == 0
             self.stop_child(keep=ok)
@@ -401,6 +413,28 @@ class Scheduler:
             or shutil.disk_usage(self.cache).free < 512 * 1024**2
         ):
             raise ValueError("Conversion time or storage limit reached")
+        elif self.state["care"]:
+            size = temp.stat().st_size if temp.exists() else 0
+            if size != self.progress_size:
+                self.progress_size, self.progress_at = size, time.time()
+            elif time.time() - self.progress_at >= 600:
+                self.stop_child()
+                if j.get("retried"):
+                    j.update(
+                        state="Failed",
+                        reason="Conversion stalled twice · check media tools",
+                    )
+                    self.save("Server care · conversion stalled again, retries stopped")
+                else:
+                    j.update(
+                        state="Waiting",
+                        retried=True,
+                        reason="Conversion stalled · retry scheduled",
+                    )
+                    self.cooldown = time.time() + 60
+                    self.save(
+                        "Server care · stalled conversion stopped, retry in one minute"
+                    )
 
     def tick(self, now):
         with self.lock:
@@ -418,8 +452,10 @@ class Scheduler:
             for j in candidates:
                 old = (j["state"], j["reason"])
                 media = j["kind"] != "index"
-                reason = blocked(self.state["prefs"], self.metrics, now, media)
-                if reason and reason != "Quiet hours":
+                reason = self.care.reason or blocked(
+                    self.state["prefs"], self.metrics, now, media
+                )
+                if reason and reason not in ("Quiet hours", "Checking stability"):
                     self.cooldown = now + 15
                 if not media and self.playing > now:
                     reason = "Video playback is active"
@@ -439,6 +475,14 @@ class Scheduler:
                     j.update(state="Running", reason="Processing locally")
                     try:
                         self.library.check()
+                    except (HTTPException, OSError):
+                        self.observe(dict(at=now, offline=True), now)
+                        if self.child:
+                            self.stop_child()
+                        j.update(state="Waiting", reason=self.care.reason)
+                        self.save()
+                        return
+                    try:
                         if media:
                             self.media(j)
                             if j["state"] == "Waiting":

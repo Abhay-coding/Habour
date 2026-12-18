@@ -239,8 +239,18 @@ def register(app, base, state, guard, identity, token, save, library):
         protection = backup_status(base)["status"]
         if protection not in ("Not configured", "Verified"):
             problems["backup"] = protection
-        if psutil.disk_usage(str(library.root)).percent >= 90:
-            problems["disk"] = "Low disk space"
+        queue = app.extensions["compute"]
+        with queue.lock:
+            for key, message in queue.care.issues.items():
+                if key not in ("power", "memory", "space"):
+                    problems["care-" + key] = message
+        try:
+            if psutil.disk_usage(str(library.root)).percent >= 90:
+                problems["disk"] = "Low disk space"
+        except OSError:
+            problems["care-storage"] = (
+                "Library unavailable · reconnect the original drive"
+            )
         if not engine.lock.acquire(blocking=False):
             return
         try:

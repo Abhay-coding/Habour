@@ -238,6 +238,19 @@ const { chromium } = require("playwright");
         await click("Close");
       }
       await click("Activity");
+      await p.locator('[data-action="compute:care"]').click();
+      await p.getByLabel("Automatic recovery").uncheck();
+      await click("Save server care");
+      await p.getByText(/Basic ·/).first().waitFor();
+      await p.locator('[data-action="compute:care"]').click();
+      await p.getByLabel("Automatic recovery").check();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.locator("dialog").screenshot({ path: "test-results/care" + width + ".png" });
+        if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+          throw Error("Server care overflow");
+      }
+      await click("Save server care");
       await click("Index files");
       await click("Approve");
       await click("Pause");

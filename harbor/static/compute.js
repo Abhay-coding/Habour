@@ -40,12 +40,12 @@ function jobCard(job) {
     "</div></article>"
   );
 }
-async function loadCompute() {
+async function loadCompute(force = false) {
   const target = $("#compute");
-  if (!target || demo || target.contains(document.activeElement)) return;
+  if (!target || demo || (!force && target.contains(document.activeElement))) return;
   try {
     const s = await api("compute");
-    if (!target.isConnected || target.contains(document.activeElement)) return;
+    if (!target.isConnected || (!force && target.contains(document.activeElement))) return;
     computeState = s;
     const p = s.prefs;
     const waiting = s.jobs.filter(
@@ -53,6 +53,12 @@ async function loadCompute() {
     );
     const completed = s.jobs.filter((j) => !waiting.includes(j));
     target.innerHTML =
+      row(
+        "compute:care",
+        "heart-pulse",
+        "Server care",
+        (s.care.enabled ? "Automatic · " : "Basic · ") + s.care.status,
+      ) +
       '<div class="between"><h2>Compute</h2>' +
       computeButton("settings", "Preferences", "sliders-horizontal", "") +
       "</div>" +
@@ -176,6 +182,32 @@ async function computeAction(key) {
   }
   const s = computeState,
     p = s?.prefs;
+  if (op === "care") {
+    const { care, prefs, rules } = await api("compute");
+    const power = care.battery === null
+      ? "Power source unavailable"
+      : (care.battery ? "On battery" : "Plugged in") + " · " + care.charge + "%";
+    const heat = care.temperature === null
+      ? "Temperature unavailable"
+      : care.temperature + " °C · Hold at " + prefs.temperature + " °C";
+    return dialog(
+      "Server care",
+      '<p role="status"><b>' + esc(care.issues.join(" · ") || care.status) +
+        '</b></p><p>' + esc(power) + "<br>" + esc(heat) +
+        "</p><p>Local indexing and video conversion wait for power, storage, memory and temperature to recover. Manually paused jobs stay paused.</p>" +
+        check("enabled", "Automatic recovery", care.enabled) +
+        "<p>Wait for one minute of stable readings before resuming. Retry a video conversion once if its output stops growing for ten minutes.</p>" +
+        '<p class="muted">Basic protections stay on. App restarts are configured separately in Recovery. Monitored services · ' +
+        Object.keys(rules).length + "</p>",
+      "Save server care",
+      async (data) => {
+        await computePost("care", { enabled: !!data.enabled });
+        modal.close();
+        await loadCompute(true);
+        $('[data-action="compute:care"]')?.focus();
+      },
+    );
+  }
   if (op === "history")
     return dialog(
       "Recent jobs",

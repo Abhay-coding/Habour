@@ -4,11 +4,22 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.1/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.1)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.2/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.2)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
+
+## Server care in v0.2.2
+
+Open **Activity → Server care** as the owner. Automatic recovery is enabled by default while Harbor is running. Check **Activity → Preferences** to adjust memory and temperature limits. The status panel reports unavailable sensors explicitly. A laptop without a temperature reading cannot trigger temperature-based protection.
+
+- Harbor checks local conditions about every five seconds. Indexing and conversion wait on battery power, excessive heat, memory pressure, low storage or a missing library. Reconnect the original drive to resume. After a hold, Harbor waits for one minute of stable readings. Manually paused jobs stay paused.
+- If local video output stops growing for ten minutes, Harbor stops its own converter and retries once after a minute. A second stall ends the job. The source stays intact.
+- Low battery at 20% or below while unplugged, heat and unavailable storage can trigger existing server alerts. Push delivery requires a configured phone. Check Activity for recent actions.
+- Disabling automatic recovery removes the extra stability period and stall retry. Basic workload protections remain active. To allow limited Docker restarts, choose specific services in **Activity → Recovery**.
+
+Server care cannot run while the laptop sleeps or Harbor is closed. It does not change Windows power settings, reboot the laptop, repair disks or delete personal files.
 
 ## Run from source
 

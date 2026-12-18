@@ -21,7 +21,7 @@ from waitress import create_server
 from harbor.server import create_app
 from harbor.worker import Denied, Worker
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 BG = "#101516"
 PANEL = "#20292b"
 TEXT = "#f2f8f6"
