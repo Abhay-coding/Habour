@@ -766,9 +766,21 @@ async function showPairingCode(command, browser) {
       btn(command, "New code", "refresh-cw") +
       btn("paired", "Cancel", "x"),
   );
-  const img = $("dialog img"), status = $("#pair-state"), clock = $("#pair-time");
+  watchPairing(command, () => api("pair-status", { id: qr.id }), cancel, (name) =>
+    dialog(
+      "Phone paired",
+      "<p><b>" + esc(name) +
+        "</b> can now view server health. Manage access in Devices.</p>" +
+        btn("paired", "Done", "check", "primary"),
+    ),
+  );
+}
+
+function watchPairing(command, check, cancel, paired) {
+  const status = $("#pair-state"), clock = $("#pair-time");
+  const waiting = status.textContent;
   let deadline = Date.now() + 120000;
-  const active = () => modal.open && img.isConnected;
+  const active = () => modal.open && status.isConnected;
   function stop() {
     clearInterval(timer);
     modal.removeEventListener("close", close);
@@ -792,21 +804,16 @@ async function showPairingCode(command, browser) {
   async function poll() {
     if (!active()) return;
     try {
-      const result = await api("pair-status", { id: qr.id });
+      const result = await check();
       if (!active()) return;
       if (result.status === "paired") {
         stop();
-        dialog(
-          "Phone paired",
-          "<p><b>" + esc(result.name) +
-            "</b> can now view server health. Manage access in Devices.</p>" +
-            btn("paired", "Done", "check", "primary"),
-        );
+        paired(result.name);
         return;
       }
       if (result.status === "inactive") return expired();
       deadline = Date.now() + result.remaining * 1000;
-      status.textContent = "Waiting for your phone…";
+      status.textContent = waiting;
     } catch {
       status.textContent = "Connection lost. Retrying…";
     }

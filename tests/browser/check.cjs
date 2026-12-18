@@ -91,6 +91,9 @@ const { chromium } = require("playwright");
       await click("Done");
       await click("Pair worker");
       await p.getByText("Pair a worker", { exact: true }).waitFor();
+      await p.getByLabel("Worker invitation").waitFor();
+      await click("New code");
+      await p.getByLabel("Worker invitation").waitFor();
       const agent = await browser.newContext();
       const endpoint = new URL("/api/v1/worker/", p.url()).href;
       const pair = await agent.request.post(endpoint + "pair", {
@@ -116,6 +119,8 @@ const { chromium } = require("playwright");
         battery: false,
       };
       await agent.request.post(endpoint + "poll", { headers, data: stats });
+      await p.getByText("Worker paired", { exact: true }).waitFor();
+      await p.locator("dialog b").filter({ hasText: "Studio PC" }).waitFor();
       await click("Done");
       const studio = p
         .locator(".topology")

@@ -180,8 +180,19 @@ class Pool:
         op = d.get("op")
         if op == "invite":
             code = secrets.token_urlsafe(24)
-            self.invite = (digest(code), now + 120)
-            return dict(code=code)
+            ticket = secrets.token_hex(16)
+            self.invite = dict(id=ticket, secret=digest(code), until=now + 120)
+            return dict(code=code, id=ticket)
+        if op == "invite-status":
+            invite = self.invite
+            if not invite or invite["id"] != d.get("id"):
+                return dict(status="inactive")
+            if "name" in invite:
+                return dict(status="paired", name=invite["name"])
+            if d.get("cancel") is True or invite["until"] <= now:
+                self.invite = None
+                return dict(status="inactive")
+            return dict(status="waiting", remaining=invite["until"] - now)
         key = d.get("worker")
         if op == "auto":
             keys = d.get("workers")
@@ -283,15 +294,16 @@ class Pool:
         code = d.get("code")
         if (
             not self.invite
-            or self.invite[1] <= time.time()
+            or "secret" not in self.invite
+            or self.invite["until"] <= time.time()
             or not isinstance(code, str)
-            or not secrets.compare_digest(digest(code), self.invite[0])
+            or not secrets.compare_digest(digest(code), self.invite["secret"])
         ):
             abort(401, "Invalid or expired invitation.")
         name = d.get("name")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 48:
             abort(400)
-        self.invite = None
+        self.invite = dict(id=self.invite["id"], name=name.strip())
         token = secrets.token_urlsafe(32)
         key = secrets.token_hex(10)
         self.workers[key] = dict(

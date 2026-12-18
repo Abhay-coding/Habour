@@ -20,4 +20,6 @@ Keep Tailscale connected and enable private access again after restarting Harbor
 
 Connect it to the same private network. For video conversion, install FFmpeg and ffprobe on the worker's PATH. Choose **Devices → Pair worker → Copy invitation** on the server. Open **Harbor.exe** on the other PC, choose **Join as worker** and paste the invitation. Share it only with the intended worker.
 
+**After v0.2.1, in the source build** — The server shows how long the invitation remains valid and confirms the computer name when it joins. Select **New code** to replace an invitation or **Cancel** to withdraw it. The optional command-line instructions are under **Command line setup**.
+
 This is a development preview. Use test files and keep independent backups. Docker and media tools are separate downloads. Linux system services are outside the Windows package.

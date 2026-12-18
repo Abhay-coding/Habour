@@ -307,3 +307,33 @@ def test_placement_costs_and_limits(client, tmp_path):
     b.call("poll", **dict(STATS, battery=True))
     schedule()
     assert j["state"] == "Queued" and "assignment" not in j
+
+
+def test_worker_invitation_lifecycle(client, monkeypatch):
+    def issue():
+        return client.post_json("workers", op="invite").json
+
+    def status(ticket, cancel=False):
+        return client.post_json(
+            "workers", op="invite-status", id=ticket["id"], cancel=cancel
+        ).json["status"]
+
+    def join(ticket):
+        return client.post_json("worker/pair", code=ticket["code"], name="Work PC")
+
+    old = issue()
+    current = issue()
+    assert status(old, True) == "inactive"
+    assert status(current) == "waiting"
+    assert join(old).status_code == 401
+    assert status(current, True) == "inactive"
+    assert join(current).status_code == 401
+    expired = issue()
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 121)
+    assert join(expired).status_code == 401
+    assert status(expired) == "inactive"
+    valid = issue()
+    assert join(valid).status_code == 200
+    assert status(valid, True) == "paired"
+    assert join(valid).status_code == 401

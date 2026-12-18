@@ -67,23 +67,37 @@ async function loadWorkers() {
 async function poolAction(command) {
   const [op, id, job] = command.split("/");
   if (op === "pair") {
+    dialog("Pair a worker", '<p id="invite-start">Creating invitation…</p>');
+    const start = $("#invite-start");
     const target = (await api("home")).privateUrl || location.origin;
-    const result = await workerPost("invite");
-    const invite = target + "/#worker/" + result.code;
-    return dialog(
+    if (!modal.open || !start.isConnected) return;
+    const { id, code } = await workerPost("invite");
+    const cancel = () => workerPost("invite-status", { id, cancel: true }).catch(() => {});
+    if (!modal.open || !start.isConnected) return cancel();
+    const remote = target.startsWith("https://");
+    dialog(
       "Pair a worker",
-      (target.startsWith("https://")
-        ? '<p>On the other PC open Harbor.exe, choose Join as worker and paste this invitation within two minutes.</p><input aria-label="Worker invitation" readonly value="' +
-          esc(invite) +
-          '">' +
-          btn("pool:copy", "Copy invitation", "copy")
-        : "<p>For another computer, enable private pairing first. This address works on this computer only.</p>") +
-        '<p>Command line setup</p><pre class="console">python -m harbor.worker --pair ' +
+      (remote
+        ? '<p>On the other PC open Harbor.exe, choose <b>Join as worker</b> and paste this invitation.</p><input aria-label="Worker invitation" readonly value="' +
+          esc(target + "/#worker/" + code) + '">' +
+          workerButton("copy", "Copy invitation", "copy", "primary")
+        : "<p>Local setup only. For another PC, enable private pairing in the Harbor window and create a new code.</p>") +
+        (remote ? "<details><summary>Command line setup</summary>" : "") +
+        '<pre class="console">python -m harbor.worker --pair ' +
         esc(target) +
-        '</pre><p>Enter this single-use code within two minutes.</p><pre class="console">' +
-        esc(result.code) +
-        "</pre><p>Use a private HTTPS address for a different machine. A loopback address works on this computer only.</p>" +
-        workerButton("done", "Done", "check", "primary"),
+        '</pre><p>Enter this single-use code when prompted.</p><pre class="console">' +
+        esc(code) + "</pre>" + (remote ? "</details>" : "") +
+        '<p role="status" id="pair-state">Waiting for the computer…</p>' +
+        '<p>Invitation expires in <span id="pair-time">2:00</span></p>' +
+        workerButton("pair", "New code", "refresh-cw") +
+        workerButton("done", "Cancel", "x"),
+    );
+    return watchPairing("pool:pair", () => workerPost("invite-status", { id }), cancel,
+      (name) => dialog(
+        "Worker paired",
+        "<p><b>" + esc(name) + "</b> joined your server. Select it in Devices to set its working hours and power preferences.</p>" +
+          workerButton("done", "Done", "check", "primary"),
+      ),
     );
   }
   if (op === "copy") {
