@@ -1,6 +1,6 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.3). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.4). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Create your owner account in the browser and save the recovery key somewhere safe. If the browser stays closed, choose **Open dashboard**.
 
@@ -26,13 +26,19 @@ The server shows how long the invitation remains valid and confirms the computer
 
 Open **Activity → Server care** to see power and temperature readings where available. Harbor waits for stable conditions before resuming approved jobs and retries a stalled conversion once. Select individual Docker services in **Activity → Recovery** to enable bounded restarts. Keep Harbor running and the computer awake.
 
-## Windows watchdog in v0.2.3
+## Windows watchdog in v0.2.4
 
 Start Harbor normally. After the local dashboard responds, a separate process watches that server until you close it. **Activity → Server care → Automatic recovery** controls crash restarts as well as the existing workload recovery options. This is on by default.
 
 - An unexpected nonzero exit triggers a restart after 5 seconds, then 15 seconds and finally 60 seconds on subsequent crashes. Each manual launch gets three attempts in total. Normal exit, an unsuccessful startup check or an unreadable recovery setting stops recovery. Workers and the welcome screen do not restart.
 - After a restart, open the dashboard from the recovered window. If needed, recheck private access and pairing. The watchdog does not automatically enable Tailscale. During initial setup, use **Open dashboard** to get a fresh setup link.
 - Check **Activity** or the last 20 watchdog entries in `watchdog.json` in the data folder. If the limit is reached, check free space, storage and port availability before opening Harbor again.
-- This watches process exits. It cannot recover a frozen process, a stopped watchdog, sleep, sign-out or a powered-off laptop. It installs no startup task and makes no Windows power changes.
+- A stopped watchdog, sleep, sign-out or a powered-off laptop interrupts monitoring. Harbor makes no Windows power changes.
+
+## Sign-in and freeze recovery in v0.2.4
+
+Keep Harbor.exe in a permanent folder. Start the server and finish creating the owner account. In the Windows launcher check **Start Harbor at Windows sign-in**. Uncheck it before moving the EXE or to stop future launches. The setting starts off and applies only to the current Windows user. It requires the default data folder, port 8787 and default network and mount settings. Harbor opens minimized after sign-in without opening a browser. Closing the window still stops the server for this session. The launcher does not automatically enable private pairing.
+
+Harbor checks the local dashboard about every ten seconds and tracks a separate five-second signal from the desktop window. A long gap between samples resets the check. After 90 seconds without a dashboard response, an active desktop window keeps Harbor running and the watchdog records a warning. When both stop responding for at least 90 seconds, the watchdog may forcibly stop its own server child and restart it. In-progress transfers can be interrupted. Freezes and crashes share the same three attempts. Clearing **Automatic recovery** in Server care disables forced stops and restarts. These settings are independent of sign-in startup.
 
 This is a development preview. Use test files and keep independent backups. Docker and media tools are separate downloads. Linux system services are outside the Windows package.

@@ -81,7 +81,7 @@ Run `./deploy/windows.ps1` in PowerShell on Windows x64 with Python 3.11 or 3.12
 
 ### Windows watchdog drill
 
-After building the EXE, run the following in PowerShell from the project root with the test environment active. This starts a temporary owner account on loopback and terminates only the server processes launched for the drill. It checks recovery, file and session continuity, and the recovery opt-out.
+After building the EXE, run the following in PowerShell from the project root with the test environment active. This starts a temporary owner account on loopback and terminates or suspends only the server processes launched for the drill. The freeze test takes at least 90 seconds. It exercises the sign-in command with a disposable profile when port 8787 is free and falls back to an ephemeral server port otherwise. No real login registration is changed. It checks recovery, file and session continuity, and the recovery opt-out.
 
 ```powershell
 $env:HARBOR_TEST_EXE = "1"

@@ -197,7 +197,7 @@ async function computeAction(key) {
         "</p><p>Local indexing and video conversion wait for power, storage, memory and temperature to recover. Manually paused jobs stay paused.</p>" +
         check("enabled", "Automatic recovery", care.enabled) +
         (care.watchdog
-          ? "<p>When enabled, the Windows watchdog restarts Harbor after a crash. It tries up to three times per launch. Closing Harbor stops it.</p>"
+          ? "<p>When enabled, the Windows watchdog restarts Harbor after a crash or when both the dashboard and launcher stop responding for 90 seconds. It allows three restarts per launch. Closing Harbor stops it.</p>"
           : "") +
         "<p>Wait for one minute of stable readings before resuming. Retry a video conversion once if its output stops growing for ten minutes.</p>" +
         '<p class="muted">Basic protections stay on. App restarts are configured separately in Recovery. Monitored services · ' +

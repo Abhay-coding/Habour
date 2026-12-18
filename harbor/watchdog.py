@@ -97,6 +97,68 @@ def supervise(home, launch, sleep=time.sleep):
                 return code
 
 
+class FreezeCheck:
+    """Restart only after continuous failures of HTTP and the GUI heartbeat."""
+
+    def __init__(self):
+        self.last = self.beat = self.since = None
+
+    def frozen(self, now, responding, beat):
+        if self.last is None or not 0 <= now - self.last <= 25 or self.beat != beat:
+            self.since = None
+        self.last, self.beat = now, beat
+        if responding:
+            self.since = None
+        elif self.since is None:
+            self.since = now
+        return self.since is not None and now - self.since >= 90
+
+
+def monitor(home, child, marker, attempt):
+    check = FreezeCheck()
+    outage = FreezeCheck()
+    reported = False
+    while True:
+        try:
+            return child.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            port = int(marker.read_text("ascii"))
+            if not 1 <= port <= 65535:
+                raise ValueError
+            beat = marker.stat().st_mtime_ns
+        except (OSError, ValueError):
+            check = FreezeCheck()
+            outage = FreezeCheck()
+            continue
+        responding = healthy(port)
+        now = time.monotonic()
+        frozen = check.frozen(now, responding, beat)
+        offline = outage.frozen(now, responding, 0)
+        if not frozen or attempt >= len(DELAYS) or not enabled(home):
+            try:
+                if offline and not reported:
+                    record(home, "Dashboard unresponsive · automatic restart withheld")
+                    reported = True
+                elif responding and reported:
+                    record(home, "Dashboard responding again")
+                    reported = False
+            except OSError:
+                pass
+            continue
+        try:
+            if marker.stat().st_mtime_ns != beat or child.poll() is not None:
+                continue
+            record(home, "Dashboard and desktop unresponsive for 90 seconds")
+            if marker.stat().st_mtime_ns == beat and enabled(home):
+                child.kill()
+                return child.wait()
+        except OSError:
+            # A missing marker means shutdown. Never guess if the check failed.
+            continue
+
+
 def run(home):
     command = [sys.executable]
     if not getattr(sys, "frozen", False):
@@ -104,9 +166,7 @@ def run(home):
 
     def launch(attempt, marker):
         options = ["--server", "--no-browser"] if attempt else sys.argv[1:]
-        return subprocess.run(
-            [*command, *options, "--desktop-child", str(marker)],
-            check=False,
-        ).returncode
+        child = subprocess.Popen([*command, *options, "--desktop-child", str(marker)])
+        return monitor(home, child, marker, attempt)
 
     return supervise(home, launch)

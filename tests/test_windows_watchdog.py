@@ -20,7 +20,8 @@ from harbor import server, watchdog
     sys.platform != "win32" or os.getenv("HARBOR_TEST_EXE") != "1",
     reason="Requires a Windows release build and HARBOR_TEST_EXE=1",
 )
-def test_packaged_recovery(tmp_path, monkeypatch):
+@pytest.mark.parametrize("freeze", [False, True], ids=["crash", "freeze"])
+def test_packaged_recovery(tmp_path, monkeypatch, freeze):
     exe = Path("dist/Harbor.exe").resolve(strict=True)
     for key in list(os.environ):
         if key.startswith("HARBOR_"):
@@ -28,6 +29,18 @@ def test_packaged_recovery(tmp_path, monkeypatch):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+    login = False
+    if freeze:
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", 8787))
+                port = 8787
+                login = True
+            except OSError:
+                pass
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        tmp_path = tmp_path / "Harbor" / "Data"
+        tmp_path.mkdir(parents=True)
     app = server.create_app(tmp_path)
     client = app.test_client()
     response = client.post(
@@ -50,7 +63,7 @@ def test_packaged_recovery(tmp_path, monkeypatch):
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
     launcher = subprocess.Popen(
-        [str(exe), "--server", "--no-browser"],
+        [str(exe), "--login"] if login else [str(exe), "--server", "--no-browser"],
         env=dict(
             os.environ, HARBOR_HOME=str(tmp_path), PORT=str(port), HARBOR_DOCKER="0"
         ),
@@ -74,7 +87,7 @@ def test_packaged_recovery(tmp_path, monkeypatch):
             conn.close()
 
     def ready(attempt):
-        until = time.monotonic() + 120
+        until = time.monotonic() + (240 if freeze and attempt else 120)
         seen = set()
         while time.monotonic() < until:
             assert launcher.poll() is None
@@ -107,14 +120,19 @@ def test_packaged_recovery(tmp_path, monkeypatch):
     try:
         first = ready(0)
         assert api()["care"]["watchdog"]
-        first.kill()
+        if freeze:
+            first.suspend()
+        else:
+            first.kill()
         recovered = ready(1)
         assert recovered.pid != first.pid
         assert any("dashboard verified" in e["text"] for e in api()["events"])
+        if freeze:
+            assert any("unresponsive" in e["text"] for e in api()["events"])
         assert source.read_bytes() == b"preserve me"
         assert api(dict(op="care", enabled=False))["ok"]
         recovered.kill()
-        assert launcher.wait(timeout=15) != 0
+        assert launcher.wait(timeout=45) != 0
         assert not watchdog.healthy(port)
     finally:
         if launcher.poll() is None:

@@ -18,11 +18,11 @@ from tkinter import messagebox
 
 from waitress import create_server
 
-from harbor import watchdog
+from harbor import startup, watchdog
 from harbor.server import create_app
 from harbor.worker import Denied, Worker
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 BG = "#101516"
 PANEL = "#20292b"
 TEXT = "#f2f8f6"
@@ -45,6 +45,15 @@ def data_home():
         os.environ.get("HARBOR_HOME")
         or Path(os.environ["LOCALAPPDATA"]) / "Harbor" / "Data"
     ).resolve()
+
+
+def standard_install():
+    return (
+        data_home() == (Path(os.environ["LOCALAPPDATA"]) / "Harbor" / "Data").resolve()
+        and os.getenv("PORT", "8787") == "8787"
+        and not os.getenv("HARBOR_URL")
+        and not os.getenv("HARBOR_MOUNT")
+    )
 
 
 def server_link(app, port):
@@ -81,6 +90,7 @@ def tailscale_info(exe):
 
 class Desktop:
     def __init__(self, root, marker=None):
+        self.login = "--login" in sys.argv
         self.marker = marker
         self.restarting = marker is not None and marker.name != "0"
         self.root = root
@@ -98,8 +108,8 @@ class Desktop:
         if getattr(sys, "frozen", False):
             root.iconbitmap(str(Path(sys._MEIPASS) / "Harbor.ico"))
         root.configure(bg=BG)
-        root.geometry("510x560")
-        root.minsize(480, 540)
+        root.geometry("510x620")
+        root.minsize(480, 600)
         root.protocol("WM_DELETE_WINDOW", self.close)
         logo = tk.Canvas(root, width=34, height=34, bg=BG, highlightthickness=0)
         logo.place(x=30, y=26)
@@ -174,7 +184,7 @@ class Desktop:
             msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
             self.guard = guard
         except OSError:
-            if self.restarting:
+            if self.restarting or self.login:
                 raise SystemExit(1)
             messagebox.showerror(
                 "Cannot start Harbor",
@@ -191,7 +201,7 @@ class Desktop:
                 max_request_body_size=1024**3,
             )
         except Exception as exc:
-            if self.restarting:
+            if self.restarting or self.login:
                 raise SystemExit(1)
             messagebox.showerror(
                 "Harbor could not start",
@@ -204,13 +214,15 @@ class Desktop:
         if self.marker:
             if not watchdog.healthy(self.port):
                 self.http.close()
-                if not self.restarting:
+                if not self.restarting and not self.login:
                     messagebox.showerror(
                         "Startup check failed",
                         "The local dashboard did not respond. Please start Harbor again.",
                     )
                 raise SystemExit(1)
-            self.marker.touch(exist_ok=False)
+            with self.marker.open("x", encoding="ascii") as stream:
+                stream.write(str(self.port))
+            self.root.after(5000, self.heartbeat)
             self.app.config["WATCHDOG"] = True
             if self.restarting:
                 watchdog.record(
@@ -226,9 +238,71 @@ class Desktop:
             if self.restarting
             else "Keep this window open. Finish setup in your browser, then enable pairing to connect a phone or another PC."
         )
+        if getattr(sys, "frozen", False) and "--self-test" not in sys.argv:
+            self.login_control()
         self.button("Stop server and exit", self.close)
-        if "--no-browser" not in sys.argv and "--self-test" not in sys.argv:
+        if self.login:
+            self.root.iconify()
+        elif "--no-browser" not in sys.argv and "--self-test" not in sys.argv:
             self.open_dashboard()
+
+    def heartbeat(self):
+        try:
+            os.utime(self.marker)
+        except OSError:
+            self.info.config(
+                text="Watchdog heartbeat unavailable. Restart Harbor to restore protection."
+            )
+            return
+        self.root.after(5000, self.heartbeat)
+
+    def login_control(self):
+        import winreg
+
+        try:
+            command = startup.command(sys.executable)
+            checked = tk.BooleanVar(value=startup.registered(winreg, command))
+        except (OSError, ValueError) as exc:
+            self.label(
+                str(exc)
+                if isinstance(exc, ValueError)
+                else "Windows startup settings unavailable."
+            )
+            return
+
+        def change():
+            wanted = checked.get()
+            try:
+                if wanted and not startup.configured(self.home):
+                    raise ValueError(
+                        "Finish owner setup first, then enable sign-in startup."
+                    )
+                if wanted and not standard_install():
+                    raise ValueError(
+                        "Sign-in startup requires the default local data folder, port and network settings."
+                    )
+                startup.configure(winreg, command, wanted)
+            except (OSError, ValueError) as exc:
+                checked.set(not wanted)
+                messagebox.showerror(
+                    "Windows startup",
+                    str(exc)
+                    if isinstance(exc, ValueError)
+                    else "Windows could not change this startup setting.",
+                )
+
+        tk.Checkbutton(
+            self.body,
+            text="Start Harbor at Windows sign-in",
+            variable=checked,
+            command=change,
+            bg=BG,
+            fg=TEXT,
+            selectcolor=PANEL,
+            activebackground=BG,
+            activeforeground=MINT,
+            font=("Segoe UI", 11),
+        ).pack(anchor="w", pady=(0, 10))
 
     def open_dashboard(self):
         webbrowser.open(server_link(self.app, self.port))
@@ -468,6 +542,10 @@ class Desktop:
 
 
 def main():
+    if "--login" in sys.argv and (
+        not standard_install() or not startup.configured(data_home())
+    ):
+        return
     if "--desktop-child" not in sys.argv and "--self-test" not in sys.argv:
         raise SystemExit(watchdog.run(data_home()))
     root = tk.Tk()
@@ -526,7 +604,7 @@ def main():
         return
     marker = Path(sys.argv[sys.argv.index("--desktop-child") + 1])
     desktop = Desktop(root, marker)
-    if "--server" in sys.argv:
+    if "--server" in sys.argv or desktop.login:
         desktop.start()
     root.mainloop()
 
