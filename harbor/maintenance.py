@@ -1,0 +1,126 @@
+"""Storage maintenance for a single host. Only tracked playback copies are disposable."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from werkzeug.exceptions import HTTPException
+
+from harbor import laptop, playback
+from harbor.storage import linked
+
+DAY = 86400
+
+
+def disk_report():
+    try:
+        if os.name == "nt":
+            raw = laptop.windows_tool(
+                "WindowsPowerShell/v1.0/powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "$ErrorActionPreference='Stop'; $rows = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk | Select-Object DeviceId,HealthStatus); ConvertTo-Json -InputObject $rows -Compress",
+            )
+            disks = {}
+            for item in json.loads(raw):
+                code = item["HealthStatus"]
+                disks["Disk " + str(item["DeviceId"])] = dict(
+                    passed={0: True, 1: False, 2: False}.get(code)
+                )
+            return dict(at=int(time.time()), disks=disks)
+        path = Path("/run/harbor-smart.json")
+        return dict(
+            at=int(path.stat().st_mtime), disks=json.loads(path.read_text("utf8"))
+        )
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return {}
+
+
+def disk_state(report, now):
+    disks = report.get("disks")
+    if not isinstance(disks, dict) or not disks:
+        return "Unavailable"
+    if not 0 <= now - report["at"] <= DAY:
+        return "Stale"
+    values = [d.get("passed") if isinstance(d, dict) else None for d in disks.values()]
+    if any(v is False for v in values):
+        return "Needs attention"
+    return "Healthy" if all(v is True for v in values) else "Incomplete"
+
+
+def clean(q, now):
+    with q.lock:
+        if (
+            not q.state.get("cleanCache", True)
+            or q.playing > now
+            or linked(q.cache)
+            or os.path.ismount(q.cache)
+        ):
+            return
+        usage = shutil.disk_usage(q.cache)
+        cutoff = now - (1 if usage.free <= usage.total / 10 else 7) * DAY
+        count = total = 0
+        for job in list(q.jobs):
+            if job["kind"] not in ("transcode", "remux") or job["state"] != "Ready":
+                continue
+            if not re.fullmatch("[a-f0-9]{20}", job["id"]):
+                continue
+            try:
+                path = q.output(job)
+                if linked(path) or not path.is_file():
+                    continue
+                stat = path.stat()
+                if (
+                    stat.st_nlink != 1
+                    or max(stat.st_mtime, job.get("played", 0)) > cutoff
+                ):
+                    continue
+                source = q.library.path(job["path"])
+                if not source.is_file() or playback.signature(source) != job["stamp"]:
+                    continue
+                path.unlink()
+            except (OSError, HTTPException, KeyError):
+                continue
+            q.jobs.remove(job)
+            count += 1
+            total += stat.st_size
+        if count:
+            q.state["lastCleanup"] = dict(at=int(now), count=count, bytes=total)
+            q.save(
+                f"Storage care · removed {count} unused playback copies ({total} bytes)"
+            )
+
+
+def inspect(q, now):
+    # Never hold the queue lock while waiting for an external disk provider.
+    if now >= q.next_disk_check:
+        report = disk_report()
+        with q.lock:
+            q.disk_report = report
+            q.next_disk_check = now + (900 if report else 300)
+    if now >= q.next_cleanup:
+        clean(q, now)
+        q.next_cleanup = now + 3600
+
+
+def alerts(q, now):
+    issues = {}
+    state = disk_state(q.disk_report, now)
+    if state == "Needs attention":
+        issues["disk-health"] = (
+            "Disk health warning · check drives and independent backups"
+        )
+    if state == "Stale":
+        issues["disk-stale"] = (
+            "Disk health report is over a day old or has an invalid timestamp"
+        )
+    if 0 <= now - q.last <= 600:
+        days = q.view(False)["forecast"]["days"]
+        if days is not None and days <= 7:
+            issues["capacity"] = "Library may fill within seven days"
+    return issues

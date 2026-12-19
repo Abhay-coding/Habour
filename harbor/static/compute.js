@@ -59,6 +59,12 @@ async function loadCompute(force = false) {
         "Server care",
         (s.care.enabled ? "Automatic · " : "Basic · ") + s.care.status,
       ) +
+      row(
+        "compute:storage",
+        "hard-drive",
+        "Storage care",
+        "Disk health · " + s.storage.health + " · " + s.forecast.disk,
+      ) +
       '<div class="between"><h2>Compute</h2>' +
       computeButton("settings", "Preferences", "sliders-horizontal", "") +
       "</div>" +
@@ -182,19 +188,62 @@ async function computeAction(key) {
   }
   const s = computeState,
     p = s?.prefs;
+  if (op === "storage") {
+    const { storage, forecast } = await api("compute");
+    const { backup, last } = storage;
+    const warning = forecast.days != null && forecast.days <= 7;
+    return dialog(
+      "Storage care",
+      '<p><b>Library space</b><br>' +
+        esc(forecast.disk) +
+        (warning ? ' · Review large files soon' : '') +
+        '</p><p><b>Disk health</b><br>' + esc(storage.health) +
+        (storage.checked ? " · " + date(storage.checked) : "") +
+        '</p><p><b>Backup</b><br>' + esc(backup.status) +
+        (backup.verified ? " · " + date(backup.verified) : "") +
+        (backup.recheck ? "<br>Restore check · " + esc(backup.recheck) +
+          (backup.checked ? " · " + date(backup.checked) : "") : "") +
+        "</p>" +
+        check("enabled", "Clean unused playback copies", storage.cleanup) +
+        "<p>Remove copies unused for seven days, or one day when the cache drive is 90% full. Harbor keeps originals and skips missing or changed sources.</p>" +
+        '<small>' + (last
+          ? "Last cleanup · " + size(last.bytes) + " removed · " + date(last.at)
+          : "No scheduled cleanup has removed files yet.") + "</small>",
+      "Save storage care",
+      async (data) => {
+        await computePost("storage", { enabled: !!data.enabled });
+        modal.close();
+        await loadCompute(true);
+        $('[data-action="compute:storage"]')?.focus();
+      },
+    );
+  }
   if (op === "care") {
     const { care, prefs, rules } = await api("compute");
     const power = care.battery === null
       ? "Power source unavailable"
       : (care.battery ? "On battery" : "Plugged in") + " · " + care.charge + "%";
+    const pack = care.batteryHealth;
+    const capacity = pack
+      ? "Battery health · " + pack.health + "% of design capacity" +
+        (pack.cycles ? " · " + pack.cycles + " cycles" : "")
+      : care.checkingBattery ? "Checking battery health…" : "Battery health unavailable";
+    const budget = care.limit
+      ? "Reduced load · " + care.limit
+      : "Standard load";
     const heat = care.temperature === null
       ? "Temperature unavailable"
       : care.temperature + " °C · Hold at " + prefs.temperature + " °C";
     return dialog(
       "Server care",
       '<p role="status"><b>' + esc(care.issues.join(" · ") || care.status) +
-        '</b></p><p>' + esc(power) + "<br>" + esc(heat) +
-        "</p><p>Local indexing and video conversion wait for power, storage, memory and temperature to recover. Manually paused jobs stay paused.</p>" +
+        '</b></p><p>' + esc(power) + "<br>" + esc(capacity) + "<br>" + esc(heat) +
+        "</p><p><b>" + esc(budget) + "</b><br>" +
+        esc(care.batch + " files per batch · " + care.threads +
+          (care.threads === 1 ? " thread" : " threads") + " per video codec") +
+        "</p><details><summary>How Harbor protects this PC</summary>" +
+        "<p>Local jobs wait for power, storage and available memory. After a heat pause, the temperature must fall to " +
+        esc(prefs.temperature - 5) + " °C or below. Missing readings keep the pause in place. Video limits apply to new conversions.</p></details>" +
         check("enabled", "Automatic recovery", care.enabled) +
         (care.watchdog
           ? "<p>When enabled, the Windows watchdog restarts Harbor after a crash or when both the dashboard and launcher stop responding for 90 seconds. It allows three restarts per launch. Closing Harbor stops it.</p>"

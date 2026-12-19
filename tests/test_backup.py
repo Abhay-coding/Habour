@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from harbor.backup import backup, restore, snapshots, status, suspicious
+from harbor.backup import backup, restore, snapshots, status, suspicious, verify_latest
 from harbor.restore import wizard
 
 
@@ -37,6 +37,8 @@ def test_encrypted_roundtrip(tmp_path, monkeypatch):
         (library / str(i)).write_text("before")
     assert backup(home)
     original = status(home)["snapshot"]
+    verify_latest(home)
+    assert status(home)["recheck"] == "Passed"
     assert snapshots()[0]["id"] == original
     for i in range(20):
         (library / str(i)).write_text("after")

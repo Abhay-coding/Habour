@@ -159,7 +159,7 @@ def key(rel, stamp, recipe):
     ).hexdigest()
 
 
-def command(path, recipe, dest):
+def command(path, recipe, dest, threads=2):
     args = [
         "ffmpeg",
         "-nostdin",
@@ -168,7 +168,9 @@ def command(path, recipe, dest):
         "-y",
         *INPUT,
         "-threads",
-        "2",
+        str(threads),
+        "-filter_threads",
+        str(threads),
         "-i",
         str(path),
         "-map",
@@ -192,7 +194,7 @@ def command(path, recipe, dest):
             "-preset",
             "veryfast",
             "-threads",
-            "2",
+            str(threads),
             "-pix_fmt",
             "yuv420p",
             "-crf",

@@ -36,15 +36,14 @@ function driveDetails(d) {
               : reading.passed
                 ? "Passed"
                 : "Failed") +
-            " · " +
-            esc(reading.temperature ?? "—") +
-            "°C</p>",
+            (reading.temperature == null ? "" : " · " + esc(reading.temperature) + "°C") +
+            "</p>",
         )
         .join("") +
       "<small>Checked " +
       date(d.health.at) +
       "</small>"
-    : "<p>SMART readings unavailable</p>";
+    : "<p>Disk health readings unavailable</p>";
   return (
     "<h3>Disk health</h3>" +
     health +

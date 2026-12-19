@@ -21,6 +21,10 @@ Open **Activity → Server care** as the owner. Automatic recovery is enabled by
 
 Server care cannot run while the laptop sleeps or Harbor is closed. It does not change Windows power settings, reboot the laptop, repair disks or delete personal files.
 
+## Storage and laptop care in the source build
+
+Under **Activity**, open **Storage care** for disk health, capacity warnings, cache retention and verified backup status. See [storage maintenance](docs/cloud.md#storage-care) for the restore check. **Server care** now shows battery health and adjusts local work to available resources. See [laptop care](docs/windows.md#laptop-care-in-the-v025-preview) for sensor requirements.
+
 ## Run from source
 
 Install Git and Python 3.11 or 3.12. The web UI assets are bundled.

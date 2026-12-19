@@ -3,6 +3,7 @@
 import copy
 import json
 import math
+import os
 import secrets
 import shutil
 import sqlite3
@@ -14,8 +15,9 @@ import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-from harbor import care, playback
+from harbor import care, maintenance, playback
 from harbor.engine import write
+from harbor.storage import linked
 from harbor.workers import REMOTE, Pool, release
 
 DEFAULTS = dict(
@@ -36,6 +38,7 @@ DONE = ("Ready", "Cancelled", "Failed")
 
 def forecast(samples):
     result = {
+        "days": None,
         "disk": "Insufficient history",
         "cpu": "Insufficient history",
         "ram": "Insufficient history",
@@ -52,6 +55,10 @@ def forecast(samples):
             (t - mean) * (s["taken"] - same[0]["taken"]) for t, s in zip(times, same)
         ) / sum((t - mean) ** 2 for t in times)
         free = current["capacity"] - current["taken"]
+        if free <= 0:
+            result["days"] = 0
+        elif slope >= 1024**2:
+            result["days"] = math.ceil(free / slope)
         result["disk"] = (
             "Full"
             if free <= 0
@@ -125,6 +132,8 @@ class Scheduler:
         self.lock = threading.RLock()
         self.file = base / "compute.json"
         self.cache = base / "renditions"
+        if linked(self.cache) or os.path.ismount(self.cache):
+            raise ValueError("Use a direct folder for the playback cache")
         self.cache.mkdir(exist_ok=True, mode=0o700)
         self.db = sqlite3.connect(base / "index.sqlite", check_same_thread=False)
         self.db.execute(
@@ -140,7 +149,10 @@ class Scheduler:
         )
         self.last = 0
         self.metrics = {}
+        self.disk_report = {}
+        self.next_disk_check = self.next_cleanup = 0
         self.care = care.Care()
+        self.hardware = None
         self.state.setdefault("care", True)
         self.cooldown = 0
         self.playing = 0
@@ -203,6 +215,14 @@ class Scheduler:
                 samples=len(history),
                 **(
                     dict(
+                        storage=dict(
+                            health=maintenance.disk_state(
+                                self.disk_report, time.time()
+                            ),
+                            checked=self.disk_report.get("at"),
+                            cleanup=self.state.get("cleanCache", True),
+                            last=self.state.get("lastCleanup"),
+                        ),
                         care=self.care.view(self.metrics, self.state["care"]),
                         prefs=self.state["prefs"],
                         rules=copy.deepcopy(self.state["rules"]),
@@ -291,6 +311,8 @@ class Scheduler:
     def sample(self, m, now):
         m = dict(m, at=now)
         m["battery"], m["charge"] = care.power()
+        if self.hardware:
+            self.hardware.enrich(m)
         protected = {
             s.strip().lower()
             for s in self.state["prefs"]["processes"].split(",")
@@ -333,7 +355,7 @@ class Scheduler:
                 )
                 self.scanner = self.library.items(self.library.root, True)
                 j["count"] = 0
-            for _ in range(64):
+            for _ in range(16 if self.care.limit else 64):
                 f = next(self.scanner, None)
                 if f is None:
                     self.scanner = None
@@ -392,7 +414,9 @@ class Scheduler:
                 j.update(state="Waiting", reason="Free space needed for playback cache")
                 return
             self.child = subprocess.Popen(
-                playback.command(path, j["recipe"], temp),
+                playback.command(
+                    path, j["recipe"], temp, threads=1 if self.care.limit else 2
+                ),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

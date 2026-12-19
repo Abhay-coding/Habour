@@ -18,6 +18,8 @@ def power():
 class Care:
     def __init__(self):
         self.issues = {}
+        self.hot = False
+        self.limit = ""
         self.stable = None
         self.reason = ""
         self.last = None
@@ -34,12 +36,23 @@ class Care:
                     issues["low"] = "Low battery · connect the charger"
                 else:
                     issues["power"] = "Waiting for AC power"
-            if (m.get("temp") or 0) >= prefs["temperature"]:
-                issues["heat"] = "Cooling down · check airflow"
+            temp = m.get("temp")
+            if temp is not None:
+                if temp >= prefs["temperature"]:
+                    self.hot = True
+                elif temp <= prefs["temperature"] - 5:
+                    self.hot = False
+            if self.hot:
+                issues["heat"] = (
+                    "Waiting for a temperature reading after overheating"
+                    if temp is None
+                    else "Cooling down · check airflow"
+                )
             if m["capacity"] - m["taken"] < 512 * 1024**2:
                 issues["space"] = "Low storage · free space on the library drive"
             if m["ram"] >= prefs["ram"]:
                 issues["memory"] = "Waiting for memory pressure to ease"
+        self.limit = resource_limit(m, prefs)
         previous = self.reason
         self.issues = issues
         if issues:
@@ -59,6 +72,11 @@ class Care:
         fresh = self.last is not None and 0 <= time.time() - self.last <= 20
         return dict(
             enabled=enabled,
+            checkingBattery=fresh and m.get("checkingBattery", False),
+            batteryHealth=m.get("batteryHealth") if fresh else None,
+            threads=1 if self.limit else 2,
+            limit=self.limit if fresh else "",
+            batch=16 if self.limit else 64,
             status=self.reason or "Monitoring"
             if fresh
             else "Waiting for fresh readings",
@@ -67,3 +85,18 @@ class Care:
             charge=m.get("charge") if fresh else None,
             battery=m.get("battery") if fresh else None,
         )
+
+
+def resource_limit(m, prefs):
+    temp = m.get("temp")
+    if temp is not None and temp >= prefs["temperature"] - 10:
+        return "Approaching heat limit"
+    if m.get("cpu", 0) >= prefs["cpu"] * 0.8:
+        return "Reserving CPU"
+    if m.get("ram", 0) >= prefs["ram"] * 0.85:
+        return "Reserving memory"
+    if temp is None and (m.get("battery") is not None or m.get("batteryHealth")):
+        return "Laptop temperature unavailable"
+    if (m.get("cores") or 4) <= 2:
+        return "Low core count"
+    return ""

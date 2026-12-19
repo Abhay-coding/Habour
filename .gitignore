@@ -18,6 +18,8 @@ harbor.env
 harbor-backup.env
 restic-password
 /backup.json
+/backup-check.json
+/watchdog.json
 /last-inventory.json
 .env
 .env.*

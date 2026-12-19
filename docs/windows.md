@@ -41,4 +41,13 @@ Keep Harbor.exe in a permanent folder. Start the server and finish creating the 
 
 Harbor checks the local dashboard about every ten seconds and tracks a separate five-second signal from the desktop window. A long gap between samples resets the check. After 90 seconds without a dashboard response, an active desktop window keeps Harbor running and the watchdog records a warning. When both stop responding for at least 90 seconds, the watchdog may forcibly stop its own server child and restart it. In-progress transfers can be interrupted. Freezes and crashes share the same three attempts. Clearing **Automatic recovery** in Server care disables forced stops and restarts. These settings are independent of sign-in startup.
 
+## Laptop care in the v0.2.5 preview
+
+Open **Activity → Server care** as the owner. The panel shows current charge, estimated battery health, temperature when available and the resource limits for new work. Reopen it after the first battery check to see the result.
+
+- Windows battery health is the full-charge capacity divided by design capacity, rounded to a percentage. Harbor checks a temporary battery report on startup and every six hours when a battery is present. It discards the report after reading it. A missing or zero cycle count is treated as unknown. These readings are estimates.
+- On Windows, Harbor can read CPU and GPU temperatures from an already running LibreHardwareMonitor or OpenHardwareMonitor WMI provider. It checks about every 15 seconds while available and retries missing providers every ten minutes. It installs no drivers. Without a temperature reading, Harbor cannot detect overheating.
+- At 10 °C below the temperature limit, 80% of the CPU limit or 85% of the memory limit, Harbor reduces indexing batches from 64 files to 16 and limits new video work to one thread per codec. The same reduction applies to laptops without a temperature reading and hosts with two or fewer logical CPUs. Existing conversions keep their thread count.
+- At the temperature limit Harbor holds local work. A valid reading at least 5 °C below that limit must arrive before recovery can begin. Check airflow and sensor availability if the hold persists. The stability period applies when automatic recovery is enabled. Other applications, fans and Windows power settings are unchanged.
+
 This is a development preview. Use test files and keep independent backups. Docker and media tools are separate downloads. Linux system services are outside the Windows package.

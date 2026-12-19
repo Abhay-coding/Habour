@@ -11,6 +11,7 @@ import psutil
 from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
+from harbor import maintenance
 from harbor.backup import status as backup_status
 from harbor.catalog import require
 from harbor.engine import Engine
@@ -236,10 +237,20 @@ def register(app, base, state, guard, identity, token, save, library):
         if engine.lock.locked():
             return
         problems = {}
-        protection = backup_status(base)["status"]
+        report = backup_status(base)
+        if report.get("recheck") == "Failed":
+            problems["backup-recheck"] = "Backup restore check failed"
+        protection = report["status"]
         if protection not in ("Not configured", "Verified"):
             problems["backup"] = protection
         queue = app.extensions["compute"]
+        now = time.time()
+        if app.config["MONITOR"] and state["name"]:
+            try:
+                maintenance.inspect(queue, now)
+            except OSError:
+                problems["cache"] = "Storage maintenance deferred"
+        problems.update(maintenance.alerts(queue, now))
         with queue.lock:
             for key, message in queue.care.issues.items():
                 if key not in ("power", "memory", "space"):

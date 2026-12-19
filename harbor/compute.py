@@ -8,7 +8,7 @@ import time
 from flask import abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from harbor import playback, watchdog
+from harbor import backup, laptop, playback, watchdog
 from harbor.scheduler import Scheduler, settings
 from harbor.workers import register_workers
 
@@ -28,6 +28,10 @@ def register_compute(app, base, guard, state, identity, library, metrics):
     def compute_overview():
         owner()
         result = q.view()
+        report = backup.status(base)
+        result["storage"]["backup"] = {
+            k: report.get(k) for k in ("status", "verified", "recheck", "checked")
+        }
         if app.config.get("WATCHDOG"):
             result["care"]["watchdog"] = True
             result["events"] = sorted(
@@ -91,6 +95,16 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             if not isinstance(d.get("q"), str):
                 abort(400)
             return jsonify(results=q.search(d["q"]))
+        elif op == "storage":
+            if type(d.get("enabled")) is not bool:
+                abort(400)
+            with q.lock:
+                q.state["cleanCache"] = d["enabled"]
+                q.save(
+                    "Automatic cache cleanup enabled"
+                    if d["enabled"]
+                    else "Automatic cache cleanup disabled"
+                )
         elif op == "care":
             if type(d.get("enabled")) is not bool:
                 abort(400)
@@ -142,6 +156,11 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                 if not original.is_file() or playback.signature(original) != j["stamp"]:
                     abort(410)
                 path = q.output(j)
+                now = time.time()
+                q.playing = now + 15
+                if now - j.get("played", 0) >= 300:
+                    j["played"] = int(now)
+                    q.save()
                 mime = "video/mp4"
         else:
             path = library.path(request.args["path"])
@@ -166,6 +185,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             time.sleep(0.5)
 
     if app.config["MONITOR"]:
+        q.hardware = laptop.Hardware()
         atexit.register(q.stop_child)
         threading.Thread(target=loop, daemon=True).start()
 

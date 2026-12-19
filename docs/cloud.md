@@ -44,3 +44,14 @@ Stop writers on both sides. Set HARBOR_HOME and run `python -m harbor.sync Docs 
 - **Files → Photos → Review duplicates** lists matches from the last verified backup. Paths are checked for existence. Compare the current files before removing any copy because their contents may have changed.
 - A trusted phone can pause background jobs or pause Harbor sharing from server controls. Pausing sharing blocks new file downloads through links and the inbox, text handoffs and new camera chunks. Existing browser downloads may finish. Outstanding links retain their expiration times. Resume in the same controls or under **Files → Shared files**. SMB and third-party apps have separate controls.
 - The [Expo background task](https://docs.expo.dev/versions/v54.0.0/sdk/background-task/) requires a rebuilt native app. Run `node --experimental-vm-modules tests/uploads.cjs` to exercise the JavaScript policy and simulated interruption without accessing a real photo library.
+
+
+## Storage care
+
+Open **Activity → Storage care** to review drive status, backup age, the space forecast and recent automatic cleanup. The owner can disable scheduled cleanup there. It runs hourly while Harbor is running and keeps completed video copies for at least seven days after generation or recorded playback. When the playback cache volume has 10% free or less, the minimum age drops to one day. Active playback, hard links and copies without an unchanged source are skipped. This is separate from the existing 32-job history limit and 30-day recycle bin.
+
+The library forecast needs at least twelve samples covering six hours on the same capacity. Harbor sends an incident when the growth trend suggests seven days or less remain. The estimate can change after large transfers. Physical health checks cover all reported drives. Windows uses the storage provider. Linux reads the host SMART report described in the README. Reports older than a day trigger a stale-data warning.
+
+### Verify an existing backup
+
+In a trusted terminal with the same restic configuration as the backup job, run `python -m harbor.backup verify --home /var/lib/harbor`. Change the path for other installations. Allow temporary space for a full restore. Harbor compares the restored kit with its manifest and saved inventory, then checks the repository. The operation never writes to the live Library or prunes snapshots. The check result appears in Storage care and failures trigger an incident. A successful check does not reset the backup age. The normal scheduled backup continues to verify each new snapshot.

@@ -573,7 +573,10 @@ def create_app(directory=None):
                     groups=duplicate_groups(library), backup=backup_status(base)
                 )
             if action == "drives":
-                return jsonify(library.drives())
+                drives = library.drives()
+                if os.name == "nt":
+                    drives["health"] = app.extensions["compute"].disk_report
+                return jsonify(drives)
             if action == "files":
                 return jsonify(library.listing(request.args))
             if action == "download":

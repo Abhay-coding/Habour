@@ -27,6 +27,26 @@ def status(base):
         return dict(status="Not configured", verified=0)
     except (OSError, ValueError):
         return dict(status="Report unavailable", verified=0)
+    if (
+        not isinstance(report, dict)
+        or not isinstance(report.get("status"), str)
+        or type(report.get("verified")) not in (int, float)
+    ):
+        return dict(status="Report unavailable", verified=0)
+    try:
+        check = json.loads((base / "backup-check.json").read_text("utf8"))
+        if (
+            isinstance(check, dict)
+            and check.get("snapshot")
+            and check["snapshot"] == report.get("snapshot")
+            and check.get("result") in ("Passed", "Failed")
+            and type(check.get("at")) is int
+        ):
+            report.update(recheck=check["result"], checked=check["at"])
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        report["recheck"] = "Unavailable"
     if report["status"] == "Verified" and time.time() - report["verified"] > 36 * 3600:
         report["status"] = "Backup overdue"
     return report
@@ -171,9 +191,33 @@ def backup(home, approve=False, keep=30):
         raise
 
 
+def verify_latest(home):
+    """Recheck the recorded snapshot without refreshing backup age or pruning."""
+    report = status(home)
+    snap = report.get("snapshot")
+    if not isinstance(snap, str) or not re.fullmatch("[a-f0-9]{64}", snap):
+        raise ValueError("No verified Harbor snapshot is recorded")
+    result = "Failed"
+    try:
+        baseline = json.loads((home / "last-inventory.json").read_text("utf8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            restored = restore(snap, Path(tmp))
+            if restored["files"] != baseline:
+                raise ValueError("Restored files differ from the saved inventory")
+        restic("check")
+        result = "Passed"
+    finally:
+        write(
+            home / "backup-check.json",
+            dict(snapshot=snap, at=int(time.time()), result=result),
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["run", "list", "preview", "restore"])
+    parser.add_argument(
+        "action", choices=["run", "verify", "list", "preview", "restore"]
+    )
     parser.add_argument(
         "--home", type=Path, default=Path(os.getenv("HARBOR_HOME", ".harbor"))
     )
@@ -188,6 +232,9 @@ def main():
     if args.action == "run":
         if not backup(args.home, args.approve_bulk, args.keep):
             raise SystemExit("Review bulk changes before using --approve-bulk")
+    elif args.action == "verify":
+        verify_latest(args.home)
+        print("Restored files and repository verified")
     elif args.action == "list":
         for snap in snapshots():
             print(snap["time"], snap["hostname"], snap["id"])

@@ -37,7 +37,7 @@ def test_care_settings(client, tmp_path):
     assert "care" not in q.view(False)
     q.observe(dict(HOST, at=100, temp=96), 100)
     assert q.care.reason
-    q.observe(dict(HOST, at=105), 105)
+    q.observe(dict(HOST, temp=55, at=105), 105)
     assert not q.care.reason
 
 
@@ -54,7 +54,7 @@ def test_power_and_heat(client, monkeypatch):
     state = q.view()["care"]
     assert state["charge"] == 14 and state["temperature"] == 95
     battery.power_plugged = True
-    q.sample(HOST, now + 5)
+    q.sample(dict(HOST, temp=65), now + 5)
     q.sample(HOST, now + 90)
     assert q.care.reason == "Checking stability"
     app.extensions["monitor"]()

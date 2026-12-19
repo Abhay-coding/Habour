@@ -3,7 +3,7 @@ const { chromium } = require("playwright");
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     const p = await browser.newPage();
-    p.setDefaultTimeout(4500);
+    p.setDefaultTimeout(Number(process.env.HARBOR_BROWSER_TIMEOUT_MS) || 4500);
     p.on("pageerror", (e) => {
       console.error(e);
       process.exitCode = 1;
@@ -182,7 +182,7 @@ const { chromium } = require("playwright");
         throw Error("Revoked worker still connected");
       await agent.close();
       await click("Storage");
-      await p.getByText("Disk health").waitFor();
+      await p.getByRole("heading", { name: "Disk health", exact: true }).waitFor();
       await click("Close");
       await click("Files");
       await click("Photos");
@@ -239,6 +239,8 @@ const { chromium } = require("playwright");
       }
       await click("Activity");
       await p.locator('[data-action="compute:care"]').click();
+      await p.getByText(/Battery health/).first().waitFor();
+      await p.getByText(/files per batch/).first().waitFor();
       await p.getByLabel("Automatic recovery").uncheck();
       await click("Save server care");
       await p.getByText(/Basic ·/).first().waitFor();
@@ -251,6 +253,23 @@ const { chromium } = require("playwright");
           throw Error("Server care overflow");
       }
       await click("Save server care");
+      const storage = p.locator('[data-action="compute:storage"]');
+      await storage.click();
+      const cleanup = p.getByLabel("Clean unused playback copies");
+      await cleanup.uncheck();
+      await click("Save storage care");
+      await p.locator("dialog").waitFor({state:"hidden"});
+      await storage.click();
+      await cleanup.waitFor();
+      if (await cleanup.isChecked()) throw Error("Storage preference did not persist");
+      await cleanup.check();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.locator("dialog").screenshot({ path: "test-results/storage" + width + ".png" });
+        if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+          throw Error("Storage care overflow");
+      }
+      await click("Save storage care");
       await click("Index files");
       await click("Approve");
       await click("Pause");
