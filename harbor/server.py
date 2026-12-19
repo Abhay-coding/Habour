@@ -18,6 +18,7 @@ from flask import Flask, abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from harbor import network
 from harbor.admin import register
 from harbor.backup import duplicate_groups
 from harbor.backup import status as backup_status
@@ -121,6 +122,11 @@ def create_app(directory=None):
         raise ValueError("HARBOR_URL must be an HTTPS origin")
 
     app.config["PRIVATE_URL"] = origin
+    app.config["EXTERNAL_URL"] = origin
+    app.config["INSTANCE"] = secrets.token_hex(16)
+    app.config["NETWORK"] = network.state(
+        "Waiting for a check" if origin else "Local only"
+    )
 
     def save(event=None):
         if event:
@@ -173,6 +179,8 @@ def create_app(directory=None):
 
     @app.after_request
     def headers(response):
+        if request.endpoint == "status":
+            response.headers["X-Harbor-Instance"] = app.config["INSTANCE"]
         response.headers.update(
             {
                 "Cache-Control": "no-store",

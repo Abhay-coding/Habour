@@ -11,7 +11,7 @@ import psutil
 from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
-from harbor import maintenance
+from harbor import maintenance, network
 from harbor.backup import status as backup_status
 from harbor.catalog import require
 from harbor.engine import Engine
@@ -237,6 +237,12 @@ def register(app, base, state, guard, identity, token, save, library):
         if engine.lock.locked():
             return
         problems = {}
+        if app.config["MONITOR"] and state["name"]:
+            network.check_external(app)
+        if app.config["NETWORK"]["outage"]:
+            problems["network"] = (
+                "Private access interrupted · check the server connection"
+            )
         report = backup_status(base)
         if report.get("recheck") == "Failed":
             problems["backup-recheck"] = "Backup restore check failed"

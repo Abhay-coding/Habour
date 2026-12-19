@@ -51,3 +51,11 @@ Open **Activity → Server care** as the owner. The panel shows current charge, 
 - At the temperature limit Harbor holds local work. A valid reading at least 5 °C below that limit must arrive before recovery can begin. Check airflow and sensor availability if the hold persists. The stability period applies when automatic recovery is enabled. Other applications, fans and Windows power settings are unchanged.
 
 This is a development preview. Use test files and keep independent backups. Docker and media tools are separate downloads. Linux system services are outside the Windows package.
+
+## Network recovery in the v0.2.7 preview
+
+Open **Activity → Private access** to see the most recent connection check and retry count. **Enable private pairing** starts a Windows session. Harbor verifies its private HTTPS address against this running instance approximately every 30 seconds. Three failed checks or a stopped Serve process can trigger retries after 15, 45 and 120 seconds. Each retry checks the original Tailscale address and existing routes first. Use **Disable private access** to cancel. The session ends when the server stops. Harbor never turns on Tailscale itself, changes the router or opens a public route.
+
+Turn off **Activity → Server care → Automatic recovery** to keep monitoring without restarting Serve. A manually configured HARBOR_URL is checked from the server only. For reverse proxies, preserve the X-Harbor-Instance response header on /api/v1/status. Local checks cannot measure every phone's connection.
+
+In the native phone app, expand a paired server and choose **Enable connection alerts**. Local notifications use the phone's network and need notification permission. After three missed checks spanning at least 30 seconds, the phone sends one alert and then a recovery notice when reachable again. It skips failures while the phone reports no network. Quiet hours, when enabled, use the phone clock for these alerts. Background checks use the public status route without credentials. Their timing depends on the phone OS. Foreground checks run about every 15 seconds. Removing a profile stops its checks.

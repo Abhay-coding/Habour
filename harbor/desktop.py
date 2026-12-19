@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
@@ -18,11 +17,11 @@ from tkinter import messagebox
 
 from waitress import create_server
 
-from harbor import startup, watchdog
+from harbor import network, startup, watchdog
 from harbor.server import create_app
 from harbor.worker import Denied, Worker
 
-VERSION = "0.2.6-preview"
+VERSION = "0.2.7-preview"
 BG = "#101516"
 PANEL = "#20292b"
 TEXT = "#f2f8f6"
@@ -329,7 +328,7 @@ class Desktop:
             return
         if not messagebox.askokcancel(
             "Enable private pairing",
-            "Allow devices permitted on your Tailscale network to reach the Harbor sign-in page while this server runs? Only pair devices you trust.",
+            "Allow devices permitted on your Tailscale network to reach the Harbor sign-in page while this server runs? Automatic recovery can retry this connection up to three times. Only pair devices you trust.",
         ):
             return
         self.connect.config(state="disabled")
@@ -355,80 +354,50 @@ class Desktop:
         self.info.config(text=message)
 
     def enable_proxy(self, exe, origin):
-        self.app.config["PROBE_URL"] = origin
-        try:
-            process = subprocess.Popen(
+        def preflight():
+            if link.attempt and tailscale_info(exe) != origin:
+                raise ValueError("Private address changed")
+
+        def start():
+            return subprocess.Popen(
                 [exe, "serve", "--https=443", f"http://127.0.0.1:{self.port}"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
-        except OSError:
-            self.app.config["PROBE_URL"] = ""
-            self.proxy_error("Unable to start Tailscale Serve.")
-            return
-        self.proxy = process
-        self.connect.config(text="Disable private access", state="normal")
-        self.info.config(
-            text="Checking the private address. Enable HTTPS and Serve in Tailscale if prompted."
+
+        def display(text):
+            if self.proxy is link:
+                if text in ("Connected", "Connection restored"):
+                    text += " · Open Devices to pair a phone or worker."
+                self.info.config(text=text)
+
+        def finished():
+            if self.proxy is link:
+                self.proxy = None
+                self.connect.config(text="Enable private pairing")
+
+        def run():
+            try:
+                link.run()
+            finally:
+                if not link.stop.is_set():
+                    self.root.after(0, finished)
+
+        link = network.Session(
+            self.app,
+            origin,
+            start,
+            lambda text: self.root.after(0, display, text),
+            preflight,
         )
-
-        def watch():
-            if self.proxy is not process:
-                return
-            if process.poll() is not None:
-                self.stop_proxy()
-                self.proxy_error(
-                    "Serve stopped. Check Tailscale permissions and HTTPS."
-                )
-                return
-            self.root.after(2000, watch)
-
-        def verify():
-            for _ in range(12):
-                time.sleep(1)
-                if self.proxy is not process:
-                    return
-                conn = http.client.HTTPSConnection(origin[8:], timeout=3)
-                try:
-                    conn.request("GET", "/api/v1/status")
-                    response = conn.getresponse()
-                    if (
-                        response.status == 200
-                        and json.loads(response.read(4096)).get("setup") is False
-                    ):
-                        self.root.after(0, ready)
-                        return
-                except (OSError, http.client.HTTPException, ValueError, AttributeError):
-                    pass
-                finally:
-                    conn.close()
-            self.root.after(0, timeout)
-
-        def ready():
-            if self.proxy is process:
-                self.app.config["PRIVATE_URL"] = origin
-                self.app.config["PROBE_URL"] = ""
-                self.info.config(
-                    text="Private access ready. Open Devices → Pair phone or Pair worker in the dashboard."
-                )
-
-        def timeout():
-            if self.proxy is process:
-                self.stop_proxy()
-                self.proxy_error(
-                    "Cannot reach the private address. Enable HTTPS and Serve in Tailscale, then retry."
-                )
-
-        watch()
-        threading.Thread(target=verify, daemon=True).start()
+        self.proxy = link
+        self.connect.config(text="Disable private access", state="normal")
+        threading.Thread(target=run, daemon=True).start()
 
     def stop_proxy(self):
         if self.proxy:
-            self.app.config["PROBE_URL"] = ""
-            self.app.config["PRIVATE_URL"] = ""
-            self.proxy.terminate()
-            self.proxy.wait(timeout=5)
+            self.proxy.close()
             self.proxy = None
             self.connect.config(text="Enable private pairing")
             self.info.config(text="Local access only. Remote connections are disabled.")

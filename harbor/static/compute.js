@@ -65,6 +65,12 @@ async function loadCompute(force = false) {
         "Storage care",
         "Disk health · " + s.storage.health + " · " + s.forecast.disk,
       ) +
+      row(
+        "compute:network",
+        "server",
+        "Private access",
+        s.network.status,
+      ) +
       '<div class="between"><h2>Compute</h2>' +
       computeButton("settings", "Preferences", "sliders-horizontal", "") +
       "</div>" +
@@ -188,6 +194,18 @@ async function computeAction(key) {
   }
   const s = computeState,
     p = s?.prefs;
+  if (op === "network") {
+    const { network, care } = await api("compute");
+    return dialog(
+      "Private access",
+      '<p role="status"><b>' + esc(network.status) + "</b><br>" +
+      (network.checked ? "Last check · " + date(network.checked) : "No private check yet") +
+      "</p><p>Windows reconnect attempts · " + network.attempts +
+      " of 3<br>Automatic recovery · " + (care.enabled ? "On" : "Off") +
+      "</p><p>Windows can reconnect private access you enabled during this session. Use the launcher to disable it or start a new session. Manually configured HTTPS addresses are monitored only.</p>" +
+      computeButton("care", "Server care", "heart-pulse", "primary")
+    );
+  }
   if (op === "storage") {
     const { storage, forecast } = await api("compute");
     const { backup, last } = storage;

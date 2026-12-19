@@ -18,6 +18,7 @@ import { Lock, Controls, useAlerts } from "./controls";
 import { schedule } from "./uploads";
 import { Cloud } from "./cloud";
 import { publish } from "./widgets";
+import { enableOutages, observe, scheduleOutages } from "./outages";
 
 async function request(url, options) {
   const controller = new AbortController();
@@ -54,6 +55,13 @@ function App() {
   async function save(next) {
     await Store.setItemAsync("hosts", JSON.stringify(next));
     setProfiles(next);
+    scheduleOutages().catch(() => {
+      if (next.some((p) => p.outages))
+        Alert.alert(
+          "Background checks unavailable",
+          "Connection alerts still work while Harbor is open.",
+        );
+    });
   }
   async function refresh() {
     setLoading(true);
@@ -68,7 +76,9 @@ function App() {
           if (m.disk < 90 && m.services.every((s) => s.status === "Online"))
             healthy++;
           setResults((old) => ({ ...old, [p.id]: { m, time: Date.now() } }));
+          observe(p, true).catch(() => {});
         } catch (e) {
+          if (e.message !== "Pair again") observe(p, false).catch(() => {});
           setResults((old) => ({
             ...old,
             [p.id]: {
@@ -115,8 +125,10 @@ function App() {
         keychainAccessible: Store.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       });
       await save([...profiles.filter((p) => p.url !== url), { url, id }]);
-      for (const p of profiles.filter((p) => p.url === url))
+      for (const p of profiles.filter((p) => p.url === url)) {
         await Store.deleteItemAsync(p.id);
+        await Store.deleteItemAsync("reach." + p.id);
+      }
     } catch (e) {
       Alert.alert(
         "Pairing failed",
@@ -245,7 +257,35 @@ function App() {
                             )
                           }
                         />
+                        {button(
+                          p.outages
+                            ? "Disable connection alerts"
+                            : "Enable connection alerts",
+                          async () => {
+                            try {
+                              if (!p.outages) await enableOutages();
+                              await Store.deleteItemAsync("reach." + p.id);
+                              await save(
+                                profiles.map((x) =>
+                                  x.id === p.id
+                                    ? { ...x, outages: !p.outages }
+                                    : x,
+                                ),
+                              );
+                            } catch (err) {
+                              Alert.alert("Connection alerts", err.message);
+                            }
+                          },
+                        )}
+                        {p.outages && (
+                          <Text style={s.text}>
+                            Alerts after repeated misses. Background timing
+                            depends on your phone.
+                            {p.quiet ? " Muted 22:00–07:00 phone time." : ""}
+                          </Text>
+                        )}
                         {button("Forget server", async () => {
+                          await Store.deleteItemAsync("reach." + p.id);
                           await Store.deleteItemAsync("camera." + p.id);
                           await Store.deleteItemAsync(p.id);
                           await Store.deleteItemAsync("cursor." + p.id);

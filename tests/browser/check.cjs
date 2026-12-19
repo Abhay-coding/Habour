@@ -253,6 +253,9 @@ const { chromium } = require("playwright");
           throw Error("Server care overflow");
       }
       await click("Save server care");
+      await p.locator('[data-action="compute:network"]').click();
+      await p.getByText(/Windows reconnect attempts/).waitFor();
+      await click("Close");
       const storage = p.locator('[data-action="compute:storage"]');
       await storage.click();
       const cleanup = p.getByLabel("Clean unused playback copies");

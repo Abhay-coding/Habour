@@ -28,6 +28,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
     def compute_overview():
         owner()
         result = q.view()
+        result["network"] = app.config["NETWORK"]
         report = backup.status(base)
         result["storage"]["backup"] = {
             k: report.get(k) for k in ("status", "verified", "recheck", "checked")
