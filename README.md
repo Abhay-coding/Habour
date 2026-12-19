@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.8/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.8)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.9/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.9)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -12,7 +12,7 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.8** adds [predictive maintenance](docs/cloud.md#predictive-maintenance-in-v028). Open **Activity → Predictive maintenance** for expected busy hours and idle scheduling of playback cache cleanup.
 
-**Source preview v0.2.9** adds [drive and battery warnings](docs/cloud.md#hardware-trends-in-v029-preview) and [automatic redistribution of approved videos](docs/workers.md#scheduling-and-recovery). These features are available on `main` after v0.2.8.
+**Harbor v0.2.9** adds [drive and battery warnings](docs/cloud.md#hardware-trends-in-v029) and [automatic redistribution of approved videos](docs/workers.md#scheduling-and-recovery).
 
 ## Server care in v0.2.7
 

@@ -1,6 +1,6 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.8). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.9). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Create your owner account in the browser and save the recovery key somewhere safe. If the browser stays closed, choose **Open dashboard**.
 

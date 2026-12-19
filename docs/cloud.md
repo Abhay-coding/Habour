@@ -68,7 +68,7 @@ Harbor groups five-minute readings by hour on the server clock over the last 14 
 
 The dashboard displays dates in the viewing device’s time zone. Alerts label the server time. No additional service or cloud account is required.
 
-## Hardware trends in v0.2.9-preview
+## Hardware trends in v0.2.9
 
 Check **Activity → Predictive maintenance**. These warnings use the existing incident channel. Turning predictive maintenance off suppresses trend warnings while basic drive checks continue.
 
