@@ -4,13 +4,13 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.4/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.4)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.7/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.7)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
-## Server care in v0.2.4
+## Server care in v0.2.7
 
 Open **Activity → Server care** as the owner. Automatic recovery is enabled by default while Harbor is running. Check **Activity → Preferences** to adjust memory and temperature limits. The status panel reports unavailable sensors explicitly. A laptop without a temperature reading cannot trigger temperature-based protection.
 
@@ -21,11 +21,11 @@ Open **Activity → Server care** as the owner. Automatic recovery is enabled by
 
 Server care cannot run while the laptop sleeps or Harbor is closed. It does not change Windows power settings, reboot the laptop, repair disks or delete personal files.
 
-## Storage and laptop care in the source build
+## Storage and laptop care in v0.2.7
 
-Under **Activity**, open **Storage care** for disk health, capacity warnings, cache retention and verified backup status. See [storage maintenance](docs/cloud.md#storage-care) for the restore check. **Server care** now shows battery health and adjusts local work to available resources. See [laptop care](docs/windows.md#laptop-care-in-the-v025-preview) for sensor requirements.
+Under **Activity**, open **Storage care** for disk health, capacity warnings, cache retention and verified backup status. See [storage maintenance](docs/cloud.md#storage-care) for the restore check. **Server care** now shows battery health and adjusts local work to available resources. See [laptop care](docs/windows.md#laptop-care-in-v027) for sensor requirements.
 
-The source build also adds [private connection monitoring and phone outage alerts](docs/windows.md#network-recovery-in-the-v027-preview). Automatic reconnects are limited to a private session you explicitly started.
+This release also adds [private connection monitoring and phone outage alerts](docs/windows.md#network-recovery-in-v027). Automatic reconnects are limited to a private session you explicitly started.
 
 ## Run from source
 

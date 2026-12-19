@@ -1,6 +1,6 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.4). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.7). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Create your owner account in the browser and save the recovery key somewhere safe. If the browser stays closed, choose **Open dashboard**.
 
@@ -26,7 +26,7 @@ The server shows how long the invitation remains valid and confirms the computer
 
 Open **Activity → Server care** to see power and temperature readings where available. Harbor waits for stable conditions before resuming approved jobs and retries a stalled conversion once. Select individual Docker services in **Activity → Recovery** to enable bounded restarts. Keep Harbor running and the computer awake.
 
-## Windows watchdog in v0.2.4
+## Windows watchdog in v0.2.7
 
 Start Harbor normally. After the local dashboard responds, a separate process watches that server until you close it. **Activity → Server care → Automatic recovery** controls crash restarts as well as the existing workload recovery options. This is on by default.
 
@@ -35,13 +35,13 @@ Start Harbor normally. After the local dashboard responds, a separate process wa
 - Check **Activity** or the last 20 watchdog entries in `watchdog.json` in the data folder. If the limit is reached, check free space, storage and port availability before opening Harbor again.
 - A stopped watchdog, sleep, sign-out or a powered-off laptop interrupts monitoring. Harbor makes no Windows power changes.
 
-## Sign-in and freeze recovery in v0.2.4
+## Sign-in and freeze recovery in v0.2.7
 
 Keep Harbor.exe in a permanent folder. Start the server and finish creating the owner account. In the Windows launcher check **Start Harbor at Windows sign-in**. Uncheck it before moving the EXE or to stop future launches. The setting starts off and applies only to the current Windows user. It requires the default data folder, port 8787 and default network and mount settings. Harbor opens minimized after sign-in without opening a browser. Closing the window still stops the server for this session. The launcher does not automatically enable private pairing.
 
 Harbor checks the local dashboard about every ten seconds and tracks a separate five-second signal from the desktop window. A long gap between samples resets the check. After 90 seconds without a dashboard response, an active desktop window keeps Harbor running and the watchdog records a warning. When both stop responding for at least 90 seconds, the watchdog may forcibly stop its own server child and restart it. In-progress transfers can be interrupted. Freezes and crashes share the same three attempts. Clearing **Automatic recovery** in Server care disables forced stops and restarts. These settings are independent of sign-in startup.
 
-## Laptop care in the v0.2.5 preview
+## Laptop care in v0.2.7
 
 Open **Activity → Server care** as the owner. The panel shows current charge, estimated battery health, temperature when available and the resource limits for new work. Reopen it after the first battery check to see the result.
 
@@ -52,7 +52,7 @@ Open **Activity → Server care** as the owner. The panel shows current charge, 
 
 This is a development preview. Use test files and keep independent backups. Docker and media tools are separate downloads. Linux system services are outside the Windows package.
 
-## Network recovery in the v0.2.7 preview
+## Network recovery in v0.2.7
 
 Open **Activity → Private access** to see the most recent connection check and retry count. **Enable private pairing** starts a Windows session. Harbor verifies its private HTTPS address against this running instance approximately every 30 seconds. Three failed checks or a stopped Serve process can trigger retries after 15, 45 and 120 seconds. Each retry checks the original Tailscale address and existing routes first. Use **Disable private access** to cancel. The session ends when the server stops. Harbor never turns on Tailscale itself, changes the router or opens a public route.
 
