@@ -260,6 +260,8 @@ const { chromium } = require("playwright");
       await predictive.click();
       const prediction = p.getByLabel("Use predictive maintenance");
       await prediction.waitFor();
+      await p.getByText("Drive reliability", { exact: true }).waitFor();
+      await p.getByText("Battery trend", { exact: true }).waitFor();
       await p.locator("dialog").screenshot({ path: "test-results/predictive360.png" });
       if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
         throw Error("Predictive maintenance overflow");

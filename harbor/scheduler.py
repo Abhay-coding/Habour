@@ -164,6 +164,7 @@ class Scheduler:
         for partial in self.cache.glob("*.part.mp4"):
             partial.unlink(missing_ok=True)
         for job in self.jobs:
+            job.pop("eligible", None)
             if job["state"] in REMOTE:
                 release(job, "Server restarted · returning to local queue")
             if job["state"] == "Running":
@@ -181,6 +182,10 @@ class Scheduler:
             ]
         write(self.file, self.state)
 
+    @staticmethod
+    def capacity_days(history):
+        return forecast(history)["days"]
+
     def history(self):
         with self.lock:
             return [
@@ -195,9 +200,9 @@ class Scheduler:
                     enabled=False, status="Off", ready=True, risk=None, window=None
                 )
             prefs = self.state["prefs"]
-            window, risk = predictive.outlook(
-                self.history() if history is None else history, prefs, now
-            )
+            if history is None:
+                history = self.history()
+            window, risk = predictive.outlook(history, prefs, now)
             m = self.metrics
             reason = self.care.reason
             if not m or m["at"] > now or m.get("offline") or m.get("unreadable"):
@@ -222,6 +227,7 @@ class Scheduler:
                 window=window,
                 risk=risk,
                 check=self.next_cleanup,
+                trends=maintenance.hardware_trends(self, now, history),
             )
 
     def view(self, owner=True):
@@ -332,6 +338,7 @@ class Scheduler:
             if action == "prioritize":
                 job["priority"] = 3 if job["priority"] != 3 else 1
             elif action in ("pause", "cancel"):
+                job.pop("eligible", None)
                 if job["state"] in REMOTE:
                     release(job, "Stopped remotely")
                 if self.child and job["id"] == self.process:
@@ -511,6 +518,7 @@ class Scheduler:
     def tick(self, now):
         with self.lock:
             self.pool.expire(now)
+            self.pool.distribute(now)
             candidates = sorted(
                 (
                     j
@@ -544,6 +552,7 @@ class Scheduler:
                     j.update(state="Waiting", reason=reason)
                 else:
                     active = j
+                    j.pop("eligible", None)
                     j.update(state="Running", reason="Processing locally")
                     try:
                         self.library.check()

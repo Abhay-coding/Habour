@@ -226,8 +226,13 @@ async function computeAction(key) {
           "</p><p><b>Next 24 hours</b><br>" +
           (risk ? esc(risk.resources) + " may reach your limit · " + date(risk.at)
             : "No recurring pressure detected") + "</p>" : "") +
+        (plan.enabled ? ["disk", "battery"].map((key) => {
+          const item = plan.trends[key];
+          return "<p><b>" + (key === "disk" ? "Drive reliability" : "Battery trend") +
+            (item.warning ? " · Check now" : "") + "</b><br>" + esc(item.text) + "</p>";
+        }).join("") : "") +
         check("enabled", "Use predictive maintenance", plan.enabled) +
-        "<p>Harbor uses up to 14 days of local readings to warn about busy hours and time playback cache cleanup. It checks live load before cleaning. Turn this off to return to hourly checks.</p>" +
+        "<p>Harbor warns about hardware trends and busy hours. It checks live load before cleaning the playback cache. Turning this off restores hourly checks.</p>" +
         "<p>Manage cleanup separately in Storage care.</p>",
       "Save maintenance",
       async (data) => {

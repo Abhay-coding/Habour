@@ -67,3 +67,11 @@ Harbor groups five-minute readings by hour on the server clock over the last 14 
 - **Cleanup** waits for the next eligible idle hour outside quiet hours. Without a learned window, or after 24 hours of waiting in one run, Harbor uses live conditions alone. It still checks fresh host readings, playback, active jobs, quiet hours and server care holds. Disk monitoring and backup checks run independently.
 
 The dashboard displays dates in the viewing device’s time zone. Alerts label the server time. No additional service or cloud account is required.
+
+## Hardware trends in v0.2.9-preview
+
+Check **Activity → Predictive maintenance**. These warnings use the existing incident channel. Turning predictive maintenance off suppresses trend warnings while basic drive checks continue.
+
+- **Drives** · Harbor flags at least 90% reported wear, pending sectors, or an increase in uncorrected errors, NVMe media errors or reallocated sectors. A rise stays flagged for seven days while reports remain fresh. Counter comparisons need a stable drive identifier. Harbor stores a hash of that identifier and the most recent counters locally. Verify independent backups if warned. A drive can fail without warning, and these signals cannot predict a failure date.
+- **Coverage** · Windows queries [storage reliability counters](https://learn.microsoft.com/en-us/powershell/module/storage/get-storagereliabilitycounter) when permitted. Basic health can still work without them. On Linux refresh the SMART report with the updated helper. Missing sensor fields remain unknown.
+- **Battery** · Windows full charge capacity is measured relative to design capacity. Harbor compares the median of the first three and last three daily readings in its rolling 14-day history, using each UTC day's median. It needs at least six sampled dates spanning seven days. A drop of five percentage points triggers a warning. A changed design capacity or falling cycle count resets the comparison. Recalibration can affect the result.

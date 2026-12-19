@@ -1,5 +1,6 @@
 """Storage maintenance for a single host. Only tracked playback copies are disposable."""
 
+import hashlib
 import json
 import os
 import re
@@ -10,10 +11,22 @@ from pathlib import Path
 
 from werkzeug.exceptions import HTTPException
 
-from harbor import laptop, playback
+from harbor import laptop, playback, predictive
 from harbor.storage import linked
 
 DAY = 86400
+
+
+def windows_health(value):
+    # Windows PowerShell may serialize CIM enums as labels or numeric codes.
+    return {
+        0: True,
+        1: False,
+        2: False,
+        "Healthy": True,
+        "Warning": False,
+        "Unhealthy": False,
+    }.get(value)
 
 
 def disk_report():
@@ -24,14 +37,32 @@ def disk_report():
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                "$ErrorActionPreference='Stop'; $rows = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk | Select-Object DeviceId,HealthStatus); ConvertTo-Json -InputObject $rows -Compress",
+                """$ErrorActionPreference='Stop'
+                $rows = @(Get-CimInstance -Namespace root/Microsoft/Windows/Storage -ClassName MSFT_PhysicalDisk | ForEach-Object {
+                    $disk = $_
+                    $r = $null
+                    try { $r = $disk | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
+                    [pscustomobject]@{
+                        DeviceId=$disk.DeviceId
+                        HealthStatus=$disk.HealthStatus
+                        UniqueId=$disk.UniqueId
+                        Wear=$r.Wear
+                        Reads=$r.ReadErrorsUncorrected
+                        Writes=$r.WriteErrorsUncorrected
+                    }
+                })
+                ConvertTo-Json -InputObject $rows -Compress""",
             )
             disks = {}
             for item in json.loads(raw):
-                code = item["HealthStatus"]
-                disks["Disk " + str(item["DeviceId"])] = dict(
-                    passed={0: True, 1: False, 2: False}.get(code)
-                )
+                uid = item.get("UniqueId")
+                disks["Disk " + str(item["DeviceId"])] = {
+                    "passed": windows_health(item["HealthStatus"]),
+                    "id": hashlib.sha256(uid.encode()).hexdigest() if uid else None,
+                    "wear": item.get("Wear"),
+                    "reads": item.get("Reads"),
+                    "writes": item.get("Writes"),
+                }
             return dict(at=int(time.time()), disks=disks)
         path = Path("/run/harbor-smart.json")
         return dict(
@@ -102,6 +133,12 @@ def inspect(q, now):
         report = disk_report()
         with q.lock:
             q.disk_report = report
+            if disk_state(report, now) not in ("Unavailable", "Stale"):
+                prior = q.state.get("driveCounters", {})
+                current = predictive.counters(report, prior)
+                if current != prior:
+                    q.state["driveCounters"] = current
+                    q.save()
             q.next_disk_check = now + (900 if report else 300)
     with q.lock:
         if not q.state.get("cleanCache", True):
@@ -115,6 +152,16 @@ def inspect(q, now):
                 q.cleanup_wait = None
 
 
+def hardware_trends(q, now, history):
+    fresh = disk_state(q.disk_report, now) not in ("Unavailable", "Stale")
+    return {
+        "disk": predictive.drive_trend(
+            q.disk_report if fresh else {}, q.state.get("driveCounters", {}), now
+        ),
+        "battery": predictive.battery_trend(history, now),
+    }
+
+
 def alerts(q, now):
     issues = {}
     state = disk_state(q.disk_report, now)
@@ -126,14 +173,20 @@ def alerts(q, now):
         issues["disk-stale"] = (
             "Disk health report is over a day old or has an invalid timestamp"
         )
+    with q.lock:
+        history = q.history()
+        plan = q.maintenance_plan(now, history)
+        for key, trend in plan.get("trends", {}).items():
+            if trend["warning"]:
+                issues["trend-" + key] = trend["text"]
     if 0 <= now - q.last <= 600:
-        risk = q.maintenance_plan(now)["risk"]
+        risk = plan["risk"]
         if risk and 0 < risk["at"] - now <= 3600:
             hour = time.strftime("%H:%M", time.localtime(risk["at"]))
             issues["predicted-load"] = (
-                f'{risk["resources"]} load often reaches your limit around {hour} server time'
+                f"{risk['resources']} load often reaches your limit around {hour} server time"
             )
-        days = q.view(False)["forecast"]["days"]
+        days = q.capacity_days(history)
         if days is not None and days <= 7:
             issues["capacity"] = "Library may fill within seven days"
     return issues

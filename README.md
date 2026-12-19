@@ -12,6 +12,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.8** adds [predictive maintenance](docs/cloud.md#predictive-maintenance-in-v028). Open **Activity → Predictive maintenance** for expected busy hours and idle scheduling of playback cache cleanup.
 
+**Source preview v0.2.9** adds [drive and battery warnings](docs/cloud.md#hardware-trends-in-v029-preview) and [automatic redistribution of approved videos](docs/workers.md#scheduling-and-recovery). These features are available on `main` after v0.2.8.
+
 ## Server care in v0.2.7
 
 Open **Activity → Server care** as the owner. Automatic recovery is enabled by default while Harbor is running. Check **Activity → Preferences** to adjust memory and temperature limits. The status panel reports unavailable sensors explicitly. A laptop without a temperature reading cannot trigger temperature-based protection.

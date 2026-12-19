@@ -24,6 +24,8 @@ The remote machine receives the entire original file, including embedded metadat
 
 ## Scheduling and recovery
 
+In **v0.2.9-preview**, choose **Choose automatically** and select trusted computers for one video. If they are busy, the video queues locally. Until local processing starts, Harbor checks again when workers report availability and on scheduler ticks. It assigns higher-priority videos first. An assigned worker that reports overload before transfer yields to another approved computer or the local queue. Pausing, cancelling, starting locally or restarting the server ends automatic redistribution for that job. Library indexing and unapproved videos stay local.
+
 - **Devices** shows recent check-ins, CPU, available memory and current work. Set allowed hours in server time. Equal start and end hours mean all day. Battery operation is off by default.
 - The worker polls every five seconds and takes one video at a time. A missing encoder, busy CPU, low memory, high temperature, battery limits or insufficient free disk can block processing. Each transfer must be below 1 GiB. Configure compatible limits in your HTTPS proxy.
 - **Wake-on-LAN** is optional. Enter the worker's MAC address only if the machine supports wake and shares the server's broadcast network. An explicit assignment can trigger a wake request at most once every five minutes per machine. Clear the MAC address to disable it.

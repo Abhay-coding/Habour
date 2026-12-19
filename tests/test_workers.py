@@ -337,3 +337,43 @@ def test_worker_invitation_lifecycle(client, monkeypatch):
     assert join(valid).status_code == 200
     assert status(valid, True) == "paired"
     assert join(valid).status_code == 401
+
+
+def test_waiting_video_moves_only_to_selected_worker(client, tmp_path):
+    selected, other = pair(client), pair(client)
+    job = pending(client, tmp_path)
+    selected.call("poll", **dict(STATS, hot=True))
+    client.post_json("workers", op="auto", id=job["id"], workers=[selected.key])
+    assert job["state"] == "Queued"
+    assert other.call("poll", **STATS).json["wait"] == "Idle"
+    q = client.application.extensions["compute"]
+    q.state["prefs"]["focus"] = True
+    assert selected.call("poll", **STATS).json["wait"] == "Idle"
+    q.state["prefs"]["focus"] = False
+    assert selected.call("poll", **STATS).json["ticket"]
+    assert job["assignment"]["worker"] == selected.key
+    assert "eligible" not in job
+
+
+def test_pausing_ends_automatic_placement(client, tmp_path):
+    worker = pair(client)
+    job = pending(client, tmp_path)
+    worker.call("poll", **dict(STATS, hot=True))
+    client.post_json("workers", op="auto", id=job["id"], workers=[worker.key])
+    client.post_json("compute", op="pause", id=job["id"])
+    client.post_json("compute", op="resume", id=job["id"])
+    assert worker.call("poll", **STATS).json["wait"] == "Idle"
+    assert job["state"] == "Queued"
+
+
+def test_busy_worker_yields_before_transfer(client, tmp_path):
+    first, second = pair(client), pair(client)
+    job = pending(client, tmp_path)
+    first.call("poll", **dict(STATS, cores=16))
+    client.post_json(
+        "workers", op="auto", id=job["id"], workers=[first.key, second.key]
+    )
+    assert job["assignment"]["worker"] == first.key
+    first.call("poll", **dict(STATS, foreground=True))
+    assert job["assignment"]["worker"] == second.key
+    assert second.call("poll", **STATS).json["ticket"]

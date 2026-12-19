@@ -1,6 +1,7 @@
 """Host-only Linux storage operations. Never invoked by the web server."""
 
 import argparse
+import hashlib
 import json
 import pwd
 import re
@@ -34,10 +35,21 @@ def disk_health():
             continue
         name = device["name"]
         proc = subprocess.run(
-            ["smartctl", "-j", "-H", "-A", name], capture_output=True, timeout=20
+            ["smartctl", "-j", "-i", "-H", "-A", name], capture_output=True, timeout=20
         )
         obj = json.loads(proc.stdout or "{}")
+        serial = obj.get("serial_number")
+        nvme = obj.get("nvme_smart_health_information_log", {})
+        attrs = {
+            row.get("name"): row.get("raw", {}).get("value")
+            for row in obj.get("ata_smart_attributes", {}).get("table", [])
+        }
         report[name] = dict(
+            id=hashlib.sha256(serial.encode()).hexdigest() if serial else None,
+            wear=nvme.get("percentage_used"),
+            media=nvme.get("media_errors"),
+            pending=attrs.get("Current_Pending_Sector"),
+            reallocated=attrs.get("Reallocated_Sector_Ct"),
             passed=obj.get("smart_status", {}).get("passed"),
             temperature=obj.get("temperature", {}).get("current"),
         )

@@ -110,6 +110,7 @@ class Pool:
             choices.append((seconds, seconds * worker.get("watts", 65), key))
         if not choices:
             return False
+        j.pop("eligible", None)
         seconds, energy, key = min(choices)
         name = self.workers[key]["name"]
         reason = f"Automatic · {name} · estimated {seconds}s including transfer, {energy / 3600:.2f} Wh"
@@ -123,6 +124,19 @@ class Pool:
         )
         self.note(j, reason)
         return True
+
+    def distribute(self, now):
+        # Only pending, individually approved videos can move. Never restart
+        # a local encode just because a faster worker has checked in.
+        if self.q.state["prefs"]["focus"]:
+            return
+        for j in sorted(self.q.jobs, key=lambda task: (-task["priority"], task["at"])):
+            if (
+                j.get("eligible")
+                and j["approved"]
+                and j["state"] in ("Queued", "Waiting")
+            ):
+                self.place(j, j["eligible"], now)
 
     def expire(self, now):
         for j in self.q.jobs:
@@ -146,6 +160,8 @@ class Pool:
                 self.note(j, f"{worker} → {j['placement']} · {reason}")
                 return
         release(j, reason)
+        if keys:
+            j["eligible"] = keys
         self.note(j, f"{worker} → local server · {reason}")
 
     def listing(self):
@@ -258,6 +274,7 @@ class Pool:
             if op == "auto":
                 if not self.place(j, keys, now):
                     release(j, "No selected worker available")
+                    j["eligible"] = keys
                     j["approved"] = True
                     self.note(j, "No selected worker available · queued locally")
                 return dict(ok=True)
@@ -269,6 +286,7 @@ class Pool:
                 try:
                     wake(w["mac"])
                 except OSError:
+                    j.pop("eligible", None)
                     j.update(
                         approved=True,
                         state="Queued",
@@ -278,6 +296,7 @@ class Pool:
                     return dict(ok=True)
             elif status != "Available":
                 abort(409, status)
+            j.pop("eligible", None)
             j.update(
                 approved=True,
                 state="Assigned",
@@ -335,7 +354,15 @@ class Pool:
         w = self.workers[key]
         status = availability(w, stats, now)
         if status != "Available":
+            for j in self.q.jobs:
+                if (
+                    j["state"] == "Assigned"
+                    and "remaining" in j
+                    and j["assignment"]["worker"] == key
+                ):
+                    self.fallback(j, status, now)
             return dict(wait=status)
+        self.distribute(now)
         assigned = [
             j for j in self.q.jobs if j.get("assignment", {}).get("worker") == key
         ]
