@@ -253,6 +253,11 @@ const { chromium } = require("playwright");
           throw Error("Server care overflow");
       }
       await click("Save server care");
+      await p.locator('[data-action="compute:recovery"]').click();
+      await p.getByText(/one service per check/).waitFor();
+      if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+        throw Error("Service recovery overflow");
+      await click("Close");
       await p.locator('[data-action="compute:network"]').click();
       await p.getByText(/Windows reconnect attempts/).waitFor();
       await click("Close");

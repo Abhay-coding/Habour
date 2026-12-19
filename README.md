@@ -14,6 +14,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.9** adds [drive and battery warnings](docs/cloud.md#hardware-trends-in-v029) and [automatic redistribution of approved videos](docs/workers.md#scheduling-and-recovery).
 
+**Source preview v0.2.10** staggers [Docker recovery](docs/compute.md#restart-limits-in-v0210-preview) and limits repeated restarts. Open **Activity → Recovery** to check an opted-in service. The Windows v0.2.9 download above predates these changes.
+
 ## Server care in v0.2.7
 
 Open **Activity → Server care** as the owner. Automatic recovery is enabled by default while Harbor is running. Check **Activity → Preferences** to adjust memory and temperature limits. The status panel reports unavailable sensors explicitly. A laptop without a temperature reading cannot trigger temperature-based protection.

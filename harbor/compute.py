@@ -142,6 +142,8 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                     if item["state"] != "running":
                         abort(409, "Start the service before enabling recovery.")
                 with q.lock:
+                    if d["enabled"] and target in q.state["rules"]:
+                        return jsonify(ok=True)
                     if d["enabled"]:
                         q.state["rules"][target] = dict(
                             attempts=0, status="Monitoring", name=item["name"]

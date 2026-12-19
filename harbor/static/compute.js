@@ -92,12 +92,15 @@ async function loadCompute(force = false) {
       computeButton("recovery", "Recovery", "heart-pulse") +
       "</div>" +
       Object.values(s.rules)
-        .filter((rule) => rule.status === "Retry limit reached")
+        .filter((rule) => rule.status === "Retry limit reached" || rule.resume_at)
         .map(
           (rule) =>
             '<p role="alert" class="warning">' +
             esc(rule.name) +
-            " · Automatic recovery stopped after three attempts. Check the app logs.</p>",
+            (rule.resume_at
+              ? " · Frequent restarts. Next eligible check " + date(rule.resume_at)
+              : " · Automatic recovery stopped after three attempts.") +
+            " Check the app logs.</p>",
         )
         .join("") +
       '<div class="card queue">' +
@@ -166,7 +169,7 @@ async function computeAction(key) {
         items.push({ name: rule.name, id: target, status: "Unavailable" });
     dialog(
       "Service recovery",
-      "<p>Opt in per running container. Harbor checks dependencies and mounts, then allows three attempts with increasing delays. Stopping a container here disarms recovery.</p>" +
+      "<p>Harbor restarts one service per check, up to three times per service in a rolling hour. Five healthy minutes reset consecutive failures. Stopping a service here disables recovery.</p>" +
         (items.length
           ? items
               .map((c) => {
@@ -177,7 +180,8 @@ async function computeAction(key) {
                   "</b><small>" +
                   esc(
                     rule
-                      ? rule.status + " · " + rule.attempts + "/3"
+                      ? rule.status + " · " + rule.attempts + "/3 attempts" +
+                        (rule.resume_at ? " · Next eligible check " + date(rule.resume_at) : "")
                       : c.status,
                   ) +
                   "</small></div></div>" +

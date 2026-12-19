@@ -115,6 +115,7 @@ def test_capped_recovery(monkeypatch):
     assert "recovery-one" in problems
     recovery.decide(rules["one"], "healthy", 1000)
     assert rules["one"]["attempts"] == 3
+    recovery.decide(rules["one"], "healthy", 1150)
     recovery.decide(rules["one"], "healthy", 1300)
     assert rules["one"]["attempts"] == 0
 
@@ -122,6 +123,8 @@ def test_capped_recovery(monkeypatch):
 def test_dependency_and_stop_guards(monkeypatch):
     rule = dict(attempts=0, due=0)
     assert "manual" in recovery.decide(rule, "held", 100)
+    assert "due" not in rule
+    rule["due"] = 100  # A subsequent confirmed failure has completed its delay.
     assert not recovery.reliable_crash("abc", {"ExitCode": 137}, "no")
     monkeypatch.setattr(recovery, "docker", lambda *a, **kw: "start\nkill\ndie")
     assert not recovery.reliable_crash(
@@ -241,3 +244,94 @@ def test_real_playback(client, tmp_path):
             assert result.status_code == 206 and len(result.data) == 16
     (root / "clip.mp4").write_bytes(b"changed")
     assert client.get(url).status_code == 410
+
+
+def test_recovery_staggers_services_and_honors_oldest_due(monkeypatch):
+    rules = {"later": {"attempts": 0, "due": 90}, "first": {"attempts": 0, "due": 60}}
+    inventory = {
+        "projects": [
+            {"name": "app", "containers": [{"name": key, "id": key} for key in rules]}
+        ]
+    }
+    calls = []
+    monkeypatch.setattr(recovery, "classification", lambda target: ("failure", []))
+    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: True)
+    monkeypatch.setattr(recovery, "docker", lambda *args, **kwargs: calls.append(args))
+    recovery.recover(None, None, rules, inventory, lambda msg: None, 100)
+    assert calls == [("restart", "first")]
+    assert rules["later"]["attempts"] == 0
+    assert "next recovery check" in rules["later"]["status"]
+    recovery.recover(None, None, rules, inventory, lambda msg: None, 160)
+    assert calls[-1] == ("restart", "later")
+    assert rules["later"]["restarts"] == [160]
+
+
+def test_repeated_recoveries_keep_rolling_limit(monkeypatch):
+    rule = {"attempts": 0}
+    inventory = {
+        "projects": [{"name": "app", "containers": [{"name": "music", "id": "one"}]}]
+    }
+    calls = []
+    monkeypatch.setattr(recovery, "classification", lambda target: ("failure", []))
+    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: True)
+    monkeypatch.setattr(recovery, "docker", lambda *args, **kwargs: calls.append(args))
+
+    def check(now):
+        return recovery.recover(
+            None, None, {"one": rule}, inventory, lambda msg: None, now
+        )
+
+    for start in (10, 610, 1210):
+        check(start)
+        check(start + 60)
+        for elapsed in range(120, 421, 60):
+            recovery.decide(rule, "healthy", start + elapsed)
+        assert rule["attempts"] == 0
+    assert "cooldown-one" in check(1810)
+    assert rule["resume_at"] == 3670
+    check(3669)
+    assert len(calls) == 3
+    check(3670)
+    assert len(calls) == 4
+    assert rule["resume_at"] == 4270  # Fourth restart also failed.
+
+
+def test_missing_observations_never_restore_attempts():
+    rule = {"attempts": 3}
+    recovery.decide(rule, "healthy", 10)
+    assert recovery.decide(rule, "healthy", 400) == "Verifying stability"
+    recovery.recover(None, None, {"one": rule}, {"projects": []}, lambda msg: None, 460)
+    assert "healthy_since" not in rule
+    assert recovery.decide(rule, "failure", 500) == "Retry limit reached"
+
+
+def test_enable_is_idempotent(client, monkeypatch):
+    app = client.application
+    q = app.extensions["compute"]
+    monkeypatch.setattr(
+        app.extensions["engine"],
+        "resolve",
+        lambda *args: {"state": "running", "name": "music"},
+    )
+    q.state["rules"]["one"] = {"attempts": 2, "restarts": [30, 180]}
+    assert (
+        client.post_json("compute", op="recovery", id="one", enabled=True).status_code
+        == 200
+    )
+    assert q.state["rules"]["one"] == {"attempts": 2, "restarts": [30, 180]}
+
+
+def test_docker_outage_interrupts_stability(client, monkeypatch):
+    app = client.application
+    q = app.extensions["compute"]
+    rule = {"attempts": 2, "healthy_since": 60, "verified_at": 120, "restarts": [1, 30]}
+    q.state["rules"]["one"] = rule
+    monkeypatch.setattr(
+        app.extensions["engine"],
+        "overview",
+        lambda *args: {"online": False, "projects": []},
+    )
+    app.extensions["monitor"]()
+    assert rule["status"] == "Waiting for Docker"
+    assert "verified_at" not in rule and "healthy_since" not in rule
+    assert rule["attempts"] == 2 and rule["restarts"] == [1, 30]

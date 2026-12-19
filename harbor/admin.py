@@ -15,7 +15,7 @@ from harbor import maintenance, network
 from harbor.backup import status as backup_status
 from harbor.catalog import require
 from harbor.engine import Engine
-from harbor.recovery import recover
+from harbor.recovery import interrupt, recover
 
 
 def power_action(op):
@@ -273,7 +273,17 @@ def register(app, base, state, guard, identity, token, save, library):
         try:
             inventory = engine.overview(False)
             queue = app.extensions["compute"]
-            if inventory["online"] and queue.state["rules"]:
+            if not inventory["online"] and queue.state["rules"]:
+                with queue.lock:
+                    if any(
+                        rule.get("status") != "Waiting for Docker"
+                        for rule in queue.state["rules"].values()
+                    ):
+                        for rule in queue.state["rules"].values():
+                            interrupt(rule)
+                            rule["status"] = "Waiting for Docker"
+                        queue.save()
+            elif queue.state["rules"]:
                 # The engine lock serializes rule edits. Don't block job controls during Docker calls.
                 rules = copy.deepcopy(queue.state["rules"])
 

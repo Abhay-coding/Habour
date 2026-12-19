@@ -9,6 +9,10 @@ from harbor.engine import docker
 
 BACKOFF = (60, 120, 240)
 STABLE = 300
+MAX_CHECK_GAP = 180
+WINDOW = 3600
+COOLING = "Hourly restart limit reached"
+EXHAUSTED = "Retry limit reached"
 
 
 def inspect(target):
@@ -82,38 +86,65 @@ def check_dependencies(engine, library, project, container, instances, mounts):
     return True
 
 
+def interrupt(rule):
+    # A manual stop or an unverifiable interval breaks continuity in both directions.
+    for key in ("healthy_since", "verified_at", "due", "resume_at"):
+        rule.pop(key, None)
+
+
 def decide(rule, flag, now):
+    recent = [at for at in rule.get("restarts", []) if at > now - WINDOW]
+    rule["restarts"] = recent
+    rule.pop("resume_at", None)
     if flag == "healthy":
+        rule.pop("due", None)
+        previous = rule.get("verified_at")
+        if previous is None or not 0 <= now - previous <= MAX_CHECK_GAP:
+            rule["healthy_since"] = now
+        rule["verified_at"] = now
         rule.setdefault("healthy_since", now)
         if now - rule["healthy_since"] >= STABLE:
-            rule.update(attempts=0)
-            rule.pop("due", None)
+            rule["attempts"] = 0
         return "Healthy" if not rule["attempts"] else "Verifying stability"
     rule.pop("healthy_since", None)
-    if flag == "held":
-        return "Stopped or paused · manual start required"
+    rule.pop("verified_at", None)
     if flag != "failure":
+        interrupt(rule)
+        if flag == "held":
+            return "Stopped or paused · manual start required"
         return "Waiting for a health check"
     if rule["attempts"] >= len(BACKOFF):
-        return "Retry limit reached"
+        return EXHAUSTED
     due = rule.setdefault("due", now + BACKOFF[rule["attempts"]])
+    if len(recent) >= len(BACKOFF):
+        rule["resume_at"] = max(due, min(recent) + WINDOW)
+        return COOLING
     return "restart" if now >= due else f"Retry in {int(due - now)}s"
 
 
 def recover(engine, library, rules, inventory, record, now=None):
-    now = now or time.time()
+    clock = time.time if now is None else lambda: now
+    checked = clock()
     active = {c["id"]: (p, c) for p in inventory["projects"] for c in p["containers"]}
     problems = {}
-    for target, rule in rules.items():
+    restarted = False
+    # Give the longest waiting service first chance at this pass.
+    for target, rule in sorted(
+        rules.items(), key=lambda item: item[1].get("due", checked)
+    ):
         if target not in active:
+            interrupt(rule)
             rule["status"] = "Container unavailable"
             continue
         project, container = active[target]
         name = container["name"]
         try:
             flag, mounts = classification(target)
-            status = decide(rule, flag, now)
+            status = decide(rule, flag, clock())
             if status == "restart":
+                if restarted:
+                    rule["status"] = "Waiting for the next recovery check"
+                    continue
                 if not check_dependencies(
                     engine,
                     library,
@@ -125,8 +156,11 @@ def recover(engine, library, rules, inventory, record, now=None):
                     rule["status"] = "Waiting for dependencies or volumes"
                     continue
                 if classification(target)[0] != "failure":
+                    interrupt(rule)
                     rule["status"] = "State changed · rechecking"
                     continue
+                restarted = True
+                rule["restarts"].append(clock())
                 rule["attempts"] += 1
                 rule.pop("due", None)
                 rule["status"] = "Checking recovery"
@@ -138,11 +172,16 @@ def recover(engine, library, rules, inventory, record, now=None):
                     flag = classification(target)[0]
                 except HTTPException:
                     flag = "failure"
-                status = decide(rule, flag, now)
+                status = decide(rule, flag, clock())
                 record(f"{name} · {status}")
-            if status == "Retry limit reached":
+            if status == COOLING:
+                problems["cooldown-" + target] = (
+                    name + " restarted three times in an hour · check the app logs"
+                )
+            if status == EXHAUSTED:
                 problems["recovery-" + target] = name + " reached its recovery limit"
             rule["status"] = status
         except (OSError, HTTPException, ValueError, KeyError):
+            interrupt(rule)
             rule["status"] = "Unable to verify health or storage"
     return problems

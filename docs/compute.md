@@ -25,7 +25,19 @@ Keep HARBOR_HOME private. It contains compute.json, index.sqlite and cached vide
 
 Enable **Activity → Recovery** for an individual running Harbor-managed container. Docker management must be enabled as described in the [app guide](apps.md). A replacement container gets a different ID and needs separate approval.
 
-Harbor checks roughly once per minute. It waits at least 1, 2 and 4 minutes before successive attempts, checking declared dependencies, named volumes and library availability first. It checks health again after a restart. Three failed attempts trigger an Activity warning and a server incident. Paired phones with alerts enabled can receive the incident. Five consecutive minutes of observed health reset the retry budget.
+Harbor checks roughly once per minute. It waits at least 1, 2 and 4 minutes before successive attempts, checking declared dependencies, named volumes and library availability first. It checks health again after a restart. Three failed attempts trigger an Activity warning and a server incident. Paired phones with alerts enabled can receive the incident. Five minutes of observed health reset the consecutive failure count.
+
+### Restart limits in v0.2.10-preview
+
+Harbor tries one automatic restart per monitoring pass, starting with the eligible container that has waited longest past its retry time. A service waiting for dependencies does not consume the restart slot. A manual stop or an unverifiable container clears a pending retry.
+
+Each enabled rule allows at most three restart attempts in a rolling hour. Harbor saves each attempt before asking Docker to restart, so a failed command counts too. The history survives a Harbor restart. This limit still applies if the app appeared healthy between failures.
+
+- **Hourly restart limit reached** gives the earliest time another attempt can be considered. Harbor rechecks health, dependencies and storage first. Review the app logs and recent configuration changes.
+- **Retry limit reached** means three attempts failed without a stable recovery. Waiting an hour alone cannot restore retries. Investigate the failure and restore the app manually.
+- **Verifying stability** means the app is responding again. A Docker outage, an unavailable container or more than three minutes between health readings restarts the five-minute observation period.
+
+These controls apply to Harbor-managed Docker recovery. The Windows launcher has its own watchdog.
 
 Stopping a container through Harbor disables its rule. Paused containers, ambiguous exits and manual stops are held for review. Recovery considers Docker health failures and confirmed abnormal exits with retained event history and no Docker restart policy. Docker's own restart policies operate independently of Harbor's limit. A running process without a Docker health check only provides process-level status.
 

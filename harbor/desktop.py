@@ -21,7 +21,7 @@ from harbor import network, startup, watchdog
 from harbor.server import create_app
 from harbor.worker import Denied, Worker
 
-VERSION = "0.2.9"
+VERSION = "0.2.10-preview"
 BG = "#101516"
 PANEL = "#20292b"
 TEXT = "#f2f8f6"
