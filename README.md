@@ -10,6 +10,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
+**Source preview v0.2.8** adds [predictive maintenance](docs/cloud.md#predictive-maintenance-in-v028-preview). Open **Activity → Predictive maintenance** for expected busy hours and idle scheduling of playback cache cleanup. The downloadable v0.2.7 EXE predates this feature.
+
 ## Server care in v0.2.7
 
 Open **Activity → Server care** as the owner. Automatic recovery is enabled by default while Harbor is running. Check **Activity → Preferences** to adjust memory and temperature limits. The status panel reports unavailable sensors explicitly. A laptop without a temperature reading cannot trigger temperature-based protection.

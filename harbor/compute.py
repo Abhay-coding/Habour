@@ -96,6 +96,16 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             if not isinstance(d.get("q"), str):
                 abort(400)
             return jsonify(results=q.search(d["q"]))
+        elif op == "predictive":
+            if type(d.get("enabled")) is not bool:
+                abort(400)
+            with q.lock:
+                q.state["predictive"] = d["enabled"]
+                q.cleanup_wait = None
+                q.save(
+                    "Predictive maintenance "
+                    + ("enabled" if d["enabled"] else "disabled")
+                )
         elif op == "storage":
             if type(d.get("enabled")) is not bool:
                 abort(400)

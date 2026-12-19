@@ -48,10 +48,22 @@ Stop writers on both sides. Set HARBOR_HOME and run `python -m harbor.sync Docs 
 
 ## Storage care
 
-Open **Activity → Storage care** to review drive status, backup age, the space forecast and recent automatic cleanup. The owner can disable scheduled cleanup there. It runs hourly while Harbor is running and keeps completed video copies for at least seven days after generation or recorded playback. When the playback cache volume has 10% free or less, the minimum age drops to one day. Active playback, hard links and copies without an unchanged source are skipped. This is separate from the existing 32-job history limit and 30-day recycle bin.
+Open **Activity → Storage care** to review drive status, backup age, the space forecast and recent automatic cleanup. The owner can disable scheduled cleanup there. It checks hourly while Harbor is running (the source preview can defer checks to idle periods) and keeps completed video copies for at least seven days after generation or recorded playback. When the playback cache volume has 10% free or less, the minimum age drops to one day. Active playback, hard links and copies without an unchanged source are skipped. This is separate from the existing 32-job history limit and 30-day recycle bin.
 
 The library forecast needs at least twelve samples covering six hours on the same capacity. Harbor sends an incident when the growth trend suggests seven days or less remain. The estimate can change after large transfers. Physical health checks cover all reported drives. Windows uses the storage provider. Linux reads the host SMART report described in the README. Reports older than a day trigger a stale-data warning.
 
 ### Verify an existing backup
 
 In a trusted terminal with the same restic configuration as the backup job, run `python -m harbor.backup verify --home /var/lib/harbor`. Change the path for other installations. Allow temporary space for a full restore. Harbor compares the restored kit with its manifest and saved inventory, then checks the repository. The operation never writes to the live Library or prunes snapshots. The check result appears in Storage care and failures trigger an incident. A successful check does not reset the backup age. The normal scheduled backup continues to verify each new snapshot.
+
+## Predictive maintenance in v0.2.8-preview
+
+Open **Activity → Predictive maintenance** as the owner. The source preview enables this by default. Turning it off stops the forecast alerts and restores hourly cache checks. **Storage care** controls whether cleanup is allowed at all.
+
+Harbor groups five-minute readings by hour on the server clock over the last 14 days. An hour needs six readings on each of at least two dates. A pattern must repeat on at least two dates and two thirds of qualifying dates.
+
+- **Busy hours** have a CPU, memory or GPU reading at or above the corresponding preference in at least half the slots for that resource. The existing alert channel warns up to an hour ahead. A forecast is an estimate, and never stops jobs.
+- **Idle hours** have at least 75% idle readings. CPU and available GPU readings must be below 35%, memory below 80%, and any stricter owner limits apply. Recorded playback, local jobs, battery use, focus mode, protected apps and excessive heat exclude a reading.
+- **Cleanup** waits for the next eligible idle hour outside quiet hours. Without a learned window, or after 24 hours of waiting in one run, Harbor uses live conditions alone. It still checks fresh host readings, playback, active jobs, quiet hours and server care holds. Disk monitoring and backup checks run independently.
+
+The dashboard displays dates in the viewing device’s time zone. Alerts label the server time. No additional service or cloud account is required.

@@ -103,9 +103,16 @@ def inspect(q, now):
         with q.lock:
             q.disk_report = report
             q.next_disk_check = now + (900 if report else 300)
-    if now >= q.next_cleanup:
-        clean(q, now)
-        q.next_cleanup = now + 3600
+    with q.lock:
+        if not q.state.get("cleanCache", True):
+            q.cleanup_wait = None
+        elif now >= q.next_cleanup:
+            if q.cleanup_wait is None:
+                q.cleanup_wait = now
+            if q.maintenance_plan(now)["ready"]:
+                clean(q, now)
+                q.next_cleanup = now + 3600
+                q.cleanup_wait = None
 
 
 def alerts(q, now):
@@ -120,6 +127,12 @@ def alerts(q, now):
             "Disk health report is over a day old or has an invalid timestamp"
         )
     if 0 <= now - q.last <= 600:
+        risk = q.maintenance_plan(now)["risk"]
+        if risk and 0 < risk["at"] - now <= 3600:
+            hour = time.strftime("%H:%M", time.localtime(risk["at"]))
+            issues["predicted-load"] = (
+                f'{risk["resources"]} load often reaches your limit around {hour} server time'
+            )
         days = q.view(False)["forecast"]["days"]
         if days is not None and days <= 7:
             issues["capacity"] = "Library may fill within seven days"

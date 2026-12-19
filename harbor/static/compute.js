@@ -66,6 +66,12 @@ async function loadCompute(force = false) {
         "Disk health · " + s.storage.health + " · " + s.forecast.disk,
       ) +
       row(
+        "compute:predictive",
+        "activity",
+        "Predictive maintenance",
+        s.predictive.status,
+      ) +
+      row(
         "compute:network",
         "server",
         "Private access",
@@ -204,6 +210,32 @@ async function computeAction(key) {
       " of 3<br>Automatic recovery · " + (care.enabled ? "On" : "Off") +
       "</p><p>Windows can reconnect private access you enabled during this session. Use the launcher to disable it or start a new session. Manually configured HTTPS addresses are monitored only.</p>" +
       computeButton("care", "Server care", "heart-pulse", "primary")
+    );
+  }
+  if (op === "predictive") {
+    const { predictive: plan } = await api("compute");
+    const { risk, window, check: next } = plan;
+    return dialog(
+      "Predictive maintenance",
+      '<p role="status"><b>' + esc(plan.status) + "</b>" +
+        (next > Date.now() / 1000 ? "<br>Next check · " + date(next) : "") +
+        "</p>" +
+        (plan.enabled ?
+          "<p><b>Expected low load</b><br>" +
+          (window ? date(window) : "No eligible hour learned yet") +
+          "</p><p><b>Next 24 hours</b><br>" +
+          (risk ? esc(risk.resources) + " may reach your limit · " + date(risk.at)
+            : "No recurring pressure detected") + "</p>" : "") +
+        check("enabled", "Use predictive maintenance", plan.enabled) +
+        "<p>Harbor uses up to 14 days of local readings to warn about busy hours and time playback cache cleanup. It checks live load before cleaning. Turn this off to return to hourly checks.</p>" +
+        "<p>Manage cleanup separately in Storage care.</p>",
+      "Save maintenance",
+      async (data) => {
+        await computePost("predictive", { enabled: !!data.enabled });
+        modal.close();
+        await loadCompute(true);
+        $('[data-action="compute:predictive"]')?.focus();
+      },
     );
   }
   if (op === "storage") {

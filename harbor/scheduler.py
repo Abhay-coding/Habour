@@ -15,7 +15,7 @@ import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-from harbor import care, maintenance, playback
+from harbor import care, maintenance, playback, predictive
 from harbor.engine import write
 from harbor.storage import linked
 from harbor.workers import REMOTE, Pool, release
@@ -151,6 +151,7 @@ class Scheduler:
         self.metrics = {}
         self.disk_report = {}
         self.next_disk_check = self.next_cleanup = 0
+        self.cleanup_wait = None
         self.care = care.Care()
         self.hardware = None
         self.state.setdefault("care", True)
@@ -180,12 +181,52 @@ class Scheduler:
             ]
         write(self.file, self.state)
 
-    def view(self, owner=True):
+    def history(self):
         with self.lock:
-            history = [
+            return [
                 json.loads(row[0])
                 for row in self.db.execute("SELECT data FROM samples ORDER BY at")
             ]
+
+    def maintenance_plan(self, now, history=None):
+        with self.lock:
+            if not self.state.get("predictive", True):
+                return dict(
+                    enabled=False, status="Off", ready=True, risk=None, window=None
+                )
+            prefs = self.state["prefs"]
+            window, risk = predictive.outlook(
+                self.history() if history is None else history, prefs, now
+            )
+            m = self.metrics
+            reason = self.care.reason
+            if not m or m["at"] > now or m.get("offline") or m.get("unreadable"):
+                reason = "Waiting for fresh host metrics"
+            reason = reason or blocked(prefs, m, now)
+            if self.playing > now or any(j["state"] == "Running" for j in self.jobs):
+                reason = "Waiting for playback or jobs to finish"
+            if not reason and not predictive.idle(m, prefs):
+                reason = "Waiting for lower load"
+            overdue = self.cleanup_wait is not None and now - self.cleanup_wait >= DAY
+            if not reason and window and window > now and not overdue:
+                reason = "Waiting for the next idle window"
+            status = reason or ("Idle now" if window else "Learning · using live load")
+            if not self.state.get("cleanCache", True):
+                status = "Cache cleanup off"
+            elif now < self.next_cleanup:
+                status = "Next check scheduled"
+            return dict(
+                enabled=True,
+                status=status,
+                ready=not reason,
+                window=window,
+                risk=risk,
+                check=self.next_cleanup,
+            )
+
+    def view(self, owner=True):
+        with self.lock:
+            history = self.history()
             jobs = [
                 {
                     k: v
@@ -215,6 +256,7 @@ class Scheduler:
                 samples=len(history),
                 **(
                     dict(
+                        predictive=self.maintenance_plan(time.time(), history),
                         storage=dict(
                             health=maintenance.disk_state(
                                 self.disk_report, time.time()
@@ -328,6 +370,12 @@ class Scheduler:
         with self.lock:
             self.observe(m, now)
             if now - self.last >= 300:
+                m = dict(
+                    m,
+                    playing=self.playing > now,
+                    focus=self.state["prefs"]["focus"],
+                    working=any(j["state"] == "Running" for j in self.jobs),
+                )
                 self.last = now
                 with self.db:
                     self.db.execute(
