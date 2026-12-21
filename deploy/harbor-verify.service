@@ -1,0 +1,18 @@
+[Unit]
+Description=Check the latest Harbor backup during idle time
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=harbor
+Group=harbor
+WorkingDirectory=/opt/harbor
+Environment=HARBOR_HOME=/var/lib/harbor
+EnvironmentFile=-/etc/harbor.env
+EnvironmentFile=/etc/harbor-backup.env
+ExecStart=/usr/bin/flock -n -E 0 /var/lib/harbor/backup.lock /opt/harbor/venv/bin/python -m harbor.backup scheduled
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true

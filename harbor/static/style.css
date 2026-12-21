@@ -888,3 +888,20 @@ video {
   overflow: hidden;
   padding: 0 8px;
 }
+
+.health-score, .health-summary strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.health-summary {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+}
+.health-summary + h3 { margin-top: 20px; }
+.health-summary strong { font-size: 1.4rem; }
+.health-summary b { text-align: right; }
+.health-summary meter { width: 100%; height: 14px; }
+.health-summary meter::-webkit-meter-bar { background: var(--line); border: 0; }
+.health-summary meter::-webkit-meter-optimum-value { background: var(--blue); }

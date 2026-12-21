@@ -21,7 +21,7 @@ from harbor import network, startup, watchdog
 from harbor.server import create_app
 from harbor.worker import Denied, Worker
 
-VERSION = "0.2.11"
+VERSION = "0.2.12-preview"
 BG = "#101516"
 PANEL = "#20292b"
 TEXT = "#f2f8f6"
@@ -511,6 +511,11 @@ class Desktop:
 
 
 def main():
+    if "--verify-due" in sys.argv:
+        from harbor.backup import scheduled
+
+        scheduled(data_home())
+        return
     if "--login" in sys.argv and (
         not standard_install() or not startup.configured(data_home())
     ):

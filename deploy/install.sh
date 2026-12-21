@@ -35,8 +35,10 @@ else
   switch_release "$stage/harbor.service"
 fi
 if [ "${1:-}" != rollback ]; then
-  sed "s|/opt/harbor|$stage|g" deploy/harbor-backup.service > "$stage/harbor-backup.service"
-  install -m 644 "$stage/harbor-backup.service" deploy/harbor-backup.timer /etc/systemd/system/
+  for job in harbor-backup harbor-verify; do
+    sed "s|/opt/harbor|$stage|g" "deploy/$job.service" > "$stage/$job.service"
+    install -m 644 "$stage/$job.service" "deploy/$job.timer" /etc/systemd/system/
+  done
   systemctl daemon-reload
 fi
 systemctl enable harbor

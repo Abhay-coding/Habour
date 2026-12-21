@@ -162,7 +162,7 @@ def hardware_trends(q, now, history):
     }
 
 
-def alerts(q, now):
+def alerts(q, now, window=None):
     issues = {}
     state = disk_state(q.disk_report, now)
     if state == "Needs attention":
@@ -176,11 +176,25 @@ def alerts(q, now):
     with q.lock:
         history = q.history()
         plan = q.maintenance_plan(now, history)
+        risk = plan["risk"]
+        if not plan["enabled"] or not q.state["care"]:
+            q.reserve_until = 0
+        elif risk and 0 < risk["at"] - now <= 1800 and 0 <= now - q.last <= 600:
+            q.reserve_until = risk["at"] + 3600
+        if window is not None:
+            window["ready"] = bool(
+                plan["enabled"]
+                and plan["ready"]
+                and q.reserve_until <= now
+                and q.care.limit != "Approaching heat limit"
+                and state != "Needs attention"
+                and not plan["trends"]["disk"]["warning"]
+                and (not risk or risk["at"] - now > 3600)
+            )
         for key, trend in plan.get("trends", {}).items():
             if trend["warning"]:
                 issues["trend-" + key] = trend["text"]
     if 0 <= now - q.last <= 600:
-        risk = plan["risk"]
         if risk and 0 < risk["at"] - now <= 3600:
             hour = time.strftime("%H:%M", time.localtime(risk["at"]))
             issues["predicted-load"] = (

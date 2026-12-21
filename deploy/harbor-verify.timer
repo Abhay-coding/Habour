@@ -1,0 +1,9 @@
+[Unit]
+Description=Look for an idle Harbor backup verification window
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=15min
+
+[Install]
+WantedBy=timers.target

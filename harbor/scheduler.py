@@ -152,6 +152,7 @@ class Scheduler:
         self.disk_report = {}
         self.next_disk_check = self.next_cleanup = 0
         self.cleanup_wait = None
+        self.reserve_until = 0
         self.care = care.Care()
         self.hardware = None
         self.state.setdefault("care", True)
@@ -397,6 +398,13 @@ class Scheduler:
             if m.get("offline"):
                 self.scanner = None
             event = self.care.update(m, self.state["prefs"], now, self.state["care"])
+            if (
+                self.state["care"]
+                and self.state.get("predictive", True)
+                and self.reserve_until > now
+                and not self.care.limit
+            ):
+                self.care.limit = "Reserving capacity for a busy hour"
             if event:
                 self.save(event)
 

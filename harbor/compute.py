@@ -8,7 +8,7 @@ import time
 from flask import abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from harbor import backup, laptop, playback, watchdog
+from harbor import health, laptop, playback, watchdog
 from harbor.scheduler import Scheduler, settings
 from harbor.workers import register_workers
 
@@ -27,12 +27,9 @@ def register_compute(app, base, guard, state, identity, library, metrics):
     @app.get("/api/v1/compute")
     def compute_overview():
         owner()
-        result = q.view()
-        result["network"] = app.config["NETWORK"]
-        report = backup.status(base)
-        result["storage"]["backup"] = {
-            k: report.get(k) for k in ("status", "verified", "recheck", "checked")
-        }
+        with guard:
+            incidents = set(state.get("incidents", {}))
+        result = health.overview(q, base, app.config["NETWORK"], incidents)
         if app.config.get("WATCHDOG"):
             result["care"]["watchdog"] = True
             result["events"] = sorted(

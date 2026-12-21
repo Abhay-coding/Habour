@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
@@ -180,7 +181,12 @@ def backup(home, approve=False, keep=30):
             write(baseline, meta["files"])
             write(
                 home / "backup.json",
-                dict(status="Verified", verified=int(time.time()), snapshot=snap),
+                dict(
+                    status="Verified",
+                    verified=int(time.time()),
+                    snapshot=snap,
+                    restoreBytes=summary.get("total_bytes_processed"),
+                ),
             )
             return True
     except Exception:
@@ -213,10 +219,77 @@ def verify_latest(home):
         )
 
 
+DAY = 86400
+
+
+def schedule_status(home, now):
+    try:
+        info = json.loads((home / "backup-schedule.json").read_text("utf8"))
+        if not isinstance(info, dict) or type(info.get("at")) is not int:
+            raise ValueError
+        if now - info["at"] > DAY or info["at"] > now:
+            info["status"] = "Scheduler not reporting"
+        return info
+    except (ValueError, OSError):
+        return {"status": "Scheduler not detected"}
+
+
+def scheduled(home):
+    """Called by the independent verification timer. Never change retention."""
+    now = int(time.time())
+    report = status(home)
+    prior = schedule_status(home, now)
+    due = prior.get("due", 0)
+    if type(due) is not int or due > now + 7 * DAY:
+        due = 0
+
+    def note(message, next_check=due):
+        write(
+            home / "backup-schedule.json",
+            {"at": int(time.time()), "status": message, "due": next_check},
+        )
+        return message
+
+    if os.getenv("HARBOR_MOUNT") or report["status"] not in (
+        "Verified",
+        "Backup overdue",
+    ):
+        return note("Waiting for a completed backup")
+    if now < due:
+        return note(
+            "Retry scheduled"
+            if prior.get("status") in ("Failed", "Retry scheduled", "Checking")
+            else "Scheduled"
+        )
+    size = report.get("restoreBytes")
+    if type(size) is not int or size <= 0:
+        return note("Waiting for a backup with size data")
+    try:
+        window = json.loads((home / "backup-window.json").read_text("utf8"))
+    except (OSError, ValueError):
+        window = {}
+    if (
+        not isinstance(window, dict)
+        or type(window.get("at")) is not int
+        or not 0 <= now - window["at"] <= 90
+        or window.get("ready") is not True
+    ):
+        return note("Waiting for an idle server")
+    if shutil.disk_usage(tempfile.gettempdir()).free < size * 1.2 + 1024**3:
+        return note("Insufficient temporary space")
+    note("Checking", now + DAY)
+    try:
+        verify_latest(home)
+    except Exception:
+        note("Failed", int(time.time()) + DAY)
+        raise
+    return note("Passed", int(time.time()) + 7 * DAY)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "action", choices=["run", "verify", "list", "preview", "restore"]
+        "action", choices=["run", "scheduled", "verify", "list", "preview", "restore"]
     )
     parser.add_argument(
         "--home", type=Path, default=Path(os.getenv("HARBOR_HOME", ".harbor"))
@@ -232,6 +305,8 @@ def main():
     if args.action == "run":
         if not backup(args.home, args.approve_bulk, args.keep):
             raise SystemExit("Review bulk changes before using --approve-bulk")
+    elif args.action == "scheduled":
+        print(scheduled(args.home))
     elif args.action == "verify":
         verify_latest(args.home)
         print("Restored files and repository verified")

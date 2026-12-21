@@ -42,7 +42,13 @@ def phone(client, monkeypatch):
 
 def test_phone_scope(client, phone, monkeypatch):
     engine = client.application.extensions["engine"]
-    assert "catalog" not in phone.get("/api/v1/manage").json
+    summary = phone.get("/api/v1/manage").json
+    assert "catalog" not in summary
+    assert set(summary["health"]) == {"score", "status"}
+    assert (
+        summary["health"]["score"]
+        == client.get("/api/v1/compute").json["health"]["score"]
+    )
     assert manage(phone, "install").status_code == 403
     assert manage(phone, "terminal").status_code == 403
     engine.enabled = True

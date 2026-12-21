@@ -11,10 +11,10 @@ import psutil
 from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
-from harbor import maintenance, network
+from harbor import health, maintenance, network
 from harbor.backup import status as backup_status
 from harbor.catalog import require
-from harbor.engine import Engine
+from harbor.engine import Engine, write
 from harbor.recovery import interrupt, recover
 
 
@@ -76,7 +76,15 @@ def register(app, base, state, guard, identity, token, save, library):
         with guard:
             owner = authorize()
         result = engine.overview(owner)
-        result["compute"] = app.extensions["compute"].view(False)
+        queue = app.extensions["compute"]
+        result["compute"] = queue.view(False)
+        if not owner:
+            with guard:
+                incidents = set(state["incidents"])
+            score = health.overview(queue, base, app.config["NETWORK"], incidents)[
+                "health"
+            ]
+            result["health"] = {k: score[k] for k in ("score", "status")}
         with guard:
             authorize()
             if limited():
@@ -256,7 +264,13 @@ def register(app, base, state, guard, identity, token, save, library):
                 maintenance.inspect(queue, now)
             except OSError:
                 problems["cache"] = "Storage maintenance deferred"
-        problems.update(maintenance.alerts(queue, now))
+        window = {"at": int(now)}
+        problems.update(maintenance.alerts(queue, now, window))
+        if app.config["MONITOR"] and state["name"] and report.get("snapshot"):
+            try:
+                write(base / "backup-window.json", window)
+            except OSError:
+                problems["backup-window"] = "Could not schedule an idle backup check"
         with queue.lock:
             for key, message in queue.care.issues.items():
                 if key not in ("power", "memory", "space"):

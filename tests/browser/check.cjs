@@ -273,6 +273,14 @@ const { chromium } = require("playwright");
       await p.locator('[data-action="compute:network"]').click();
       await p.getByText(/Windows reconnect attempts/).waitFor();
       await click("Close");
+      await p.locator('[data-action="compute:health"]').click();
+      await p.getByText(/Only the largest deduction/).waitFor();
+      await p.locator("dialog").screenshot({path:"test-results/health360.png"});
+      if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+        throw Error("Server health overflow");
+      await p.locator('dialog [data-action="compute:storage"]').click();
+      await p.getByText("Automatic restore check", {exact:true}).waitFor();
+      await click("Close");
       const predictive = p.locator('[data-action="compute:predictive"]');
       await predictive.click();
       const prediction = p.getByLabel("Use predictive maintenance");

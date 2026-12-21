@@ -18,6 +18,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes require Docker management.
 
+**Source preview v0.2.12** adds [preventive maintenance and a health score](docs/cloud.md#preventive-maintenance-and-server-health) in **Activity → Server health** and on paired phones with controls enabled. [Enable scheduled restore checks](docs/cloud.md#automatic-restore-checks) separately after configuring restic. The v0.2.11 EXE above predates these additions.
+
 ## Server care in v0.2.7
 
 Open **Activity → Server care** as the owner. Automatic recovery is enabled by default while Harbor is running. Check **Activity → Preferences** to adjust memory and temperature limits. The status panel reports unavailable sensors explicitly. A laptop without a temperature reading cannot trigger temperature-based protection.

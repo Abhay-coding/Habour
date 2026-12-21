@@ -264,6 +264,12 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
           <Button label="Refresh controls" action={refresh} />
           {status && (
             <>
+              {status.health && (
+                <Text style={text}>
+                  Server health · {status.health.score == null ? "—" : status.health.score + "/100"}
+                  {" · "}{status.health.status}
+                </Text>
+              )}
               <Button
                 label={p.alerts ? "Disable push alerts" : "Enable push alerts"}
                 action={async () => {

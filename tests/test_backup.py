@@ -6,7 +6,15 @@ import time
 
 import pytest
 
-from harbor.backup import backup, restore, snapshots, status, suspicious, verify_latest
+from harbor.backup import (
+    backup,
+    restore,
+    scheduled,
+    snapshots,
+    status,
+    suspicious,
+    verify_latest,
+)
 from harbor.restore import wizard
 
 
@@ -37,6 +45,12 @@ def test_encrypted_roundtrip(tmp_path, monkeypatch):
         (library / str(i)).write_text("before")
     assert backup(home)
     original = status(home)["snapshot"]
+    assert scheduled(home) == "Waiting for an idle server"
+    (home / "backup-window.json").write_text(
+        json.dumps({"at": int(time.time()), "ready": True})
+    )
+    assert scheduled(home) == "Passed"
+    assert scheduled(home) == "Scheduled"
     verify_latest(home)
     assert status(home)["recheck"] == "Passed"
     assert snapshots()[0]["id"] == original

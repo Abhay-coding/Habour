@@ -75,3 +75,30 @@ Check **Activity → Predictive maintenance**. These warnings use the existing i
 - **Drives** · Harbor flags at least 90% reported wear, pending sectors, or an increase in uncorrected errors, NVMe media errors or reallocated sectors. A rise stays flagged for seven days while reports remain fresh. Counter comparisons need a stable drive identifier. Harbor stores a hash of that identifier and the most recent counters locally. Verify independent backups if warned. A drive can fail without warning, and these signals cannot predict a failure date.
 - **Coverage** · Windows queries [storage reliability counters](https://learn.microsoft.com/en-us/powershell/module/storage/get-storagereliabilitycounter) when permitted. Basic health can still work without them. On Linux refresh the SMART report with the updated helper. Missing sensor fields remain unknown.
 - **Battery** · Windows full charge capacity is measured relative to design capacity. Harbor compares the median of the first three and last three daily readings in its rolling 14-day history, using each UTC day's median. It needs at least six sampled dates spanning seven days. A drop of five percentage points triggers a warning. A changed design capacity or falling cycle count resets the comparison. Recalibration can affect the result.
+
+## Preventive maintenance and server health
+
+In the v0.2.12 source preview, open **Activity → Server health**. Select a finding to open its related controls. Phones with control access receive the same number and status. The score starts at 100 and subtracts the largest applicable deduction per category. It summarizes observed conditions and cannot predict uptime or guarantee that a backup will restore.
+
+| Category | Deductions |
+| --- | --- |
+| Storage | 30 for a missing library or drive warning, 20 for low space, 15 for a forecast of seven days or less |
+| Host | 25 for overheating, 20 for low battery, 10 for memory pressure or battery decline |
+| Backup | 25 for a failed restore check, 20 for overdue or unsuccessful backups, 15 for no setup, 10 for a verification scheduler problem |
+| Services | 10 for Docker outages, managed app incidents or recovery limits |
+| Network | 10 for a private access outage |
+
+Critical findings always show **Needs attention**. Missing temperature or drive readings are listed separately. Host readings older than 20 seconds or unavailable host metrics suppress the number.
+
+With **Server care** and **Predictive maintenance** enabled, Harbor reserves capacity up to 30 minutes before a recurring busy hour and through that hour. Indexing uses batches of 16 files instead of 64 and new local video conversions use one encoding thread. Existing conversions keep running. Live safeguards still apply.
+
+## Automatic restore checks
+
+This is an optional, independent check of the latest verified internal Library backup. Set up the existing daily restic backup first. Complete one backup using the updated code so Harbor knows how much temporary space to reserve. Keep repository credentials in the backup job environment. The dashboard never needs them.
+
+- **Linux** · Rerun the installer to stage both units. After configuring `/etc/harbor-backup.env`, enable the separate timer with `sudo systemctl enable --now harbor-verify.timer`. Inspect `journalctl -u harbor-verify.service`. The daily job and the verification timer share a lock. To stop scheduled checks, use `sudo systemctl disable --now harbor-verify.timer`.
+- **Windows** · In Task Scheduler, run `python -m harbor.backup scheduled --home "PATH_TO_HARBOR_DATA"` from the source checkout every 15 minutes with the backup account, its Python environment and restic on PATH. A Windows build of this preview also accepts `Harbor.exe --verify-due` using the desktop data directory or HARBOR_HOME. Prevent overlapping tasks and keep this schedule outside the daily backup window. The published v0.2.11 EXE does not include this switch.
+
+The timer looks for a recent idle signal from a running Harbor server with predictive maintenance enabled. Playback, active local jobs, battery power, heat, drive warnings and forecast pressure can defer a start. Conditions are sampled before starting. An ongoing restore runs to completion. Allow protected temporary storage for plaintext files with at least 120% of the recorded backup size plus 1 GiB free.
+
+Harbor checks the restored kit and saved inventory, then runs the repository check. It never restores over the live Library, prunes snapshots or advances the original backup date during this task. A pass schedules the next check in seven days. A failure triggers a restore incident for the snapshot and puts retries on hold for one day. Review progress under **Activity → Storage care**.

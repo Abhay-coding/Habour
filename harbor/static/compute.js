@@ -54,6 +54,13 @@ async function loadCompute(force = false) {
     const completed = s.jobs.filter((j) => !waiting.includes(j));
     target.innerHTML =
       row(
+        "compute:health",
+        "activity",
+        "Server health",
+        s.health.status + (s.health.findings.length ? " · " + s.health.findings.length + " to review" : ""),
+        '<strong class="health-score">' + (s.health.score == null ? "—" : s.health.score + "/100") + "</strong>",
+      ) +
+      row(
         "compute:care",
         "heart-pulse",
         "Server care",
@@ -229,6 +236,25 @@ async function computeAction(key) {
       computeButton("care", "Server care", "heart-pulse", "primary")
     );
   }
+  if (op === "health") {
+    const { health, care } = await api("compute");
+    const score = health.score;
+    return dialog(
+      "Server health",
+      '<section class="health-summary"><div class="between"><strong>' +
+        (score == null ? "—" : score + "/100") + "</strong><b>" + esc(health.status) +
+        "</b></div>" +
+        (score == null ? "" : '<meter aria-label="Health score" min="0" max="100" value="' + score + '"></meter>') +
+        "</section>" +
+        (health.findings.length ? "<h3>What to review</h3>" + health.findings.map((f) =>
+          row("compute:" + f.action, f.critical ? "alert-triangle" : "activity",
+            f.area, f.message, score == null ? "" : "<bdi>−" + f.loss + "</bdi>")
+        ).join("") : "") +
+        (care.limit ? "<p>Reduced load · " + esc(care.limit) + "</p>" : "") +
+        (health.unknown.length ? "<p>Unavailable · " + esc(health.unknown.join(", ")) + "</p>" : "") +
+        "<small>Only the largest deduction in each category counts. Missing sensors are excluded. A critical warning always needs attention.</small>"
+    );
+  }
   if (op === "predictive") {
     const { predictive: plan } = await api("compute");
     const { risk, window, check: next } = plan;
@@ -249,7 +275,7 @@ async function computeAction(key) {
             (item.warning ? " · Check now" : "") + "</b><br>" + esc(item.text) + "</p>";
         }).join("") : "") +
         check("enabled", "Use predictive maintenance", plan.enabled) +
-        "<p>Harbor warns about hardware trends and busy hours. It checks live load before cleaning the playback cache. Turning this off restores hourly checks.</p>" +
+        "<p>Harbor warns about hardware trends and reserves capacity before busy hours. Turning this off pauses scheduled restore checks and returns cache cleanup to hourly checks.</p>" +
         "<p>Manage cleanup separately in Storage care.</p>",
       "Save maintenance",
       async (data) => {
@@ -262,7 +288,7 @@ async function computeAction(key) {
   }
   if (op === "storage") {
     const { storage, forecast } = await api("compute");
-    const { backup, last } = storage;
+    const { backup, last, schedule } = storage;
     const warning = forecast.days != null && forecast.days <= 7;
     return dialog(
       "Storage care",
@@ -275,6 +301,9 @@ async function computeAction(key) {
         (backup.verified ? " · " + date(backup.verified) : "") +
         (backup.recheck ? "<br>Restore check · " + esc(backup.recheck) +
           (backup.checked ? " · " + date(backup.checked) : "") : "") +
+        "</p>" +
+        "<p><b>Automatic restore check</b><br>" + esc(schedule.status) +
+        (schedule.due > Date.now() / 1000 ? "<br>Next eligible · " + date(schedule.due) : "") +
         "</p>" +
         check("enabled", "Clean unused playback copies", storage.cleanup) +
         "<p>Remove copies unused for seven days, or one day when the cache drive is 90% full. Harbor keeps originals and skips missing or changed sources.</p>" +
