@@ -27,7 +27,7 @@ Enable **Activity → Recovery** for an individual running Harbor-managed contai
 
 Harbor checks roughly once per minute. It waits at least 1, 2 and 4 minutes before successive attempts, checking declared dependencies, named volumes and library availability first. It checks health again after a restart. Three failed attempts trigger an Activity warning and a server incident. Paired phones with alerts enabled can receive the incident. Five minutes of observed health reset the consecutive failure count.
 
-### Restart limits in v0.2.10-preview
+### Restart limits in v0.2.11
 
 Harbor tries one automatic restart per monitoring pass, starting with the eligible container that has waited longest past its retry time. A service waiting for dependencies does not consume the restart slot. A manual stop or an unverifiable container clears a pending retry.
 

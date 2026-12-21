@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.9/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.9)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.11/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.11)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -14,9 +14,9 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.9** adds [drive and battery warnings](docs/cloud.md#hardware-trends-in-v029) and [automatic redistribution of approved videos](docs/workers.md#scheduling-and-recovery).
 
-**Source preview v0.2.10** staggers [Docker recovery](docs/compute.md#restart-limits-in-v0210-preview) and limits repeated restarts. Open **Activity → Recovery** to check an opted-in service. The Windows v0.2.9 download above predates these changes.
+**Harbor v0.2.11** staggers [Docker recovery](docs/compute.md#restart-limits-in-v0211) and limits repeated restarts. Open **Activity → Recovery** to check an opted-in service.
 
-**Source preview v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes are on `main` and require Docker management.
+**Harbor v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes require Docker management.
 
 ## Server care in v0.2.7
 
