@@ -1,6 +1,6 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.11). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.14). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Create your owner account in the browser and save the recovery key somewhere safe. If the browser stays closed, choose **Open dashboard**.
 
@@ -59,3 +59,7 @@ Open **Activity → Private access** to see the most recent connection check and
 Turn off **Activity → Server care → Automatic recovery** to keep monitoring without restarting Serve. A manually configured HARBOR_URL is checked from the server only. For reverse proxies, preserve the X-Harbor-Instance response header on /api/v1/status. Local checks cannot measure every phone's connection.
 
 In the native phone app, expand a paired server and choose **Enable connection alerts**. Local notifications use the phone's network and need notification permission. After three missed checks spanning at least 30 seconds, the phone sends one alert and then a recovery notice when reachable again. It skips failures while the phone reports no network. Quiet hours, when enabled, use the phone clock for these alerts. Background checks use the public status route without credentials. Their timing depends on the phone OS. Foreground checks run about every 15 seconds. Removing a profile stops its checks.
+
+## Adaptive scheduling in v0.2.14
+
+Open **Activity → Self-healing center** to review learned hours, check forecast accuracy or reset predictions. Keep the server running for readings to accumulate. Daily search refreshes require one-time approval under **Maintenance routines**. Scheduled restic checks need a [separate backup task](cloud.md#automatic-restore-checks).

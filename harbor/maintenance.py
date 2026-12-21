@@ -11,7 +11,7 @@ from pathlib import Path
 
 from werkzeug.exceptions import HTTPException
 
-from harbor import laptop, playback, predictive
+from harbor import laptop, learning, playback, predictive
 from harbor.storage import linked
 
 DAY = 86400
@@ -175,7 +175,10 @@ def alerts(q, now, window=None):
         )
     with q.lock:
         history = q.history()
-        plan = q.maintenance_plan(now, history)
+        model = q.state.setdefault("learning", {})
+        changed = learning.settle(model, history, now)
+        capture = {}
+        plan = q.maintenance_plan(now, history, capture)
         risk = plan["risk"]
         if not plan["enabled"] or not q.state["care"]:
             q.reserve_until = 0
@@ -189,6 +192,16 @@ def alerts(q, now, window=None):
             and 0 <= now - q.last <= 600
         ):
             q.reserve_until = max(q.reserve_until, routine["at"] + 3600)
+        if capture and 0 < capture["at"] - now <= 1800 and 0 <= now - q.last <= 600:
+            changed |= learning.record(
+                model,
+                capture["at"],
+                capture["expected"],
+                q.state["prefs"],
+                q.reserve_until > capture["at"],
+            )
+        if changed:
+            q.save()
         if window is not None:
             window["ready"] = bool(
                 plan["enabled"]

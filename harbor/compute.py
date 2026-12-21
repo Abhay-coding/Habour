@@ -93,6 +93,13 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             if not isinstance(d.get("q"), str):
                 abort(400)
             return jsonify(results=q.search(d["q"]))
+        elif op == "reset-learning":
+            if d.get("confirm") is not True:
+                abort(400)
+            with q.lock:
+                q.state["learning"] = {"reset": time.time()}
+                q.reserve_until = 0
+                q.save("Usage predictions reset")
         elif op == "routines":
             if any(type(d.get(k)) is not bool for k in ("index", "energy")):
                 abort(400)
@@ -113,6 +120,9 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                 abort(400)
             with q.lock:
                 q.state["predictive"] = d["enabled"]
+                if not d["enabled"]:
+                    q.state.get("learning", {}).pop("pending", None)
+                    q.reserve_until = 0
                 q.cleanup_wait = None
                 q.save(
                     "Predictive maintenance "

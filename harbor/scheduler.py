@@ -15,7 +15,7 @@ import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-from harbor import care, maintenance, playback, predictive
+from harbor import care, learning, maintenance, playback, predictive
 from harbor.engine import write
 from harbor.storage import linked
 from harbor.workers import REMOTE, Pool, release
@@ -194,7 +194,7 @@ class Scheduler:
                 for row in self.db.execute("SELECT data FROM samples ORDER BY at")
             ]
 
-    def maintenance_plan(self, now, history=None):
+    def maintenance_plan(self, now, history=None, capture=None):
         with self.lock:
             if not self.state.get("predictive", True):
                 return dict(
@@ -203,7 +203,9 @@ class Scheduler:
             prefs = self.state["prefs"]
             if history is None:
                 history = self.history()
-            window, risk, routine = predictive.schedule(history, prefs, now)
+            window, risk, routine = predictive.schedule(
+                history, prefs, now, self.state.get("learning"), capture
+            )
             m = self.metrics
             reason = self.care.reason
             if not m or m["at"] > now or m.get("offline") or m.get("unreadable"):
@@ -268,6 +270,9 @@ class Scheduler:
                 **(
                     dict(
                         routines={
+                            "feedback": learning.summary(
+                                self.state.get("learning", {}), time.time()
+                            ),
                             "index": self.state.get("dailyIndex", False),
                             "energy": self.state.get("energy", True),
                             "reserved": self.reserve_until

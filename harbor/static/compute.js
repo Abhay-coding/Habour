@@ -259,6 +259,9 @@ async function computeAction(key) {
       "</p><small>Next idle window · " +
       (predictive.window ? date(predictive.window) : "No prediction") + "</small></section>" +
       "<p><b>Usage pattern</b><br>" + pattern + "</p>" +
+      row("compute:learning", "activity", "Prediction accuracy",
+        routines.feedback.accuracy == null ? "Waiting for completed forecasts" :
+          routines.feedback.accuracy + "% matched · Last 14 days") +
       row("compute:routines", "sliders-horizontal", "Maintenance routines",
         "Daily index " + (routines.index ? "on" : "off") + " · " +
         (routines.energy ? "Energy-aware placement" : "Fastest placement")) +
@@ -269,6 +272,38 @@ async function computeAction(key) {
       row("compute:predictive", "activity", "Predictive maintenance", predictive.status) +
       row("compute:care", "server", "Server care", care.enabled ? "Automatic" : "Basic")
     );
+  }
+  if (op === "learning") {
+    const { routines, predictive } = await api("compute");
+    const f = routines.feedback;
+    const total = f.hits + f.misses;
+    return dialog(
+      "Prediction accuracy",
+      '<section class="health-summary"><strong>' +
+        (total ? f.accuracy + "% matched" : "Learning your routine") +
+        "</strong><p>" + (total ? f.hits + " of " + total + " predictions matched observed use." :
+          "No completed forecasts with enough readings yet.") +
+        "</p><small>Last 14 days · " + (predictive.enabled ? "Learning on this server" : "Learning paused") +
+        "</small></section>" +
+        "<p>Unconfirmed predictions · " + f.misses +
+        "<br>Unexpected activity · " + f.surprises +
+        "<br>Unused reservations · " + f.unused +
+        "<br>Incomplete hours skipped · " + f.skipped +
+        "<br>Patterns paused · " + f.muted + "</p>" +
+        "<p>Harbor checks playback, focus and resource demand separately. Two misses pause a pattern for that hour. Two matching days bring it back.</p>" +
+        '<div class="tools">' + computeButton("center", "Back", "arrow-left") +
+        computeButton("reset-learning", "Reset learning", "refresh-cw") + "</div>"
+    );
+  }
+  if (op === "reset-learning") {
+    return dialog("Reset learning?",
+      "<p>Harbor will forget past predictions and learn from new readings. Daily reports, safety limits and backup history stay intact.</p>",
+      "Confirm reset", async () => {
+        await computePost("reset-learning", { confirm: true });
+        modal.close();
+        await loadCompute(true);
+        await computeAction("learning");
+      });
   }
   if (op === "routines") {
     const { routines, predictive, care } = await api("compute");

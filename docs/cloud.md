@@ -60,7 +60,7 @@ In a trusted terminal with the same restic configuration as the backup job, run 
 
 Open **Activity → Predictive maintenance** as the owner. Harbor enables this by default. Turning it off stops the forecast alerts and restores hourly cache checks. **Storage care** controls whether cleanup is allowed at all.
 
-Harbor groups five-minute readings by hour on the server clock over the last 14 days. An hour needs six readings on each of at least two dates. A pattern must repeat on at least two dates and two thirds of qualifying dates. The [source preview](compute.md#self-healing-center) separates weekday and weekend habits and limits comparisons to five recent matching dates.
+Harbor groups five-minute readings by hour on the server clock over the last 14 days. An hour needs six readings on each of at least two dates. A pattern must repeat on at least two dates and two thirds of qualifying dates. The [Self-healing center](compute.md#self-healing-center) separates weekday and weekend habits and limits comparisons to five recent matching dates.
 
 - **Busy hours** have a CPU, memory or GPU reading at or above the corresponding preference in at least half the slots for that resource. The existing alert channel warns up to an hour ahead. A forecast is an estimate, and never stops jobs.
 - **Idle hours** have at least 75% idle readings. CPU and available GPU readings must be below 35%, memory below 80%, and any stricter owner limits apply. Recorded playback, local jobs, battery use, focus mode, protected apps and excessive heat exclude a reading.
@@ -78,7 +78,7 @@ Check **Activity → Predictive maintenance**. These warnings use the existing i
 
 ## Preventive maintenance and server health
 
-In the v0.2.12 source preview, open **Activity → Server health**. Select a finding to open its related controls. Phones with control access receive the same number and status. The score starts at 100 and subtracts the largest applicable deduction per category. It summarizes observed conditions and cannot predict uptime or guarantee that a backup will restore.
+Open **Activity → Server health**. Select a finding to open its related controls. Phones with control access receive the same number and status. The score starts at 100 and subtracts the largest applicable deduction per category. It summarizes observed conditions and cannot predict uptime or guarantee that a backup will restore.
 
 | Category | Deductions |
 | --- | --- |
@@ -97,7 +97,7 @@ With **Server care** and **Predictive maintenance** enabled, Harbor reserves cap
 This is an optional, independent check of the latest verified internal Library backup. Set up the existing daily restic backup first. Complete one backup using the updated code so Harbor knows how much temporary space to reserve. Keep repository credentials in the backup job environment. The dashboard never needs them.
 
 - **Linux** · Rerun the installer to stage both units. After configuring `/etc/harbor-backup.env`, enable the separate timer with `sudo systemctl enable --now harbor-verify.timer`. Inspect `journalctl -u harbor-verify.service`. The daily job and the verification timer share a lock. To stop scheduled checks, use `sudo systemctl disable --now harbor-verify.timer`.
-- **Windows** · In Task Scheduler, run `python -m harbor.backup scheduled --home "PATH_TO_HARBOR_DATA"` from the source checkout every 15 minutes with the backup account, its Python environment and restic on PATH. A Windows build of this preview also accepts `Harbor.exe --verify-due` using the desktop data directory or HARBOR_HOME. Prevent overlapping tasks and keep this schedule outside the daily backup window. The published v0.2.11 EXE does not include this switch.
+- **Windows** · In Task Scheduler, run `python -m harbor.backup scheduled --home "PATH_TO_HARBOR_DATA"` from the source checkout every 15 minutes with the backup account, its Python environment and restic on PATH. The v0.2.14 Windows build also accepts `Harbor.exe --verify-due` using the desktop data directory or HARBOR_HOME. Prevent overlapping tasks and keep this schedule outside the daily backup window.
 
 The timer looks for a recent idle signal from a running Harbor server with predictive maintenance enabled. Playback, active local jobs, battery power, heat, drive warnings and forecast pressure can defer a start. Conditions are sampled before starting. An ongoing restore runs to completion. Allow protected temporary storage for plaintext files with at least 120% of the recorded backup size plus 1 GiB free.
 

@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.11/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.11)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.14/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.14)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -18,9 +18,9 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes require Docker management.
 
-**Source preview v0.2.12** adds [preventive maintenance and a health score](docs/cloud.md#preventive-maintenance-and-server-health) in **Activity → Server health** and on paired phones with controls enabled. [Enable scheduled restore checks](docs/cloud.md#automatic-restore-checks) separately after configuring restic. The v0.2.11 EXE above predates these additions.
+**New in v0.2.14** · Open **Activity → Self-healing center → Prediction accuracy** to see how often Harbor predicted your routine correctly. Harbor [adapts to changing habits](docs/compute.md#learning-from-outcomes), reserves capacity before busy periods and can refresh search during idle hours.
 
-**Source preview v0.2.13** adds the [Self-healing center](docs/compute.md#self-healing-center) under Activity. Harbor learns playback and focus patterns, summarizes daily readings and can refresh search automatically while idle. See the [autonomy roadmap](ROADMAP.md#autonomy-roadmap) for the next stages.
+The release also includes [daily reports and energy-aware worker placement](docs/compute.md#self-healing-center), [server health scoring](docs/cloud.md#preventive-maintenance-and-server-health) and [optional scheduled restore checks](docs/cloud.md#automatic-restore-checks). See the [autonomy roadmap](ROADMAP.md#autonomy-roadmap) for the next stages.
 
 ## Server care in v0.2.7
 

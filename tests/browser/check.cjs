@@ -246,6 +246,15 @@ const { chromium } = require("playwright");
         if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
           throw Error("Self-healing center overflow");
       }
+      await p.locator('dialog [data-action="compute:learning"]').click();
+      await p.getByText(/No completed forecasts/).waitFor();
+      await click("Reset learning");
+      await click("Confirm reset");
+      await p.getByText(/Learning your routine/).waitFor();
+      await p.locator("dialog").screenshot({path:"test-results/learning360.png"});
+      if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+        throw Error("Prediction accuracy overflow");
+      await click("Back");
       await p.locator('dialog [data-action="compute:routines"]').click();
       await p.getByLabel("Refresh the search index daily").check();
       await click("Save routines");

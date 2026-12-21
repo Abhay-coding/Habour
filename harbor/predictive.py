@@ -4,6 +4,8 @@ import time
 from collections import defaultdict
 from statistics import median
 
+from harbor import learning
+
 RESOURCES = ("cpu", "ram", "gpu")
 
 
@@ -65,15 +67,16 @@ def hourly_profile(dates, weekend, prefs):
     return quiet, pressure, None
 
 
-def schedule(history, prefs, now):
+def schedule(history, prefs, now, model=None, capture=None):
+    model = model or {}
+    changes = learning.adjustments(model, now)
     buckets = defaultdict(lambda: defaultdict(dict))
     for m in history:
-        if 0 <= now - m["at"] < 14 * DAY:
+        if m["at"] > model.get("reset", 0) and 0 <= now - m["at"] < 14 * DAY:
             local = time.localtime(m["at"])
             date = (*local[:3], local.tm_wday)
             buckets[local.tm_hour][date][local.tm_min // 5] = m
-    local = time.localtime(now)
-    start = int(now) - local.tm_min * 60 - local.tm_sec
+    start = learning.hour_start(now)
     window = risk = routine = None
     for offset in range(25):
         at = start + offset * 3600
@@ -85,6 +88,31 @@ def schedule(history, prefs, now):
             if len(slots) >= 6
         ]
         quiet, pressure, activity = hourly_profile(dates, target.tm_wday >= 5, prefs)
+        slot = learning.group(at)
+        for name in learning.SIGNALS:
+            mode = changes.get((slot, name))
+            if mode == "muted":
+                if activity and activity["name"] == name:
+                    activity = None
+                if name in pressure:
+                    pressure.remove(name)
+            elif mode == "learned":
+                if name.lower() in RESOURCES:
+                    if name not in pressure:
+                        pressure.append(name)
+                elif not activity:
+                    activity = {
+                        "name": name,
+                        "matches": 2,
+                        "days": 2,
+                        "group": slot.split("-")[0],
+                    }
+        if activity or pressure:
+            quiet = False
+        if capture is not None and offset == 1:
+            capture.update(
+                at=at, expected=pressure + ([activity["name"]] if activity else [])
+            )
         a, b = prefs["quietStart"], prefs["quietEnd"]
         if window is None and quiet and (hour - a) % 24 >= (b - a) % 24:
             window = max(now, at)
