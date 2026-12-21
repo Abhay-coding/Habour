@@ -17,51 +17,112 @@ def idle(m, prefs):
     )
 
 
-def patterns(history, prefs, now):
-    buckets = defaultdict(lambda: defaultdict(dict))
-    for m in history:
-        if 0 <= now - m["at"] < 14 * 86400:
-            local = time.localtime(m["at"])
-            # A restart can produce extra readings in the same five-minute slot.
-            buckets[local.tm_hour][local[:3]][local.tm_min // 5] = m
-    quiet, pressure = set(), {}
-    for hour, dates in buckets.items():
-        days = [slots.values() for slots in dates.values() if len(slots) >= 6]
-        if len(days) < 2:
-            continue
-        # Require agreement across days so a single long spike can't dominate.
-        minimum = max(2, (2 * len(days) + 2) // 3)
+def hourly_profile(dates, weekend, prefs):
+    # Fall back to the combined history until a day type has enough coverage.
+    comparable = [day for key, day in dates if (key[3] >= 5) == weekend]
+    separate = len(comparable) >= 2
+    days = (comparable if separate else [day for _, day in dates])[-5:]
+    if len(days) < 2:
+        return False, [], None
+
+    minimum = max(2, (2 * len(days) + 2) // 3)
+    quiet = (
+        sum(sum(idle(m, prefs) for m in day) >= 0.75 * len(day) for day in days)
+        >= minimum
+    )
+    pressure = []
+    for key in RESOURCES:
         if (
-            sum(sum(idle(m, prefs) for m in day) >= 0.75 * len(day) for day in days)
+            sum(
+                sum(
+                    not m.get("working") and (m.get(key) or 0) >= prefs[key]
+                    for m in day
+                )
+                >= 0.5 * len(day)
+                for day in days
+            )
             >= minimum
         ):
-            quiet.add(hour)
-        for key in RESOURCES:
-            if (
-                sum(
-                    sum((m.get(key) or 0) >= prefs[key] for m in day) >= 0.5 * len(day)
-                    for day in days
-                )
-                >= minimum
-            ):
-                pressure.setdefault(hour, []).append(key.upper())
-    return quiet, pressure
+            pressure.append(key.upper())
+    for label, keys in (
+        ("Playback", ("playing",)),
+        ("Focused work", ("focus", "busy")),
+    ):
+        hits = sum(sum(any(m.get(k) for k in keys) for m in day) >= 3 for day in days)
+        if hits >= minimum:
+            return (
+                False,
+                pressure,
+                {
+                    "name": label,
+                    "matches": hits,
+                    "days": len(days),
+                    "group": ("weekend" if weekend else "weekday")
+                    if separate
+                    else "all",
+                },
+            )
+    return quiet, pressure, None
+
+
+def schedule(history, prefs, now):
+    buckets = defaultdict(lambda: defaultdict(dict))
+    for m in history:
+        if 0 <= now - m["at"] < 14 * DAY:
+            local = time.localtime(m["at"])
+            date = (*local[:3], local.tm_wday)
+            buckets[local.tm_hour][date][local.tm_min // 5] = m
+    local = time.localtime(now)
+    start = int(now) - local.tm_min * 60 - local.tm_sec
+    window = risk = routine = None
+    for offset in range(25):
+        at = start + offset * 3600
+        target = time.localtime(at)
+        hour = target.tm_hour
+        dates = [
+            (date, slots.values())
+            for date, slots in sorted(buckets[hour].items())
+            if len(slots) >= 6
+        ]
+        quiet, pressure, activity = hourly_profile(dates, target.tm_wday >= 5, prefs)
+        a, b = prefs["quietStart"], prefs["quietEnd"]
+        if window is None and quiet and (hour - a) % 24 >= (b - a) % 24:
+            window = max(now, at)
+        if offset and risk is None and pressure:
+            risk = {"at": at, "resources": ", ".join(pressure)}
+        if activity and routine is None:
+            routine = {"at": at, **activity}
+    return window, risk, routine
 
 
 def outlook(history, prefs, now):
-    quiet, pressure = patterns(history, prefs, now)
-    local = time.localtime(now)
-    start = int(now) - local.tm_min * 60 - local.tm_sec
-    window = risk = None
-    for offset in range(25):
-        at = start + offset * 3600
-        hour = time.localtime(at).tm_hour
-        a, b = prefs["quietStart"], prefs["quietEnd"]
-        if window is None and hour in quiet and (hour - a) % 24 >= (b - a) % 24:
-            window = max(now, at)
-        if offset and risk is None and hour in pressure:
-            risk = {"at": at, "resources": ", ".join(pressure[hour])}
-    return window, risk
+    return schedule(history, prefs, now)[:2]
+
+
+def daily_reports(history, now):
+    # Summarize observed samples only. Never interpolate across downtime.
+    days = defaultdict(list)
+    for m in history:
+        if 0 <= now - m["at"] < 8 * DAY:
+            days[time.strftime("%Y-%m-%d", time.localtime(m["at"]))].append(m)
+    result = []
+    for date in sorted(days, reverse=True)[:7]:
+        rows = days[date]
+        result.append(
+            {
+                "date": date,
+                "samples": len(rows),
+                "cpu": round(sum(m["cpu"] for m in rows) / len(rows)),
+                "ram": max(m["ram"] for m in rows),
+                "temp": max(
+                    (m["temp"] for m in rows if m.get("temp") is not None), default=None
+                ),
+                "tracked": sum("limited" in m and "held" in m for m in rows),
+                "limits": sum(bool(m.get("limited")) for m in rows),
+                "holds": sum(bool(m.get("held")) for m in rows),
+            }
+        )
+    return result
 
 
 DAY = 86400

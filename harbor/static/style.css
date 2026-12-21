@@ -905,3 +905,11 @@ video {
 .health-summary meter { width: 100%; height: 14px; }
 .health-summary meter::-webkit-meter-bar { background: var(--line); border: 0; }
 .health-summary meter::-webkit-meter-optimum-value { background: var(--blue); }
+
+.daily-report {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+  font-variant-numeric: tabular-nums;
+}
+dialog .daily-report .between { margin-bottom: 6px; }
+dialog .daily-report p { margin: 4px 0; }

@@ -28,7 +28,7 @@ function jobCard(job) {
     '<article class="work"><div>' +
     icon(index ? "folder-search" : "film") +
     "<div><h3>" +
-    esc(index ? "Library indexing" : job.path) +
+    esc(index ? (job.routine ? "Daily index refresh" : "Library indexing") : job.path) +
     "</h3><small>" +
     esc(job.kind + " · " + job.state + " · " + job.reason) +
     (index ? " · " + job.count + " files" : "") +
@@ -59,6 +59,13 @@ async function loadCompute(force = false) {
         "Server health",
         s.health.status + (s.health.findings.length ? " · " + s.health.findings.length + " to review" : ""),
         '<strong class="health-score">' + (s.health.score == null ? "—" : s.health.score + "/100") + "</strong>",
+      ) +
+      row(
+        "compute:center",
+        "shield-check",
+        "Self-healing center",
+        s.routines.reserved ? "Capacity reserved · until " + date(s.routines.reserved)
+          : s.care.limit || s.care.status,
       ) +
       row(
         "compute:care",
@@ -234,6 +241,69 @@ async function computeAction(key) {
       " of 3<br>Automatic recovery · " + (care.enabled ? "On" : "Off") +
       "</p><p>Windows can reconnect private access you enabled during this session. Use the launcher to disable it or start a new session. Manually configured HTTPS addresses are monitored only.</p>" +
       computeButton("care", "Server care", "heart-pulse", "primary")
+    );
+  }
+  if (op === "center") {
+    const { routines, predictive, care, storage, rules } = await api("compute");
+    const habit = predictive.routine;
+    const pattern = habit
+      ? esc(habit.name) + " · " + date(habit.at) + "<br>" +
+        habit.matches + " of " + habit.days + " sampled " +
+        (habit.group === "all" ? "days" : esc(habit.group) + "s")
+      : predictive.enabled ? "Learning from repeated playback and focus sessions." : "Predictive maintenance is off.";
+    return dialog(
+      "Self-healing center",
+      '<section class="health-summary"><b>' + esc(care.status) +
+      '</b><p>' + esc(care.limit || "Standard workload limits") +
+      (routines.reserved ? "<br>Capacity reserved until " + date(routines.reserved) : "") +
+      "</p><small>Next idle window · " +
+      (predictive.window ? date(predictive.window) : "No prediction") + "</small></section>" +
+      "<p><b>Usage pattern</b><br>" + pattern + "</p>" +
+      row("compute:routines", "sliders-horizontal", "Maintenance routines",
+        "Daily index " + (routines.index ? "on" : "off") + " · " +
+        (routines.energy ? "Energy-aware placement" : "Fastest placement")) +
+      row("compute:reports", "activity", "Daily reports",
+        routines.reports.length + " days with readings") +
+      row("compute:storage", "hard-drive", "Backup verification", storage.schedule.status) +
+      row("compute:recovery", "heart-pulse", "Service recovery", Object.keys(rules).length + " rules enabled") +
+      row("compute:predictive", "activity", "Predictive maintenance", predictive.status) +
+      row("compute:care", "server", "Server care", care.enabled ? "Automatic" : "Basic")
+    );
+  }
+  if (op === "routines") {
+    const { routines, predictive, care } = await api("compute");
+    return dialog(
+      "Maintenance routines",
+      check("index", "Refresh the search index daily", routines.index) +
+      "<small>Runs at most once every 24 hours when idle. Pausing keeps it on hold. Cancelling turns off the routine.</small>" +
+      (care.enabled && predictive.enabled ? "" : "<p>Turn on automatic server care and predictive maintenance to run daily refreshes.</p>") +
+      (routines.lastIndex ? "<small>Last index · " + date(routines.lastIndex) + "</small>" : "") +
+      check("energy", "Prefer lower energy use", routines.energy) +
+      "<small>For automatic placement, choose the lowest estimated energy among approved computers within 15% and one minute of the fastest. High priority videos favor speed.</small>",
+      "Save routines",
+      async (data) => {
+        await computePost("routines", { index: !!data.index, energy: !!data.energy });
+        modal.close();
+        await loadCompute(true);
+        await computeAction("center");
+      },
+    );
+  }
+  if (op === "reports") {
+    const { routines } = await api("compute");
+    return dialog(
+      "Daily reports",
+      "<p>Server dates · up to seven days. Each reading is a snapshot taken about five minutes apart.</p>" +
+      (routines.reports.map((r) =>
+        '<section class="daily-report"><div class="between"><b>' + esc(r.date) +
+        "</b><small>" + r.samples + " readings</small></div>" +
+        "<p>Average CPU " + r.cpu + "% · Peak RAM " + r.ram + "%" +
+        (r.temp == null ? "" : "<br>Peak temperature " + r.temp + " °C") +
+        "</p><small>" + (r.tracked
+          ? "Of " + r.tracked + " tracked readings, " + r.limits + " showed reduced load and " + r.holds + " showed holds."
+          : "Workload tracking unavailable for these readings.") + "</small></section>"
+      ).join("") || "<p>Waiting for the first server reading.</p>") +
+      computeButton("center", "Self-healing center", "shield-check")
     );
   }
   if (op === "health") {

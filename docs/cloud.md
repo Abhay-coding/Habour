@@ -60,7 +60,7 @@ In a trusted terminal with the same restic configuration as the backup job, run 
 
 Open **Activity → Predictive maintenance** as the owner. Harbor enables this by default. Turning it off stops the forecast alerts and restores hourly cache checks. **Storage care** controls whether cleanup is allowed at all.
 
-Harbor groups five-minute readings by hour on the server clock over the last 14 days. An hour needs six readings on each of at least two dates. A pattern must repeat on at least two dates and two thirds of qualifying dates.
+Harbor groups five-minute readings by hour on the server clock over the last 14 days. An hour needs six readings on each of at least two dates. A pattern must repeat on at least two dates and two thirds of qualifying dates. The [source preview](compute.md#self-healing-center) separates weekday and weekend habits and limits comparisons to five recent matching dates.
 
 - **Busy hours** have a CPU, memory or GPU reading at or above the corresponding preference in at least half the slots for that resource. The existing alert channel warns up to an hour ahead. A forecast is an estimate, and never stops jobs.
 - **Idle hours** have at least 75% idle readings. CPU and available GPU readings must be below 35%, memory below 80%, and any stricter owner limits apply. Recorded playback, local jobs, battery use, focus mode, protected apps and excessive heat exclude a reading.

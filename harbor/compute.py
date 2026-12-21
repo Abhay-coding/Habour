@@ -93,6 +93,21 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             if not isinstance(d.get("q"), str):
                 abort(400)
             return jsonify(results=q.search(d["q"]))
+        elif op == "routines":
+            if any(type(d.get(k)) is not bool for k in ("index", "energy")):
+                abort(400)
+            with q.lock:
+                q.state["dailyIndex"] = d["index"]
+                q.state["energy"] = d["energy"]
+                if not d["index"]:
+                    for job in q.jobs:
+                        if job.get("routine") and job["state"] in (
+                            "Running",
+                            "Queued",
+                            "Waiting",
+                        ):
+                            q.control(job["id"], "cancel")
+                q.save("Maintenance routines updated")
         elif op == "predictive":
             if type(d.get("enabled")) is not bool:
                 abort(400)

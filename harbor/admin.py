@@ -12,6 +12,7 @@ from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
 from harbor import health, maintenance, network
+from harbor.backup import schedule_status
 from harbor.backup import status as backup_status
 from harbor.catalog import require
 from harbor.engine import Engine, write
@@ -266,6 +267,16 @@ def register(app, base, state, guard, identity, token, save, library):
                 problems["cache"] = "Storage maintenance deferred"
         window = {"at": int(now)}
         problems.update(maintenance.alerts(queue, now, window))
+        if app.config["MONITOR"] and state["name"] and window["ready"]:
+            checking = schedule_status(base, now)["status"] == "Checking"
+            with queue.lock:
+                if not checking:
+                    queue.refresh_if_idle(now)
+                if any(
+                    j.get("routine") and j["state"] in ("Queued", "Running", "Waiting")
+                    for j in queue.jobs
+                ):
+                    window["ready"] = False
         if app.config["MONITOR"] and state["name"] and report.get("snapshot"):
             try:
                 write(base / "backup-window.json", window)

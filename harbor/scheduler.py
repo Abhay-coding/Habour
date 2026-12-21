@@ -203,7 +203,7 @@ class Scheduler:
             prefs = self.state["prefs"]
             if history is None:
                 history = self.history()
-            window, risk = predictive.outlook(history, prefs, now)
+            window, risk, routine = predictive.schedule(history, prefs, now)
             m = self.metrics
             reason = self.care.reason
             if not m or m["at"] > now or m.get("offline") or m.get("unreadable"):
@@ -213,6 +213,8 @@ class Scheduler:
                 reason = "Waiting for playback or jobs to finish"
             if not reason and not predictive.idle(m, prefs):
                 reason = "Waiting for lower load"
+            if not reason and routine and routine["at"] <= now + 1800:
+                reason = "Leaving room for " + routine["name"].lower()
             overdue = self.cleanup_wait is not None and now - self.cleanup_wait >= DAY
             if not reason and window and window > now and not overdue:
                 reason = "Waiting for the next idle window"
@@ -227,6 +229,7 @@ class Scheduler:
                 ready=not reason,
                 window=window,
                 risk=risk,
+                routine=routine,
                 check=self.next_cleanup,
                 trends=maintenance.hardware_trends(self, now, history),
             )
@@ -247,6 +250,7 @@ class Scheduler:
                         "count",
                         "priority",
                         "approved",
+                        "routine",
                         "at",
                     )
                 }
@@ -263,6 +267,17 @@ class Scheduler:
                 samples=len(history),
                 **(
                     dict(
+                        routines={
+                            "index": self.state.get("dailyIndex", False),
+                            "energy": self.state.get("energy", True),
+                            "reserved": self.reserve_until
+                            if self.reserve_until > time.time()
+                            and self.state["care"]
+                            and self.state.get("predictive", True)
+                            else None,
+                            "reports": predictive.daily_reports(history, time.time()),
+                            "lastIndex": self.state["indexed"],
+                        },
                         predictive=self.maintenance_plan(time.time(), history),
                         storage=dict(
                             health=maintenance.disk_state(
@@ -288,6 +303,29 @@ class Scheduler:
                 return j
         abort(404, "Job not found.")
 
+    def refresh_if_idle(self, now):
+        # Called by the monitor under the queue lock, never by a dashboard read.
+        if not (
+            self.state.get("dailyIndex")
+            and self.state["care"]
+            and self.state.get("predictive", True)
+        ):
+            return
+        latest = max(self.state["indexed"], self.state.get("lastDailyIndex", 0))
+        if now - latest < DAY or now < self.reserve_until:
+            return
+        if (
+            any(
+                j["state"] not in DONE
+                and (j["kind"] == "index" or j["state"] not in ("Paused", "Suggested"))
+                for j in self.jobs
+            )
+            or sum(j["state"] not in DONE for j in self.jobs) >= 16
+        ):
+            return
+        self.state["lastDailyIndex"] = int(now)
+        self.enqueue("index", routine=True)
+
     def enqueue(self, kind, **kw):
         with self.lock:
             for old in self.jobs:
@@ -305,6 +343,8 @@ class Scheduler:
             if sum(j["state"] not in DONE for j in self.jobs) >= 16:
                 abort(409, "Queue full. Finish or cancel another job.")
             auto = self.state["prefs"]["autoIndex" if kind == "index" else "autoMedia"]
+            if kind == "index" and kw.get("routine"):
+                auto = True
             job = dict(
                 id=secrets.token_hex(10),
                 kind=kind,
@@ -325,7 +365,11 @@ class Scheduler:
                         except PermissionError:
                             continue
                     self.jobs.remove(old)
-            self.save(kind + " · " + job["state"])
+            self.save(
+                "Daily index refresh queued"
+                if kw.get("routine")
+                else kind + " · " + job["state"]
+            )
             return job
 
     def output(self, j):
@@ -339,6 +383,8 @@ class Scheduler:
             if action == "prioritize":
                 job["priority"] = 3 if job["priority"] != 3 else 1
             elif action in ("pause", "cancel"):
+                if job.get("routine") and action == "cancel":
+                    self.state["dailyIndex"] = False
                 job.pop("eligible", None)
                 if job["state"] in REMOTE:
                     release(job, "Stopped remotely")
@@ -353,6 +399,7 @@ class Scheduler:
             elif action == "resume":
                 if job["state"] in ("Running", *REMOTE):
                     abort(409)
+                job.pop("routine", None)
                 job.update(approved=True, state="Queued", reason="Waiting for capacity")
             else:
                 abort(400)
@@ -381,6 +428,8 @@ class Scheduler:
                 m = dict(
                     m,
                     playing=self.playing > now,
+                    limited=bool(self.care.limit),
+                    held=bool(self.care.reason),
                     focus=self.state["prefs"]["focus"],
                     working=any(j["state"] == "Running" for j in self.jobs),
                 )
@@ -543,7 +592,22 @@ class Scheduler:
                 reason = self.care.reason or blocked(
                     self.state["prefs"], self.metrics, now, media
                 )
-                if reason and reason not in ("Quiet hours", "Checking stability"):
+                if j.get("routine") and not reason:
+                    if not (
+                        self.state.get("dailyIndex")
+                        and self.state["care"]
+                        and self.state.get("predictive", True)
+                    ):
+                        reason = "Daily refresh disabled"
+                    elif now < self.reserve_until or not predictive.idle(
+                        self.metrics, self.state["prefs"]
+                    ):
+                        reason = "Daily refresh waiting for idle time"
+                if (
+                    reason
+                    and not j.get("routine")
+                    and reason not in ("Quiet hours", "Checking stability")
+                ):
                     self.cooldown = now + 15
                 if not media and self.playing > now:
                     reason = "Video playback is active"

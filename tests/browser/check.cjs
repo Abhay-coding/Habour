@@ -238,6 +238,35 @@ const { chromium } = require("playwright");
         await click("Close");
       }
       await click("Activity");
+      await p.locator('[data-action="compute:center"]').click();
+      await p.getByText("Usage pattern", {exact:true}).waitFor();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({width, height:900});
+        await p.locator("dialog").screenshot({path:"test-results/center" + width + ".png"});
+        if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+          throw Error("Self-healing center overflow");
+      }
+      await p.locator('dialog [data-action="compute:routines"]').click();
+      await p.getByLabel("Refresh the search index daily").check();
+      await click("Save routines");
+      await p.getByText(/Daily index on/).waitFor();
+      await p.locator('dialog [data-action="compute:routines"]').click();
+      await p.getByLabel("Refresh the search index daily").uncheck();
+      await click("Save routines");
+      await p.getByText(/Daily index off/).waitFor();
+      await p.route("**/api/v1/compute", async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        data.routines.reports = [{
+          date:"2026-12-20", samples:235, cpu:19, ram:74, temp:65, tracked:225, limits:34, holds:7,
+        }];
+        await route.fulfill({response, json:data});
+      });
+      await p.locator('dialog [data-action="compute:reports"]').click();
+      await p.getByText(/34 showed reduced load/).waitFor();
+      await p.unroute("**/api/v1/compute");
+      await p.locator("dialog").screenshot({path:"test-results/daily-report.png"});
+      await click("Close");
       await p.locator('[data-action="compute:care"]').click();
       await p.getByText(/Battery health/).first().waitFor();
       await p.getByText(/files per batch/).first().waitFor();

@@ -140,7 +140,7 @@ async function poolAction(command) {
       "Automatic placement",
       "<p>" +
         esc(task.path) +
-        "</p><p>Allow only checked computers to receive this original video. Harbor chooses the fastest available option and retries on another selection if needed. While this video waits locally, a selected computer can take it when free. Starting locally or pausing ends automatic placement.</p>" +
+        "</p><p>Allow only checked computers to receive this original video. Harbor uses your speed and energy preferences and retries on another selection if needed. While this video waits locally, a selected computer can take it when free. Starting locally or pausing ends automatic placement.</p>" +
         workers
           .map((w) => check(w.id, esc(w.name + " · " + w.status)))
           .join(""),

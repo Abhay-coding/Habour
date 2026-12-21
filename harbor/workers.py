@@ -102,7 +102,7 @@ class Pool:
             size = j["stamp"][0] + j["reserve"]
             if stats["free"] < size + 512 * 1024**2:
                 continue
-            # Software encoding is portable. Estimate wall time and break ties by energy.
+            # Estimate wall time including transfer and software encoding.
             cores = min(16, stats["cores"]) * (1 - stats["cpu"] / 100)
             transfer = size * 8 / (worker.get("mbps", 100) * 1e6)
             work = j.get("duration", 60) * (0.04 if j["kind"] == "remux" else 4)
@@ -112,8 +112,17 @@ class Pool:
             return False
         j.pop("eligible", None)
         seconds, energy, key = min(choices)
+        fastest = seconds
+        if self.q.state.get("energy", True) and j["priority"] < 3:
+            # Bound the delay and only compare computers approved for this video.
+            candidates = [
+                c for c in choices if c[0] <= min(fastest * 1.15, fastest + 60)
+            ]
+            seconds, energy, key = min(candidates, key=lambda c: (c[1], c[0], c[2]))
         name = self.workers[key]["name"]
         reason = f"Automatic · {name} · estimated {seconds}s including transfer, {energy / 3600:.2f} Wh"
+        if seconds > fastest:
+            reason += f" · lower estimated energy (+{seconds - fastest}s)"
         j.update(
             approved=True,
             state="Assigned",

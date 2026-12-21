@@ -181,6 +181,14 @@ def alerts(q, now, window=None):
             q.reserve_until = 0
         elif risk and 0 < risk["at"] - now <= 1800 and 0 <= now - q.last <= 600:
             q.reserve_until = risk["at"] + 3600
+        routine = plan.get("routine")
+        if (
+            routine
+            and q.state["care"]
+            and routine["at"] <= now + 1800
+            and 0 <= now - q.last <= 600
+        ):
+            q.reserve_until = max(q.reserve_until, routine["at"] + 3600)
         if window is not None:
             window["ready"] = bool(
                 plan["enabled"]

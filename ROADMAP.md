@@ -4,6 +4,20 @@
 
 **Starting assumptions** — A web dashboard and dedicated Android and iOS apps share a versioned API. Start on the local network with one always-on Linux server running Docker Compose, one backend and a persistent job queue. The phone can manage multiple independent servers before they share compute.
 
+## Autonomy roadmap
+
+The owner sets boundaries once. Harbor handles recurring work locally, checks the outcome and asks for help when an action would exceed those boundaries. Leaving the dashboard closed must never prevent automatic care.
+
+| Stage | Deliverable | Evidence required |
+| --- | --- | --- |
+| 1 · Adaptive routines · v0.2.13 source preview | Learn weekday and weekend playback, focus, pressure and idle hours. Reserve capacity, refresh search when approved, rank approved workers by estimated energy, and summarize the day. | Simulated habit changes, pauses, opt-outs, idle scheduling and worker limits. Check the Self-healing center at 360, 768 and 1440 pixels. |
+| 2 · Next · Learn from outcomes | Save each predicted window before it starts. Compare it with the next hour of actual foreground activity, recording misses and unnecessary holds. Suppress a pattern after two consecutive misses. Relearn after two matching dates. | Replay a changed work week and a holiday. Never treat a missing reading as a miss or count Harbor’s own job as user activity. Show prediction accuracy and a reset control. |
+| 3 · Coordinate maintenance | Estimate job duration from completed runs. Fit approved indexing, backup checks and media jobs into idle windows with a safety margin. Resume interrupted work from a validated checkpoint where supported. | Test AC loss, a surprise playback session, low disk space and server restart. No overlapping heavy maintenance or indefinitely deferred task without an explanation. |
+| 4 · Resolve recurring problems | Group repeated incidents by service and cause. Apply only preapproved reversible fixes, verify stability and remember ineffective fixes. | Simulate a failing dependency, missing drive and broken update. Respect manual stops and retry budgets. Escalate once with the failed checks and safest next step. |
+| 5 · Quiet operation | Offer an optional phone digest with recoveries, deferred work and unresolved risks. With independent monitoring configured, distinguish server failure from an unreachable phone. | Seven-day pilot on an old laptop. Track manual interventions, playback interruptions, missed backups, recovery time and unnecessary alerts. Test offline delivery without duplicate notifications. |
+
+**Boundaries for every stage.** Live heat, battery, storage and focus protections take precedence over historical predictions. Keep personal data and raw activity on the host. Never expand worker permissions, bypass pauses, delete original files, change OS power settings or reboot the machine based on a prediction. Keep restore tests separate from live data. Use current readings alone while learning.
+
 ## The experience comes first
 
 **Home · Apps · Files · Devices · Activity** stay in the same order on desktop and mobile. Settings live under the profile. Search spans apps, files and actions within the user's permissions.

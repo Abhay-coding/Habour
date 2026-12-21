@@ -20,6 +20,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Source preview v0.2.12** adds [preventive maintenance and a health score](docs/cloud.md#preventive-maintenance-and-server-health) in **Activity → Server health** and on paired phones with controls enabled. [Enable scheduled restore checks](docs/cloud.md#automatic-restore-checks) separately after configuring restic. The v0.2.11 EXE above predates these additions.
 
+**Source preview v0.2.13** adds the [Self-healing center](docs/compute.md#self-healing-center) under Activity. Harbor learns playback and focus patterns, summarizes daily readings and can refresh search automatically while idle. See the [autonomy roadmap](ROADMAP.md#autonomy-roadmap) for the next stages.
+
 ## Server care in v0.2.7
 
 Open **Activity → Server care** as the owner. Automatic recovery is enabled by default while Harbor is running. Check **Activity → Preferences** to adjust memory and temperature limits. The status panel reports unavailable sensors explicitly. A laptop without a temperature reading cannot trigger temperature-based protection.
