@@ -100,8 +100,12 @@ def test_phone_scope(client, phone):
 
 def test_capped_recovery(monkeypatch):
     calls = []
-    monkeypatch.setattr(recovery, "classification", lambda target: ("failure", []))
-    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: True)
+    monkeypatch.setattr(
+        recovery,
+        "classification",
+        lambda target: ("failure", [], "Health check failed"),
+    )
+    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: "")
     monkeypatch.setattr(recovery, "docker", lambda *args, **kwargs: calls.append(args))
     rules = {"one": {"attempts": 0}}
     inventory = {
@@ -130,8 +134,14 @@ def test_dependency_and_stop_guards(monkeypatch):
     assert not recovery.reliable_crash(
         "x", dict(ExitCode=1, StartedAt="yesterday"), "no"
     )
-    monkeypatch.setattr(recovery, "classification", lambda target: ("failure", []))
-    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: False)
+    monkeypatch.setattr(
+        recovery,
+        "classification",
+        lambda target: ("failure", [], "Health check failed"),
+    )
+    monkeypatch.setattr(
+        recovery, "check_dependencies", lambda *args: "Missing dependencies"
+    )
     recovery.recover(
         None,
         None,
@@ -254,8 +264,12 @@ def test_recovery_staggers_services_and_honors_oldest_due(monkeypatch):
         ]
     }
     calls = []
-    monkeypatch.setattr(recovery, "classification", lambda target: ("failure", []))
-    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: True)
+    monkeypatch.setattr(
+        recovery,
+        "classification",
+        lambda target: ("failure", [], "Health check failed"),
+    )
+    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: "")
     monkeypatch.setattr(recovery, "docker", lambda *args, **kwargs: calls.append(args))
     recovery.recover(None, None, rules, inventory, lambda msg: None, 100)
     assert calls == [("restart", "first")]
@@ -272,8 +286,12 @@ def test_repeated_recoveries_keep_rolling_limit(monkeypatch):
         "projects": [{"name": "app", "containers": [{"name": "music", "id": "one"}]}]
     }
     calls = []
-    monkeypatch.setattr(recovery, "classification", lambda target: ("failure", []))
-    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: True)
+    monkeypatch.setattr(
+        recovery,
+        "classification",
+        lambda target: ("failure", [], "Health check failed"),
+    )
+    monkeypatch.setattr(recovery, "check_dependencies", lambda *args: "")
     monkeypatch.setattr(recovery, "docker", lambda *args, **kwargs: calls.append(args))
 
     def check(now):

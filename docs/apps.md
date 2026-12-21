@@ -46,6 +46,14 @@ Backups stop the project while copying declared named volumes through Alpine, th
 
 Backups are checksummed and stored under HARBOR_HOME/projects alongside private project definitions. Uninstall retains backups and named volumes. Removed projects can be restored from the app list. Updates and recovery require free space for additional copies. Old generations are retained and need manual cleanup. No automatic retention, encryption or independent backup is provided. Keep an independent copy on another device. If a Docker command times out or Harbor stops mid-operation, inspect Docker and refresh the project status before taking further action.
 
+### Update verification
+
+In the v0.2.11 source preview, **Edit & update** keeps the original configuration, stopped containers and volumes until the replacement passes four checks spaced five seconds apart. Harbor checks service membership, container identity, start time, running state and Docker health where available. A running process alone cannot prove application functionality.
+
+If startup or verification fails, Harbor takes down the candidate and checks that its containers are gone before starting only the previously running services. **Apps → Managed apps** shows the latest update result when you select the project. If teardown or recovery cannot be verified, check Docker manually before retrying.
+
+Rollback applies during the update only. After promotion, later incidents use the service recovery rules. Candidate writes during verification remain in its separate volumes and are not merged into the original data. Schedule updates during a quiet period and pause external writes.
+
 ## Phones and alerts
 
 Use a native development build with the plugins in mobile/app.json. For signing and push builds, set APPLE_TEAM_ID, EAS_PROJECT_ID and GOOGLE_SERVICES_FILE as appropriate. Configure APNs and FCM credentials with the build provider. The iOS widget and app share the group.local.harbor.monitor app group, which needs matching entitlements. Choose unique identifiers when distributing. Android and iOS widgets summarize the last check and its timestamp. Open the app to refresh.

@@ -41,6 +41,12 @@ These controls apply to Harbor-managed Docker recovery. The Windows launcher has
 
 Stopping a container through Harbor disables its rule. Paused containers, ambiguous exits and manual stops are held for review. Recovery considers Docker health failures and confirmed abnormal exits with retained event history and no Docker restart policy. Docker's own restart policies operate independently of Harbor's limit. A running process without a Docker health check only provides process-level status.
 
+### Recovery reports
+
+Open **Activity → Recovery → Recovery report** for an opted-in service. Harbor keeps the latest incident per enabled container rule. It records the first detection time, observed Docker failure, most recent dependency or mount blocker, restart count, last attempt and verified stability time. The record survives a Harbor restart. Disabling the rule removes it.
+
+Docker health failures, unexpected exits and reported out-of-memory kills provide diagnostic clues. An ambiguous stop stays under manual control. Harbor records a short explanation without copying Docker logs or environment variables. An incident closes only after five observed healthy minutes. A service without a health check can only be verified at the process level.
+
 ## Verification
 
 Run `python -m pytest -q tests` followed by `python -m tests.browser`. With FFmpeg and ffprobe installed, the tests generate short disposable videos and exercise real conversion, byte ranges and browser decoding. The media integration test skips when the tools are unavailable. Use the [isolated Docker test instructions](apps.md#validation) for the container recovery check. No third-party media is required.

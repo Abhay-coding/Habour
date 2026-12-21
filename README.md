@@ -16,6 +16,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Source preview v0.2.10** staggers [Docker recovery](docs/compute.md#restart-limits-in-v0210-preview) and limits repeated restarts. Open **Activity → Recovery** to check an opted-in service. The Windows v0.2.9 download above predates these changes.
 
+**Source preview v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes are on `main` and require Docker management.
+
 ## Server care in v0.2.7
 
 Open **Activity → Server care** as the owner. Automatic recovery is enabled by default while Harbor is running. Check **Activity → Preferences** to adjust memory and temperature limits. The status panel reports unavailable sensors explicitly. A laptop without a temperature reading cannot trigger temperature-based protection.

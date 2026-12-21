@@ -253,7 +253,19 @@ const { chromium } = require("playwright");
           throw Error("Server care overflow");
       }
       await click("Save server care");
+      const recoveryUrl = "**/api/v1/compute?services=1";
+      await p.route(recoveryUrl, (route) => route.fulfill({ json: {
+        services: [{ id: "music", name: "Music server" }],
+        rules: { music: { attempts: 0, status: "Healthy", report: {
+          diagnosis: "Docker health check failed. Check app logs and upstream services.",
+          started: 1700000000, lastAttempt: 1700000060, resolved: 1700000360, attempts: 1,
+        } } },
+      } }));
       await p.locator('[data-action="compute:recovery"]').click();
+      await p.getByText("Recovery report", { exact: true }).click();
+      await p.getByText(/Docker health check failed/).waitFor();
+      await p.unroute(recoveryUrl);
+      await p.locator("dialog").screenshot({ path: "test-results/recovery-report.png" });
       await p.getByText(/one service per check/).waitFor();
       if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
         throw Error("Service recovery overflow");

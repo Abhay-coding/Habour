@@ -109,6 +109,11 @@ function project(i) {
     "<p>" +
       esc(p.status) +
       "</p>" +
+      (p.updateReport
+        ? '<p role="status"><b>' + esc(p.updateReport.outcome) +
+          "</b> · " + date(p.updateReport.at) + "<br>" +
+          esc(p.updateReport.detail) + "</p>"
+        : "") +
       (active
         ? list(containers) +
           '<div class="tools">' +
@@ -235,7 +240,7 @@ async function manage(key) {
         "</textarea></label>" +
         "<small>Review images, ports, named volumes, environment and limits (cpus, mem_limit). Ports bind to loopback. Only install trusted images.</small>" +
         (updating
-          ? "<p>Pull new images and back up data before replacing this project. The app will briefly stop.</p>"
+          ? "<p>Harbor stops the app, backs up its data and checks the replacement for 15 seconds after startup. If checks fail, Harbor removes the replacement and attempts to restart the previous services.</p>"
           : ""),
       source ? "Save source" : updating ? "Back up & update" : "Install app",
       (d) =>

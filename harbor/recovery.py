@@ -61,29 +61,40 @@ def classification(target):
         flag = "failure"
     else:
         flag = "held"
-    return flag, mounts
+    diagnosis = ""
+    if state.get("OOMKilled"):
+        diagnosis = (
+            "Docker reported an out-of-memory kill. Check memory limits and host load."
+        )
+    elif flag == "failure" and state["Status"] == "running":
+        diagnosis = "Docker health check failed. Check app logs and upstream services."
+    elif flag == "failure":
+        diagnosis = f"Unexpected exit (code {state['ExitCode']}). Check the app configuration and logs."
+    elif flag == "held":
+        diagnosis = "Stopped, paused or exit cause unconfirmed. Review before starting manually."
+    return flag, mounts, diagnosis
 
 
 def check_dependencies(engine, library, project, container, instances, mounts):
     library.check()
     current = engine.active(project)
     if not current or current.name != container["project"]:
-        return False
+        return "Active configuration changed"
     doc = json.loads((current / "compose.json").read_text())
     spec = doc["services"].get(container["service"])
     if not spec:
-        return False
+        return "Service missing from configuration"
     for dep in spec.get("depends_on", []):
         item = next((i for i in instances if i["service"] == dep), None)
         if not item or classification(item["id"])[0] != "healthy":
-            return False
+            return f"Dependency {dep} is missing or unhealthy"
     actual = {m["Name"] for m in mounts if m["Type"] == "volume"}
     expected = {current.name + "_" + s.split(":")[0] for s in spec.get("volumes", [])}
     if not expected <= actual:
-        return False
+        return "Expected data volume is not mounted"
     for name in expected:
         docker("volume", "inspect", name, timeout=8)
-    return True
+    return ""
 
 
 def interrupt(rule):
@@ -139,21 +150,34 @@ def recover(engine, library, rules, inventory, record, now=None):
         project, container = active[target]
         name = container["name"]
         try:
-            flag, mounts = classification(target)
+            flag, mounts, diagnosis = classification(target)
+            report = rule.get("report")
+            if diagnosis and (not report or report.get("resolved")):
+                report = rule["report"] = {
+                    "started": int(clock()),
+                    "diagnosis": diagnosis,
+                    "attempts": 0,
+                }
+            if report and not report.get("resolved"):
+                if diagnosis:
+                    report["diagnosis"] = diagnosis
+                report["checked"] = int(clock())
             status = decide(rule, flag, clock())
             if status == "restart":
                 if restarted:
                     rule["status"] = "Waiting for the next recovery check"
                     continue
-                if not check_dependencies(
+                blocker = check_dependencies(
                     engine,
                     library,
                     project["name"],
                     container,
                     project["containers"],
                     mounts,
-                ):
-                    rule["status"] = "Waiting for dependencies or volumes"
+                )
+                if blocker:
+                    report["blocker"] = blocker
+                    rule["status"] = "Waiting · " + blocker
                     continue
                 if classification(target)[0] != "failure":
                     interrupt(rule)
@@ -162,6 +186,8 @@ def recover(engine, library, rules, inventory, record, now=None):
                 restarted = True
                 rule["restarts"].append(clock())
                 rule["attempts"] += 1
+                report["attempts"] += 1
+                report["lastAttempt"] = int(clock())
                 rule.pop("due", None)
                 rule["status"] = "Checking recovery"
                 record(
@@ -174,6 +200,14 @@ def recover(engine, library, rules, inventory, record, now=None):
                     flag = "failure"
                 status = decide(rule, flag, clock())
                 record(f"{name} · {status}")
+            if report and not report.get("resolved") and flag == "healthy":
+                if clock() - rule["healthy_since"] >= STABLE:
+                    report["resolved"] = int(clock())
+                    record(
+                        f"{name} · stable for five minutes after {report['attempts']} recovery attempts"
+                    )
+                else:
+                    status = "Verifying stability"
             if status == COOLING:
                 problems["cooldown-" + target] = (
                     name + " restarted three times in an hour · check the app logs"

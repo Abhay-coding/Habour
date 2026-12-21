@@ -174,17 +174,30 @@ async function computeAction(key) {
           ? items
               .map((c) => {
                 const rule = s.rules[c.id];
+                const report = rule?.report;
                 return (
                   '<div class="work"><div><div><b>' +
                   esc(c.name) +
                   "</b><small>" +
                   esc(
                     rule
-                      ? rule.status + " · " + rule.attempts + "/3 attempts" +
+                      ? rule.status + (rule.attempts ? " · " + rule.attempts + "/3 consecutive attempts" : "") +
                         (rule.resume_at ? " · Next eligible check " + date(rule.resume_at) : "")
                       : c.status,
                   ) +
-                  "</small></div></div>" +
+                  "</small>" +
+                  (report
+                    ? "<details><summary>Recovery report</summary><p>" +
+                      esc(report.diagnosis) + "</p>" +
+                      (report.blocker ? "<p>Last blocker · " + esc(report.blocker) + "</p>" : "") +
+                      "<small>Detected · " + date(report.started) +
+                      "<br>Restart attempts · " + report.attempts +
+                      (report.lastAttempt ? "<br>Last attempt · " + date(report.lastAttempt) : "") +
+                      (report.resolved ? "<br>Stable · " + date(report.resolved)
+                        : "<br>Last check · " + date(report.checked)) +
+                      "</small></details>"
+                    : "") +
+                  "</div></div>" +
                   computeButton(
                     (rule ? "disable/" : "enable/") + c.id,
                     rule ? "Disable" : "Enable",

@@ -157,6 +157,14 @@ class Engine:
                 ports=sorted(bindings(doc)) if doc else [],
             )
             if owner:
+                report = path / "update-report.json"
+                if current and report.is_file():
+                    try:
+                        latest = json.loads(report.read_text(encoding="utf8"))
+                        if latest["generation"] == current.name:
+                            entry["updateReport"] = latest
+                    except (OSError, ValueError, KeyError, TypeError):
+                        pass
                 entry["backups"] = sorted(
                     [f.parent.name for f in path.glob("snap-*/manifest.json")],
                     reverse=True,
@@ -276,6 +284,44 @@ class Engine:
         if running != set(doc["services"]):
             abort(502, "Replacement did not stay running. Check app status.")
 
+    def check_services(self, folder, services, wait=False):
+        instances = [c for c in self.inventory() if c["project"] == folder.name]
+        signatures = {}
+        for c in instances:
+            service = c["service"]
+            if service not in services:
+                if c["state"] == "running":
+                    abort(502, "Unexpected running service.")
+                continue
+            if service in signatures:
+                abort(502, "Duplicate service detected.")
+            fields = "{{.State.Status}} {{.State.StartedAt}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}"
+            for attempt in range(7):
+                status, started, health = docker(
+                    "inspect", "--format", fields, c["id"], timeout=8
+                ).split()
+                if (
+                    not wait
+                    or health != "starting"
+                    or status != "running"
+                    or attempt == 6
+                ):
+                    break
+                time.sleep(5)
+            if status != "running" or health not in ("none", "healthy"):
+                abort(502, f"{service} failed its startup or health check.")
+            signatures[service] = (c["id"], started)
+        if set(signatures) != set(services):
+            abort(502, "Expected service is missing.")
+        return signatures
+
+    def observe_update(self, folder, doc):
+        first = self.check_services(folder, doc["services"])
+        for _ in range(3):
+            time.sleep(5)
+            if self.check_services(folder, doc["services"]) != first:
+                abort(502, "A service restarted during update verification.")
+
     def deploy(self, name, op, data):
         path = self.root / name
         path.mkdir(exist_ok=True)
@@ -340,6 +386,24 @@ class Engine:
                             stdout=out,
                             timeout=600,
                         )
+
+        def report(generation, outcome, detail):
+            write(
+                path / "update-report.json",
+                {
+                    "generation": generation.name,
+                    "at": int(time.time()),
+                    "outcome": outcome,
+                    "detail": detail,
+                },
+            )
+
+        if op == "update":
+            report(
+                old,
+                "Update started",
+                "If interrupted, check both generations in Docker before retrying.",
+            )
         try:
             if old:
                 self.compose(old, "stop")
@@ -356,14 +420,62 @@ class Engine:
                     snap = saved
             try:
                 self.launch(folder, doc, snap)
+                if op == "update":
+                    self.observe_update(folder, doc)
                 write(path / "current.json", folder.name)
                 restart = []
-            except Exception:
-                self.compose(folder, "down")
+            except Exception as failure:
+                if op != "update":
+                    self.compose(folder, "down")
+                    raise
+                # Only resume the original once the candidate is confirmed down.
+                original, restart = restart, []
+                try:
+                    self.compose(folder, "down")
+                    if self.compose(folder, "ps", "--all", "--quiet"):
+                        abort(
+                            502, "Replacement containers still present. Check Docker."
+                        )
+                    if original:
+                        self.compose(old, "start", *original)
+                        self.check_services(old, original, wait=True)
+                except Exception:
+                    report(
+                        old,
+                        "Review required",
+                        "Could not verify rollback. Check Docker before retrying.",
+                    )
+                    raise
+                detail = "Previous configuration retained. "
+                detail += (
+                    "Original services verified."
+                    if original
+                    else "Previously stopped services left stopped."
+                )
+                reason = (
+                    failure.description
+                    if isinstance(failure, HTTPException)
+                    else "Update failed."
+                )
+                report(old, "Update rolled back", reason + " " + detail)
+                if isinstance(failure, HTTPException):
+                    abort(failure.code, f"{failure.description} {detail}")
                 raise
         finally:
             if restart:
                 self.compose(old, "start", *restart)
+                if op == "update":
+                    report(
+                        old,
+                        "Update cancelled",
+                        "Preparation failed. Check the original services and the backup.",
+                    )
+        if op == "update":
+            report(
+                folder,
+                "Update verified",
+                "Services stayed running through the 15-second observation period.",
+            )
         if old:
             try:
                 self.compose(old, "down")
