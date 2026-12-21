@@ -4,7 +4,7 @@ Harbor schedules work on the local server. After owner setup, open **Activity**.
 
 ## Library and playback
 
-- **Index files** builds a searchable list of file paths and sizes in batches of 64 entries. Use **Search index** for the latest completed scan. To pick up later file changes, request another scan. A paused scan continues where it left off. After a server restart the queue survives and an unfinished scan starts over.
+- **Index files** builds a searchable list of file paths and sizes in batches of 64 entries. Use **Search index** for the latest completed scan. To pick up later file changes, request another scan. After a pause or restart, Harbor checks the saved scan before continuing.
 - **Files → Preview** on a supported video checks the original against browser codec and container support, display resolution and a bandwidth budget. Adjust the suggested Mbps value for the connection. The server uses the average source bitrate. This is a playback estimate, not a throughput measurement.
 - An eligible source plays immediately with HTTP byte ranges. When only the container is incompatible, compatible H.264 and AAC streams can be remuxed into MP4. Other supported conversions produce H.264/AAC MP4 up to 1080p using the CPU. The first video and optional first audio stream are selected. Subtitles and extra tracks are omitted from converted copies.
 - Install maintained **FFmpeg and ffprobe** binaries on the server PATH, including libx264 and AAC support. The installer does not install those tools. Supported input extensions are mp4, m4v, mov, webm, mkv, avi and ts. A conversion finishes before playback begins. Use **Activity → Play** for a completed copy. Paused conversions restart from the beginning. The original file stays unchanged.
@@ -13,7 +13,7 @@ Harbor schedules work on the local server. After owner setup, open **Activity**.
 
 The queue runs one job at a time. Video preparation gets priority over indexing. A running conversion keeps its slot until it finishes or pauses. Active playback defers indexing. Use **Prioritize** to move a waiting job ahead. Phones granted control can pause, resume, prioritize and cancel approved jobs from the selected server's controls. Only the web owner can approve new jobs or change policies.
 
-Use **Focus mode** for an immediate hold, or list exact process names under **Preferences** to protect work or gaming automatically. Match names as reported on the server, such as `game.exe`. Trusted workers can independently yield to their own protected processes. See [worker placement](workers.md). Quiet hours apply to indexing in the server's local time. Equal start and end hours disable the schedule. Overnight intervals are supported.
+Use **Focus mode** for an immediate hold, or list exact process names under **Preferences** to protect work or gaming automatically. Match names as reported on the server, such as `game.exe`. Trusted workers can independently yield to their own protected processes. See [worker placement](workers.md). Quiet hours apply to indexing and, with predictions enabled, normal-priority automatic video conversions in the server’s local time. Equal start and end hours disable the schedule. Overnight intervals are supported.
 
 The scheduler samples host conditions roughly every five seconds. It yields on battery, high CPU or memory usage, reported GPU or temperature limits, low disk space or stale readings. Missing optional sensors do not block jobs. A 15-second cooldown follows pressure. A manually paused job always requires explicit resume.
 
@@ -69,3 +69,14 @@ Open **Activity → Self-healing center → Prediction accuracy**. While predict
 - **Coverage** requires at least ten distinct five-minute slots. Playback or focus requires three positive slots. CPU, memory or GPU pressure requires six slots at or above the saved threshold. Resource readings during Harbor jobs are excluded. If missing readings could change the result, Harbor skips that comparison.
 - **Adjustment** is specific to each signal, local hour and weekday or weekend group. Two consecutive incorrect predictions pause that signal. Two matching dates can establish it again. Live power, heat and playback protection always apply.
 - **Reset learning** clears predictions and reservations and starts learning from new samples. Health readings, daily reports, owner approvals and backup history remain available.
+
+
+### Coordinated maintenance
+
+In the v0.2.15 source preview, open **Activity → Self-healing center → Maintenance plan**. Library scans, local conversions and the [scheduled backup check](cloud.md) share one slot per Harbor data directory. The operating system releases the slot if the process exits. Remote workers, manual backup commands and daily backup creation run independently.
+
+With predictions enabled, normal-priority automatic jobs wait for low load and enough time before quiet hours, the end of a learned idle period or a reservation ahead of expected demand. The scheduler adds 20% to the estimate, with a minimum cushion of two minutes. Without a forecast, it uses current conditions. After a day in the queue, a future idle prediction alone no longer delays a job. Power, storage and load checks still apply. **Prioritize** skips the forecast for queued jobs. A manual pause stays in effect until you resume.
+
+Harbor uses the median of the last five successful local runs per job type. It scales video times by source duration and verification times by restore size. Initial estimates are five minutes for a scan, fifteen for verification, twice the video length for conversion and one tenth for remuxing. Estimates describe total runtime and can change with the workload.
+
+A scan saves batches separately from the searchable catalog. After a restart, lost AC power, playback interruption or manual pause, Harbor walks the saved entries again in order and compares file paths, sizes and modification times. If the entries differ, the scan starts over. Search switches to the new catalog only after the full scan succeeds. Playback holds indexing and normal-priority automatic conversions when predictions are enabled. Interrupted conversions restart from the original source. A verification already underway runs to completion.

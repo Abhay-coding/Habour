@@ -11,7 +11,7 @@ from pathlib import Path
 
 from werkzeug.exceptions import HTTPException
 
-from harbor import laptop, learning, playback, predictive
+from harbor import coordination, laptop, learning, playback, predictive
 from harbor.storage import linked
 
 DAY = 86400
@@ -202,7 +202,11 @@ def alerts(q, now, window=None):
             )
         if changed:
             q.save()
+        q.window_end = coordination.deadline(plan, q.state["prefs"], now)
+        q.plan_at = now
+        q.idle_at = plan.get("window")
         if window is not None:
+            window["end"] = q.window_end
             window["ready"] = bool(
                 plan["enabled"]
                 and plan["ready"]
@@ -212,6 +216,8 @@ def alerts(q, now, window=None):
                 and not plan["trends"]["disk"]["warning"]
                 and (not risk or risk["at"] - now > 3600)
             )
+            if not window["ready"] and q.state.get("dailyIndex"):
+                q.index_status = "Waiting for safe idle conditions"
         for key, trend in plan.get("trends", {}).items():
             if trend["warning"]:
                 issues["trend-" + key] = trend["text"]

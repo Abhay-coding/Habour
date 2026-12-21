@@ -246,6 +246,12 @@ const { chromium } = require("playwright");
         if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
           throw Error("Self-healing center overflow");
       }
+      await p.locator('dialog [data-action="compute:coordination"]').click();
+      await p.getByText("One local job at a time").waitFor();
+      await p.locator("dialog").screenshot({path:"test-results/plan360.png"});
+      if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+        throw Error("Maintenance plan overflow");
+      await click("Back");
       await p.locator('dialog [data-action="compute:learning"]').click();
       await p.getByText(/No completed forecasts/).waitFor();
       await click("Reset learning");

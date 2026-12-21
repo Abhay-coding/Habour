@@ -18,6 +18,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes require Docker management.
 
+**Source preview · v0.2.15** · Open **Activity → Self-healing center → Maintenance plan** for job estimates and waiting reasons. [Coordinated maintenance](docs/compute.md#coordinated-maintenance) keeps local background jobs from competing with scheduled backup checks and validates saved scans after a restart.
+
 **New in v0.2.14** · Open **Activity → Self-healing center → Prediction accuracy** to see how often Harbor predicted your routine correctly. Harbor [adapts to changing habits](docs/compute.md#learning-from-outcomes), reserves capacity before busy periods and can refresh search during idle hours.
 
 The release also includes [daily reports and energy-aware worker placement](docs/compute.md#self-healing-center), [server health scoring](docs/cloud.md#preventive-maintenance-and-server-health) and [optional scheduled restore checks](docs/cloud.md#automatic-restore-checks). See the [autonomy roadmap](ROADMAP.md#autonomy-roadmap) for the next stages.

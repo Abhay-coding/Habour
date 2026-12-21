@@ -15,6 +15,7 @@ from pathlib import Path
 
 from werkzeug.exceptions import HTTPException
 
+from harbor import coordination
 from harbor.engine import write
 from harbor.transfer import check_kit, transfer
 
@@ -236,9 +237,23 @@ def schedule_status(home, now):
 
 def scheduled(home):
     """Called by the independent verification timer. Never change retention."""
+    slot = coordination.Slot(home)
+    if not slot.acquire():
+        return "Waiting for local work"
+    try:
+        return _scheduled(home)
+    finally:
+        slot.release()
+
+
+def _scheduled(home):
     now = int(time.time())
     report = status(home)
     prior = schedule_status(home, now)
+    history = prior.get("durations", {})
+    size = report.get("restoreBytes")
+    if type(size) is not int or size <= 0:
+        size = None
     due = prior.get("due", 0)
     if type(due) is not int or due > now + 7 * DAY:
         due = 0
@@ -246,7 +261,13 @@ def scheduled(home):
     def note(message, next_check=due):
         write(
             home / "backup-schedule.json",
-            {"at": int(time.time()), "status": message, "due": next_check},
+            {
+                "at": int(time.time()),
+                "status": message,
+                "due": next_check,
+                "durations": history,
+                "estimate": coordination.estimate(history, "verify", size or 1),
+            },
         )
         return message
 
@@ -261,8 +282,7 @@ def scheduled(home):
             if prior.get("status") in ("Failed", "Retry scheduled", "Checking")
             else "Scheduled"
         )
-    size = report.get("restoreBytes")
-    if type(size) is not int or size <= 0:
+    if size is None:
         return note("Waiting for a backup with size data")
     try:
         window = json.loads((home / "backup-window.json").read_text("utf8"))
@@ -272,17 +292,24 @@ def scheduled(home):
         not isinstance(window, dict)
         or type(window.get("at")) is not int
         or not 0 <= now - window["at"] <= 90
+        or (window.get("end") is not None and type(window["end"]) not in (int, float))
         or window.get("ready") is not True
     ):
         return note("Waiting for an idle server")
+    if not coordination.fits(
+        now, window.get("end"), coordination.estimate(history, "verify", size)
+    ):
+        return note("Waiting for a longer idle window")
     if shutil.disk_usage(tempfile.gettempdir()).free < size * 1.2 + 1024**3:
         return note("Insufficient temporary space")
     note("Checking", now + DAY)
+    started = time.monotonic()
     try:
         verify_latest(home)
     except Exception:
         note("Failed", int(time.time()) + DAY)
         raise
+    coordination.remember(history, "verify", time.monotonic() - started, size)
     return note("Passed", int(time.time()) + 7 * DAY)
 
 

@@ -15,7 +15,7 @@ import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-from harbor import care, learning, maintenance, playback, predictive
+from harbor import care, coordination, learning, maintenance, playback, predictive
 from harbor.engine import write
 from harbor.storage import linked
 from harbor.workers import REMOTE, Pool, release
@@ -131,6 +131,10 @@ class Scheduler:
         self.library = library
         self.lock = threading.RLock()
         self.file = base / "compute.json"
+        self.slot = coordination.Slot(base)
+        self.window_end = self.idle_at = self.plan_at = None
+        self.timing = {}
+        self.index_status = "Waiting for the next check"
         self.cache = base / "renditions"
         if linked(self.cache) or os.path.ismount(self.cache):
             raise ValueError("Use a direct folder for the playback cache")
@@ -203,7 +207,7 @@ class Scheduler:
             prefs = self.state["prefs"]
             if history is None:
                 history = self.history()
-            window, risk, routine = predictive.schedule(
+            window, risk, routine, end = predictive.schedule_windows(
                 history, prefs, now, self.state.get("learning"), capture
             )
             m = self.metrics
@@ -230,6 +234,7 @@ class Scheduler:
                 status=status,
                 ready=not reason,
                 window=window,
+                idleEnd=end,
                 risk=risk,
                 routine=routine,
                 check=self.next_cleanup,
@@ -260,6 +265,7 @@ class Scheduler:
             ]
             if owner:
                 for j, src in zip(jobs, self.jobs):
+                    j["estimate"] = self.estimate(src)
                     j["path"] = src.get("path")
                     j["placement"] = src.get("placement", "Local server")
             return dict(
@@ -282,6 +288,13 @@ class Scheduler:
                             else None,
                             "reports": predictive.daily_reports(history, time.time()),
                             "lastIndex": self.state["indexed"],
+                            "indexStatus": self.index_status,
+                            "indexSeconds": coordination.estimate(
+                                self.state.get("durations", {}), "index"
+                            ),
+                            "windowEnd": self.window_end
+                            if self.window_end and self.window_end > time.time()
+                            else None,
                         },
                         predictive=self.maintenance_plan(time.time(), history),
                         storage=dict(
@@ -308,6 +321,20 @@ class Scheduler:
                 return j
         abort(404, "Job not found.")
 
+    def estimate(self, job):
+        return coordination.estimate(
+            self.state.get("durations", {}), job["kind"], job.get("duration") or 1
+        )
+
+    def record_completion(self, job):
+        elapsed = self.timing.pop(job["id"], 0)
+        coordination.remember(
+            self.state.setdefault("durations", {}),
+            job["kind"],
+            elapsed,
+            job.get("duration") or 1,
+        )
+
     def refresh_if_idle(self, now):
         # Called by the monitor under the queue lock, never by a dashboard read.
         if not (
@@ -317,7 +344,13 @@ class Scheduler:
         ):
             return
         latest = max(self.state["indexed"], self.state.get("lastDailyIndex", 0))
-        if now - latest < DAY or now < self.reserve_until:
+        if now - latest < DAY:
+            self.index_status = "Already scheduled or completed in the past 24 hours"
+            return
+        if now < self.reserve_until or not coordination.fits(
+            now, self.window_end, self.estimate({"kind": "index"})
+        ):
+            self.index_status = "Waiting for a longer idle window"
             return
         if (
             any(
@@ -327,7 +360,9 @@ class Scheduler:
             )
             or sum(j["state"] not in DONE for j in self.jobs) >= 16
         ):
+            self.index_status = "Waiting for queued work to finish"
             return
+        self.index_status = "Daily refresh queued"
         self.state["lastDailyIndex"] = int(now)
         self.enqueue("index", routine=True)
 
@@ -355,6 +390,7 @@ class Scheduler:
                 kind=kind,
                 at=int(time.time()),
                 approved=auto,
+                background=auto,
                 state="Queued" if auto else "Suggested",
                 reason="Waiting for capacity" if auto else "Approval required",
                 count=0,
@@ -399,15 +435,23 @@ class Scheduler:
                     state="Paused" if action == "pause" else "Cancelled",
                     reason="By owner",
                 )
-                if action == "cancel" and job["kind"] == "index":
+                if job["kind"] == "index":
                     self.scanner = None
+                    if action == "cancel":
+                        with self.db:
+                            self.db.execute("DROP TABLE IF EXISTS staging")
             elif action == "resume":
                 if job["state"] in ("Running", *REMOTE):
                     abort(409)
+                job["background"] = False
                 job.pop("routine", None)
                 job.update(approved=True, state="Queued", reason="Waiting for capacity")
             else:
                 abort(400)
+            if action == "cancel":
+                self.timing.pop(key, None)
+            if not self.child and not any(j["state"] == "Running" for j in self.jobs):
+                self.slot.release()
             self.save(job["kind"] + " · " + action)
 
     def sample(self, m, now):
@@ -465,36 +509,66 @@ class Scheduler:
     def index(self, j):
         # Publish only completed scans. A cancelled refresh leaves search intact.
         with self.db:
-            if not self.scanner:
-                self.db.execute("DROP TABLE IF EXISTS staging")
+            if self.scanner is None:
                 self.db.execute(
-                    "CREATE TABLE staging(path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, scan TEXT)"
+                    "CREATE TABLE IF NOT EXISTS staging(path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, scan TEXT)"
                 )
+                first = self.db.execute("SELECT scan FROM staging LIMIT 1").fetchone()
+                if first and first[0] != j["id"]:
+                    self.db.execute("DELETE FROM staging")
                 self.scanner = self.library.items(self.library.root, True)
-                j["count"] = 0
+                self.remaining = self.db.execute(
+                    "SELECT COUNT(*) FROM staging"
+                ).fetchone()[0]
+                self.cursor = 0
+                j["count"] = self.remaining
             for _ in range(16 if self.care.limit else 64):
                 f = next(self.scanner, None)
-                if f is None:
+                if f is None and not self.remaining:
                     self.scanner = None
                     self.db.execute("DELETE FROM files")
                     self.db.execute("INSERT INTO files SELECT * FROM staging")
                     self.db.execute("DROP TABLE staging")
-                    self.state["indexed"] = j["at"]
-                    j.update(state="Ready", reason="Library catalog refreshed")
-                    self.save("Library index ready")
                     break
-                if f.is_file():
+                if f is not None:
+                    if not f.is_file():
+                        continue
                     stat = f.stat()
+                    entry = (
+                        f.relative_to(self.library.root).as_posix(),
+                        stat.st_size,
+                        stat.st_mtime_ns,
+                    )
+                if self.remaining:
+                    saved = self.db.execute(
+                        "SELECT rowid,path,size,stamp FROM staging WHERE rowid > ? ORDER BY rowid LIMIT 1",
+                        (self.cursor,),
+                    ).fetchone()
+                    if f is None or not saved or saved[1:] != entry:
+                        self.db.execute("DELETE FROM staging")
+                        self.scanner = None
+                        self.timing.pop(j["id"], None)
+                        j.update(count=0, reason="Library changed · restarting scan")
+                        return
+                    self.cursor = saved[0]
+                    self.remaining -= 1
+                    j["reason"] = (
+                        "Checking saved index"
+                        if self.remaining
+                        else "Resumed verified index"
+                    )
+                else:
                     self.db.execute(
-                        "INSERT OR REPLACE INTO staging VALUES (?,?,?,?)",
-                        (
-                            f.relative_to(self.library.root).as_posix(),
-                            stat.st_size,
-                            stat.st_mtime_ns,
-                            j["id"],
-                        ),
+                        "INSERT INTO staging VALUES (?,?,?,?)", (*entry, j["id"])
                     )
                     j["count"] += 1
+            else:
+                return
+        self.state["indexed"] = j["at"]
+        self.record_completion(j)
+        self.index_status = "Library catalog refreshed"
+        j.update(state="Ready", reason=self.index_status)
+        self.save("Library index ready")
 
     def search(self, q):
         if not q:
@@ -514,6 +588,7 @@ class Scheduler:
                 self.child.kill()
             self.child.wait()
             if not keep:
+                self.timing.pop(self.process, None)
                 self.output(self.job(self.process)).with_suffix(".part.mp4").unlink(
                     missing_ok=True
                 )
@@ -548,6 +623,7 @@ class Scheduler:
                 raise ValueError("Media conversion failed")
             temp.replace(output)
             j.update(state="Ready", reason="Ready to play")
+            self.record_completion(j)
             self.save("Video ready")
         elif (
             time.time() - self.started > 7200
@@ -579,84 +655,134 @@ class Scheduler:
 
     def tick(self, now):
         with self.lock:
-            self.pool.expire(now)
-            self.pool.distribute(now)
-            candidates = sorted(
-                (
-                    j
-                    for j in self.jobs
-                    if j["approved"] and j["state"] in ("Running", "Queued", "Waiting")
-                ),
-                key=lambda j: (-j["priority"], j["at"]),
-            )
-            changed = False
-            active = None
-            for j in candidates:
-                old = (j["state"], j["reason"])
-                media = j["kind"] != "index"
-                reason = self.care.reason or blocked(
-                    self.state["prefs"], self.metrics, now, media
-                )
-                if j.get("routine") and not reason:
-                    if not (
-                        self.state.get("dailyIndex")
-                        and self.state["care"]
-                        and self.state.get("predictive", True)
-                    ):
-                        reason = "Daily refresh disabled"
-                    elif now < self.reserve_until or not predictive.idle(
-                        self.metrics, self.state["prefs"]
-                    ):
-                        reason = "Daily refresh waiting for idle time"
-                if (
-                    reason
-                    and not j.get("routine")
-                    and reason not in ("Quiet hours", "Checking stability")
+            try:
+                self._tick(now)
+            finally:
+                if not self.child and not any(
+                    j["state"] == "Running" for j in self.jobs
                 ):
-                    self.cooldown = now + 15
-                if not media and self.playing > now:
-                    reason = "Video playback is active"
-                if not reason and now < self.cooldown:
-                    reason = "Waiting for stable load"
-                if self.child and self.process != j["id"]:
-                    reason = "Preparing video"
-                if active and not reason:
-                    reason = "Higher priority work"
-                if reason:
-                    if self.child and self.process == j["id"]:
-                        self.stop_child()
-                        reason += " · conversion will restart"
-                    j.update(state="Waiting", reason=reason)
+                    self.slot.release()
+
+    def _tick(self, now):
+        self.pool.expire(now)
+        self.pool.distribute(now)
+        candidates = sorted(
+            (
+                j
+                for j in self.jobs
+                if j["approved"] and j["state"] in ("Running", "Queued", "Waiting")
+            ),
+            key=lambda j: (-j["priority"], j["at"]),
+        )
+        changed = False
+        active = None
+        for j in candidates:
+            old = (j["state"], j["reason"])
+            media = j["kind"] != "index"
+            flexible = (
+                j.get("background")
+                and j["priority"] < 3
+                and self.state.get("predictive", True)
+            )
+            reason = self.care.reason or blocked(
+                self.state["prefs"], self.metrics, now, media and not flexible
+            )
+            if j.get("routine") and not reason:
+                if not (
+                    self.state.get("dailyIndex")
+                    and self.state["care"]
+                    and self.state.get("predictive", True)
+                ):
+                    reason = "Daily refresh disabled"
+                elif now < self.reserve_until or not predictive.idle(
+                    self.metrics, self.state["prefs"]
+                ):
+                    reason = "Daily refresh waiting for idle time"
+            if (
+                reason
+                and not j.get("routine")
+                and reason not in ("Quiet hours", "Checking stability")
+            ):
+                self.cooldown = now + 15
+            if not reason and flexible and (not media or not self.child):
+                if self.plan_at is None or not 0 <= now - self.plan_at < 90:
+                    plan = self.maintenance_plan(now)
+                    self.window_end = coordination.deadline(
+                        plan, self.state["prefs"], now
+                    )
+                    self.idle_at = plan["window"]
+                    self.plan_at = now
+                if now < self.reserve_until:
+                    reason = "Capacity reserved for a busy hour"
+                elif old[0] != "Running" and not predictive.idle(
+                    self.metrics, self.state["prefs"]
+                ):
+                    reason = "Waiting for lower load"
                 else:
-                    active = j
-                    j.pop("eligible", None)
-                    j.update(state="Running", reason="Processing locally")
-                    try:
-                        self.library.check()
-                    except (HTTPException, OSError):
-                        self.observe(dict(at=now, offline=True), now)
-                        if self.child:
-                            self.stop_child()
-                        j.update(state="Waiting", reason=self.care.reason)
-                        self.save()
-                        return
-                    try:
-                        if media:
-                            self.media(j)
-                            if j["state"] == "Waiting":
-                                active = None
-                        else:
-                            self.index(j)
-                    except (HTTPException, OSError, ValueError, sqlite3.Error):
-                        if media:
-                            self.stop_child()
-                        else:
-                            self.scanner = None
-                        j.update(
-                            state="Failed",
-                            reason="Check source, storage and media tools.",
-                        )
-                        self.save(j["kind"] + " failed")
-                changed |= old != (j["state"], j["reason"])
-            if changed:
-                self.save()
+                    if self.idle_at and now < self.idle_at and now - j["at"] < DAY:
+                        reason = "Waiting for the next idle window"
+                    elif not coordination.fits(
+                        now,
+                        self.window_end,
+                        max(1, self.estimate(j) - self.timing.get(j["id"], 0)),
+                    ):
+                        reason = "Waiting for a longer idle window"
+            if (not media or flexible) and self.playing > now:
+                reason = "Video playback is active"
+            if not reason and now < self.cooldown:
+                reason = "Waiting for stable load"
+            if self.child and self.process != j["id"]:
+                reason = "Preparing video"
+            if active and not reason:
+                reason = "Higher priority work"
+            if not reason and not self.slot.acquire():
+                reason = "Backup verification in progress"
+            if reason:
+                if self.child and self.process == j["id"]:
+                    self.stop_child()
+                    reason += " · conversion will restart"
+                if not media and (
+                    self.metrics.get("battery")
+                    or self.playing > now
+                    or reason == "Quiet hours"
+                ):
+                    self.scanner = None
+                j.update(state="Waiting", reason=reason)
+            else:
+                active = j
+                if old[0] == "Running":
+                    elapsed = min(5, max(0, now - getattr(self, "last_tick", now)))
+                    self.timing[j["id"]] = self.timing.get(j["id"], 0) + elapsed
+                self.last_tick = now
+                j.pop("eligible", None)
+                j.update(state="Running", reason="Processing locally")
+                try:
+                    self.library.check()
+                except (HTTPException, OSError):
+                    self.observe(dict(at=now, offline=True), now)
+                    if self.child:
+                        self.stop_child()
+                    j.update(state="Waiting", reason=self.care.reason)
+                    self.save()
+                    return
+                try:
+                    if media:
+                        self.media(j)
+                        if j["state"] == "Waiting":
+                            active = None
+                    else:
+                        self.index(j)
+                except (HTTPException, OSError, ValueError, sqlite3.Error):
+                    if media:
+                        self.stop_child()
+                    else:
+                        self.scanner = None
+                    j.update(
+                        state="Failed",
+                        reason="Check source, storage and media tools.",
+                    )
+                    self.timing.pop(j["id"], None)
+                    self.save(j["kind"] + " failed")
+            changed |= old != (j["state"], j["reason"])
+        if changed:
+            self.save()

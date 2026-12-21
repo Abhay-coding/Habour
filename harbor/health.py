@@ -16,7 +16,7 @@ def overview(queue, base, network, incidents):
             k: report.get(k) for k in ("status", "verified", "recheck", "checked")
         }
         view["storage"]["schedule"] = {
-            k: schedule.get(k) for k in ("status", "at", "due")
+            k: schedule.get(k) for k in ("status", "at", "due", "estimate")
         }
         view["health"] = assess(view, queue.metrics, queue.care.issues, incidents, now)
         return view

@@ -3,6 +3,10 @@ const computeButton = (key, text, symbol, css = "outline") =>
   btn("compute:" + key, text, symbol, css);
 const computePost = (op, values = {}) => api("compute", { op, ...values });
 
+function jobDuration(seconds) {
+  return seconds < 60 ? "under a minute" : "about " + Math.ceil(seconds / 60) + " min";
+}
+
 function jobCard(job) {
   const done = ["Failed", "Cancelled", "Ready"].includes(job.state);
   const index = job.kind === "index";
@@ -31,6 +35,7 @@ function jobCard(job) {
     esc(index ? (job.routine ? "Daily index refresh" : "Library indexing") : job.path) +
     "</h3><small>" +
     esc(job.kind + " · " + job.state + " · " + job.reason) +
+    (!done && job.estimate && job.placement === "Local server" ? " · " + jobDuration(job.estimate) + " total" : "") +
     (index ? " · " + job.count + " files" : "") +
     '</small></div></div><div class="tools">' +
     controls +
@@ -262,6 +267,8 @@ async function computeAction(key) {
       row("compute:learning", "activity", "Prediction accuracy",
         routines.feedback.accuracy == null ? "Waiting for completed forecasts" :
           routines.feedback.accuracy + "% matched · Last 14 days") +
+      row("compute:coordination", "clock", "Maintenance plan",
+        routines.windowEnd ? "Finish before " + date(routines.windowEnd) : "Job estimates and waiting reasons") +
       row("compute:routines", "sliders-horizontal", "Maintenance routines",
         "Daily index " + (routines.index ? "on" : "off") + " · " +
         (routines.energy ? "Energy-aware placement" : "Fastest placement")) +
@@ -271,6 +278,28 @@ async function computeAction(key) {
       row("compute:recovery", "heart-pulse", "Service recovery", Object.keys(rules).length + " rules enabled") +
       row("compute:predictive", "activity", "Predictive maintenance", predictive.status) +
       row("compute:care", "server", "Server care", care.enabled ? "Automatic" : "Basic")
+    );
+  }
+  if (op === "coordination") {
+    const { routines, storage, jobs, predictive, care } = await api("compute");
+    const scan = jobs.find(j => j.kind === "index" && !["Ready", "Cancelled", "Failed"].includes(j.state));
+    const status = scan ? scan.state + " · " + scan.reason :
+      !routines.index ? "Daily refresh off" : !care.enabled || !predictive.enabled ?
+        "Daily refresh needs server care and predictions" : routines.indexStatus;
+    const check = storage.schedule;
+    const busy = jobs.some(j => j.state === "Running");
+    const waiting = busy && check.status === "Scheduled" && check.due <= Date.now() / 1000;
+    return dialog(
+      "Maintenance plan",
+      '<section class="health-summary"><strong>One local job at a time</strong><p>' +
+        (routines.windowEnd ? "Finish before " + date(routines.windowEnd) :
+          "No upcoming cutoff. Live safety checks still apply.") +
+        "</p><small>Automatic starts leave 20% extra time or at least two minutes.</small></section>" +
+        "<p><b>Library scan · " + jobDuration(routines.indexSeconds) + "</b><br>" + esc(status) + "</p>" +
+        "<p><b>Backup verification" + (check.estimate ? " · " + jobDuration(check.estimate) : "") +
+        "</b><br>" + esc(waiting ? "Waiting for local work" : check.status) + "</p>" +
+        "<p>Estimates use up to five successful runs. Video estimates appear in Activity. Prioritize a job to skip the forecast wait. Safety limits still apply.</p>" +
+        computeButton("center", "Back", "arrow-left")
     );
   }
   if (op === "learning") {

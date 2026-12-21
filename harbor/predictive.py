@@ -68,6 +68,10 @@ def hourly_profile(dates, weekend, prefs):
 
 
 def schedule(history, prefs, now, model=None, capture=None):
+    return schedule_windows(history, prefs, now, model, capture)[:3]
+
+
+def schedule_windows(history, prefs, now, model=None, capture=None):
     model = model or {}
     changes = learning.adjustments(model, now)
     buckets = defaultdict(lambda: defaultdict(dict))
@@ -76,8 +80,10 @@ def schedule(history, prefs, now, model=None, capture=None):
             local = time.localtime(m["at"])
             date = (*local[:3], local.tm_wday)
             buckets[local.tm_hour][date][local.tm_min // 5] = m
-    start = learning.hour_start(now)
-    window = risk = routine = None
+    start = max(
+        0, learning.hour_start(now)
+    )  # Windows cannot convert pre-epoch timestamps.
+    window = risk = routine = end = None
     for offset in range(25):
         at = start + offset * 3600
         target = time.localtime(at)
@@ -114,13 +120,16 @@ def schedule(history, prefs, now, model=None, capture=None):
                 at=at, expected=pressure + ([activity["name"]] if activity else [])
             )
         a, b = prefs["quietStart"], prefs["quietEnd"]
-        if window is None and quiet and (hour - a) % 24 >= (b - a) % 24:
+        available = quiet and (hour - a) % 24 >= (b - a) % 24
+        if window is None and available:
             window = max(now, at)
+        elif window is not None and end is None and not available:
+            end = at
         if offset and risk is None and pressure:
             risk = {"at": at, "resources": ", ".join(pressure)}
         if activity and routine is None:
             routine = {"at": at, **activity}
-    return window, risk, routine
+    return window, risk, routine, end
 
 
 def outlook(history, prefs, now):

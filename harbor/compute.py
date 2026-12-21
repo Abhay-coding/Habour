@@ -98,6 +98,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                 abort(400)
             with q.lock:
                 q.state["learning"] = {"reset": time.time()}
+                q.plan_at = q.idle_at = q.window_end = None
                 q.reserve_until = 0
                 q.save("Usage predictions reset")
         elif op == "routines":
@@ -120,6 +121,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                 abort(400)
             with q.lock:
                 q.state["predictive"] = d["enabled"]
+                q.plan_at = q.idle_at = q.window_end = None
                 if not d["enabled"]:
                     q.state.get("learning", {}).pop("pending", None)
                     q.reserve_until = 0
@@ -151,6 +153,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
         elif op == "settings":
             with q.lock:
                 q.state["prefs"] = settings(d.get("prefs"))
+                q.plan_at = q.idle_at = q.window_end = None
                 q.save("Compute preferences updated")
         elif op == "recovery":
             target = d.get("id")

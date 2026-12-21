@@ -273,7 +273,7 @@ def register(app, base, state, guard, identity, token, save, library):
                 if not checking:
                     queue.refresh_if_idle(now)
                 if any(
-                    j.get("routine") and j["state"] in ("Queued", "Running", "Waiting")
+                    j.get("routine") and j["state"] in ("Queued", "Running")
                     for j in queue.jobs
                 ):
                     window["ready"] = False
