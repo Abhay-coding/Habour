@@ -31,7 +31,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
         with guard:
             incidents = set(state.get("incidents", {}))
         result = health.overview(q, base, app.config["NETWORK"], incidents)
-        result["pilot"] = quiet.summary(q,incidents,time.time())
+        result["pilot"] = quiet.summary(q, incidents, time.time())
         if app.config.get("WATCHDOG"):
             result["care"]["watchdog"] = True
             result["events"] = sorted(
@@ -121,6 +121,8 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                 q.state["prefs"] = settings(d.get("prefs"))
                 q.plan_at = q.idle_at = q.window_end = None
                 q.save("Compute preferences updated")
+            if q.state["prefs"]["focus"]:
+                app.extensions["autonomy"].updater.withdraw()
         elif op == "recovery":
             target = d.get("id")
             if not isinstance(target, str) or type(d.get("enabled")) != bool:

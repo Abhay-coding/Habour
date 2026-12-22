@@ -9,6 +9,8 @@ from unittest.mock import Mock
 import pytest
 
 from harbor import points, updates
+from tests.test_admin import manage
+from tests.test_admin import phone as phone
 from tests.test_monitoring import finish
 from tests.test_monitoring import pilot as pilot
 from tests.test_server import client as client
@@ -60,6 +62,51 @@ def test_withdrawn_schedule_stops_but_automatic_continues(pilot, slow):
     slow.release.set()
     finish(item)
     assert stopped(pilot)
+
+
+@pytest.mark.parametrize("attended", [False, True])
+@pytest.mark.parametrize("route", ["dashboard", "phone"])
+def test_focus_mode_during_a_download_prevents_the_restart(
+    pilot, slow, client, phone, route, attended
+):
+    item = pilot.updater
+    if attended:
+        item.install_now(SHA)
+    else:
+        item.step(time.time(), True)
+    assert slow.begun.wait(20)
+    if route == "phone":
+        sent = manage(phone, "hold", scope="compute", enabled=True)
+    else:
+        prefs = dict(pilot.q.state["prefs"], focus=True)
+        sent = client.post_json("compute", op="settings", prefs=prefs)
+    assert sent.status_code == 200
+    slow.release.set()
+    finish(item)
+    assert stopped(pilot)
+    assert "Focus Mode" in item.state["waiting"]
+    assert pilot.q.updating == 0
+
+
+def test_focus_mode_takes_back_a_waiting_request(pilot, client):
+    item = pilot.updater
+    item.step(time.time(), True)
+    finish(item)
+    request = item.base / "update-request.json"
+    assert request.exists()
+    prefs = dict(pilot.q.state["prefs"], focus=True)
+    client.post_json("compute", op="settings", prefs=prefs)
+    assert not request.exists() and pilot.q.updating == 0
+
+
+def test_protected_application_started_during_a_download(pilot, slow):
+    item = pilot.updater
+    item.step(time.time(), True)
+    assert slow.begun.wait(20)
+    pilot.q.metrics["busy"] = True
+    slow.release.set()
+    finish(item)
+    assert stopped(pilot) and "protected" in item.state["waiting"]
 
 
 def test_failed_attended_install_leaves_no_permission(pilot, monkeypatch):

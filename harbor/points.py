@@ -46,6 +46,66 @@ FIELDS = {
 }
 
 
+# What every version has written. Later additions stay optional but typed.
+SHAPE = {
+    "state.json": (
+        dict(name=str, auth=dict, events=list, prefs=dict, apps=list, shares=list),
+        dict(
+            password=str,
+            members=dict,
+            incidents=dict,
+            recentIncidents=dict,
+            server_id=str,
+        ),
+    ),
+    "compute.json": (
+        dict(prefs=dict, jobs=list, events=list, rules=dict, indexed=int),
+        dict(
+            care=bool,
+            predictive=bool,
+            dailyIndex=bool,
+            cleanCache=bool,
+            energy=bool,
+            prevent=bool,
+            drills=bool,
+            learning=dict,
+            durations=dict,
+            days=list,
+            failures=list,
+            fixes=dict,
+        ),
+    ),
+}
+# Limits read on every check. A missing one would stop the scheduler.
+LIMITS = dict(
+    focus=bool,
+    autoIndex=bool,
+    autoMedia=bool,
+    quietStart=int,
+    quietEnd=int,
+    cpu=int,
+    ram=int,
+    gpu=int,
+    temperature=int,
+    processes=str,
+)
+
+
+def complete(name, data):
+    """Report whether Harbor can run from this content, not only parse it."""
+    if not isinstance(data, dict):
+        return False
+    needed, optional = SHAPE[name]
+    if any(type(data.get(key)) is not kind for key, kind in needed.items()):
+        return False
+    if any(type(data.get(k, kind())) is not kind for k, kind in optional.items()):
+        return False
+    if name == "compute.json":
+        return all(type(data["prefs"].get(k)) is kind for k, kind in LIMITS.items())
+    # A named server without a password would have lost its owner.
+    return bool(data["name"]) == bool(data.get("password"))
+
+
 def digest(content):
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
@@ -57,7 +117,10 @@ def settings(base):
         try:
             data = json.loads((base / name).read_text("utf8"))
         except FileNotFoundError:
-            data = {}
+            content[name] = {}
+            continue
+        if not complete(name, data):
+            raise ValueError("Settings are damaged")
         content[name] = {k: data[k] for k in keys if k in data}
     if not content["state.json"].get("name") or not content["state.json"].get(
         "password"
@@ -109,13 +172,31 @@ def capture(base, reason, now, force=False):
     return name
 
 
+def restore(name, point, default):
+    """Combine a saved copy with today's defaults, or return None if unusable."""
+    content = point["content"].get(name)
+    if not content:
+        return None
+    data = default()
+    data.update(content)
+    if name == "compute.json" and isinstance(content.get("prefs"), dict):
+        # Points from an older version may lack newer limits.
+        data["prefs"] = {**default()["prefs"], **content["prefs"]}
+    return data if complete(name, data) else None
+
+
 def load(base, name, default):
     """Read a settings file. Fall back to the last good copy if it is lost."""
     path = base / name
     missing = False
     try:
         data = json.loads(path.read_text("utf8"))
-        if isinstance(data, dict):
+        # An empty first-time setup is only believed while no owner was saved.
+        if complete(name, data) and (
+            name != "state.json"
+            or data["name"]
+            or not any((base / "recovery-points").glob("*.json"))
+        ):
             return data
     except FileNotFoundError:
         missing = True
@@ -123,21 +204,25 @@ def load(base, name, default):
             return default()
     except ValueError:
         pass
-    saved = next(iter(points(base)), None)
-    if not saved:
+    found = points(base)
+    if not found:
         # Never fall back to an unprotected first-run setup.
         raise ValueError("Settings are lost and no intact recovery point exists")
-    content = saved["content"][name]
-    if missing and not content:
-        return default()
+    # An older version may have saved a point from settings that were damaged.
+    saved = next((p for p in found if restore(name, p, default)), None)
+    if not saved:
+        if name == "state.json":
+            raise ValueError("Settings are lost and no usable recovery point exists")
+        if missing:
+            return default()
+        saved = found[0]
     now = int(time.time())
     kept = None
     if not missing:
         # Copy first. A power cut must leave either the damaged or restored file.
         kept = f"{path.stem}.damaged-{now}-{secrets.token_hex(3)}.json"
         shutil.copyfile(path, path.with_name(kept))
-    data = default()
-    data.update(content)
+    data = restore(name, saved, default) or default()
     data["events"] = [
         dict(at=now, text="Settings recovered from the last good recovery point")
     ]
@@ -250,7 +335,12 @@ def drill(base, library, engine, now, budget=4 * 1024**3):
     def files():
         library.check()
         count = read_sample(library)
-        return True, f"{count} sample file{'s' * (count != 1)} opened" if count else "Library is empty"
+        return (
+            True,
+            f"{count} sample file{'s' * (count != 1)} opened"
+            if count
+            else "Library is empty",
+        )
 
     def apps():
         rows = [a for a in app_points(engine) if a["path"]]
@@ -297,5 +387,3 @@ def drill_due(base, now):
     if not report or report["at"] > now:
         return 0
     return report["at"] + (7 * DAY if report["result"] == "Passed" else DAY)
-
-

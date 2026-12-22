@@ -227,6 +227,7 @@ class Desktop:
             self.app.config["WATCHDOG"] = True
             if getattr(sys, "frozen", False):
                 self.app.config["RESTART"] = lambda: self.root.after(0, self.update)
+                self.app.config["PROGRAM"] = sys.executable
             if self.restarting:
                 watchdog.record(
                     self.home,

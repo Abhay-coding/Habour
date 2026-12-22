@@ -12,7 +12,7 @@ from werkzeug.exceptions import NotFound
 
 from harbor import autonomy, backup, points, prevention, startup, updates, watchdog
 from harbor.coordination import Slot
-from tests.test_autopilot import NEW, OLD, owner_files
+from tests.test_autopilot import NEW, OLD, fresh_compute, fresh_state, owner_files
 from tests.test_autopilot import swap as swap_files
 from tests.test_compute import HOST
 from tests.test_monitoring import finish
@@ -20,6 +20,7 @@ from tests.test_monitoring import pilot as pilot
 from tests.test_server import client as client
 
 SHA = "a" * 64
+FRESH = {"state.json": fresh_state, "compute.json": fresh_compute}
 
 
 # Settings recovery
@@ -27,11 +28,10 @@ SHA = "a" * 64
 
 @pytest.mark.parametrize("name", ["state.json", "compute.json"])
 def test_missing_settings_return_from_a_recovery_point(tmp_path, name):
-    owner_files(tmp_path)
-    (tmp_path / "compute.json").write_text(json.dumps(dict(prefs={}, paused=5)))
+    owner_files(tmp_path, paused=5)
     points.capture(tmp_path, "test", 1_700_000_000)
     (tmp_path / name).unlink()
-    data = points.load(tmp_path, name, dict)
+    data = points.load(tmp_path, name, FRESH[name])
     assert data.get("password") == "hash" or data.get("paused") == 5
     assert data["recovered"]["kept"] is None
     assert json.loads((tmp_path / name).read_text()) == data
@@ -63,14 +63,13 @@ def test_power_cut_during_settings_recovery_can_be_repeated(tmp_path, monkeypatc
     with monkeypatch.context() as patch:
         patch.setattr(points, "write", Mock(side_effect=KeyboardInterrupt))
         with pytest.raises(KeyboardInterrupt):
-            points.load(tmp_path, "state.json", dict)
+            points.load(tmp_path, "state.json", fresh_state)
     assert (tmp_path / "state.json").exists()
-    assert points.load(tmp_path, "state.json", dict)["name"] == "Home"
+    assert points.load(tmp_path, "state.json", fresh_state)["name"] == "Home"
 
 
 def test_sign_in_startup_and_watchdog_accept_recoverable_settings(tmp_path):
-    owner_files(tmp_path)
-    (tmp_path / "compute.json").write_text(json.dumps(dict(prefs={}, care=False)))
+    owner_files(tmp_path, care=False)
     points.capture(tmp_path, "test", 1_700_000_000)
     (tmp_path / "state.json").write_text("{")
     assert startup.recoverable(tmp_path)
@@ -89,6 +88,73 @@ def test_point_from_a_wrong_clock_does_not_hide_newer_settings(tmp_path):
     points.capture(tmp_path, "test", 1_700_000_000)
     assert points.points(tmp_path)[0]["content"]["state.json"]["name"] == "New"
     assert points.capture(tmp_path, "test", 1_700_000_060) is None
+
+
+@pytest.mark.parametrize(
+    "name, damage",
+    [
+        ("state.json", lambda d: {}),
+        ("state.json", lambda d: dict(d, apps={})),
+        ("state.json", lambda d: {k: v for k, v in d.items() if k != "password"}),
+        ("state.json", lambda d: fresh_state()),
+        ("compute.json", lambda d: {}),
+        ("compute.json", lambda d: dict(d, prefs={})),
+        ("compute.json", lambda d: dict(d, prefs=dict(d["prefs"], cpu="75"))),
+        ("compute.json", lambda d: dict(d, rules=[])),
+        ("compute.json", lambda d: dict(d, learning=3)),
+    ],
+)
+def test_valid_json_with_damaged_structure_is_recovered(tmp_path, name, damage):
+    owner_files(tmp_path, paused=5, care=False)
+    points.capture(tmp_path, "test", 1_700_000_000)
+    path = tmp_path / name
+    broken = json.dumps(damage(json.loads(path.read_text())))
+    path.write_text(broken)
+    # Damaged settings must never become the newest "good" copy.
+    with pytest.raises(ValueError):
+        points.capture(tmp_path, "test", 1_700_000_100)
+    assert not watchdog.enabled(tmp_path)
+    data = points.load(tmp_path, name, FRESH[name])
+    assert points.complete(name, data)
+    assert data.get("password") == "hash" or data.get("paused") == 5
+    assert (tmp_path / data["recovered"]["kept"]).read_text() == broken
+
+
+def test_server_starts_after_both_files_lost_their_structure(tmp_path, monkeypatch):
+    from harbor.server import create_app
+
+    owner_files(tmp_path)
+    points.capture(tmp_path, "test", 1_700_000_000)
+    for name in FRESH:
+        (tmp_path / name).write_text("{}")
+    monkeypatch.delenv("HARBOR_MOUNT", raising=False)
+    app = create_app(tmp_path)
+    try:
+        status = app.test_client().get("/api/v1/status").json
+        assert status["setup"] is False or status.get("name") == "Home"
+        assert app.extensions["compute"].recovered
+    finally:
+        app.extensions["compute"].db.close()
+
+
+def test_empty_settings_without_a_point_never_reset_the_owner(tmp_path):
+    (tmp_path / "state.json").write_text("{}")
+    with pytest.raises(ValueError):
+        points.load(tmp_path, "state.json", fresh_state)
+    assert (tmp_path / "state.json").read_text() == "{}"
+
+
+def test_older_point_replaces_one_saved_from_damaged_settings(tmp_path):
+    owner_files(tmp_path, care=False)
+    points.capture(tmp_path, "good", 1_700_000_000)
+    content = points.points(tmp_path)[0]["content"]
+    content["compute.json"] = dict(prefs=[])
+    bad = dict(at=1_700_000_500, content=content, digest=points.digest(content))
+    path = tmp_path / "recovery-points" / "1700000500-aaaaaaaa.json"
+    path.write_text(json.dumps(bad))
+    (tmp_path / "compute.json").write_text("{")
+    data = points.load(tmp_path, "compute.json", fresh_compute)
+    assert data["care"] is False and data["recovered"]["point"] == 1_700_000_000
 
 
 # Windows package replacement
@@ -177,12 +243,66 @@ def test_program_is_present_at_every_moment_of_a_swap(tmp_path, monkeypatch):
     assert seen == [True, True] and live.read_bytes() == OLD
 
 
-def test_drive_without_hard_links_can_still_update(tmp_path, monkeypatch):
+def test_drive_without_hard_links_keeps_the_program_untouched(tmp_path, monkeypatch):
+    """Moving Harbor.exe aside would leave a moment without any program."""
     trial, live, _ = swap_files(tmp_path)
     monkeypatch.setattr(updates.os, "link", Mock(side_effect=OSError))
-    assert trial.begin() and live.read_bytes() == NEW
-    assert trial.rollback("Did not start") and live.read_bytes() == OLD
+    monkeypatch.setattr(updates.Path, "rename", Mock(side_effect=AssertionError))
+    assert not trial.begin() and live.read_bytes() == OLD
+    result = json.loads(trial.result.read_text())
+    assert result["outcome"] == "Failed" and result["failed"] == []
+    assert "Nothing was changed" in result["detail"]
     assert [p.name for p in live.parent.iterdir()] == ["Harbor.exe"]
+
+
+def test_drive_without_hard_links_is_explained_before_downloading(
+    tmp_path, monkeypatch
+):
+    config = dict(RESTART=Mock(), PROGRAM=str(tmp_path / "Harbor.exe"))
+    queue = SimpleNamespace(state={})
+    item = updates.Updater(tmp_path, queue, SimpleNamespace(config=config))
+    assert item.support() == "" and list(tmp_path.iterdir()) == []
+    item.drive = None
+    monkeypatch.setattr(updates.os, "link", Mock(side_effect=OSError))
+    assert "NTFS" in item.support()
+
+
+def test_rollback_without_hard_links_keeps_both_programs(tmp_path, monkeypatch):
+    trial, live, _ = swap_files(tmp_path)
+    assert trial.begin()
+    previous = live.with_name(trial.trial["previous"])
+    monkeypatch.setattr(updates.os, "link", Mock(side_effect=OSError))
+    assert not trial.rollback("Did not start")
+    assert live.read_bytes() == NEW and previous.read_bytes() == OLD
+    result = json.loads(trial.result.read_text())
+    assert result["outcome"] == "Review required" and previous.name in result["detail"]
+
+
+@pytest.mark.parametrize("left", [None, b"", b"half a program"])
+def test_recovery_copies_survive_a_missing_or_partial_program(tmp_path, left):
+    """Harbor 0.2.17 could be cut off here on drives without hard links."""
+    trial, live, _ = swap_files(tmp_path)
+    assert trial.begin()
+    previous = live.with_name(trial.trial["previous"])
+    live.unlink()
+    if left is not None:
+        live.write_bytes(left)
+    updates.Swap(trial.home, live).resume()
+    assert previous.read_bytes() == OLD
+
+
+def test_a_started_recovery_copy_never_removes_itself(tmp_path):
+    trial, live, _ = swap_files(tmp_path)
+    assert trial.begin()
+    previous = live.with_name(trial.trial["previous"])
+    live.unlink()
+    spare = updates.Swap(trial.home, previous)
+    spare.resume()
+    trial.request.write_text(
+        json.dumps(dict(version="v9.0.0", sha256=SHA, at=int(time.time())))
+    )
+    assert not spare.begin()
+    assert previous.read_bytes() == OLD
 
 
 def test_power_cut_during_a_rollback_is_finished_at_the_next_start(

@@ -119,7 +119,8 @@ def latest(name=None):
             return dict(info, sha256=None)
         asset = assets[name]
         if any(
-            assets[n]["browser_download_url"] != base + n for n in (name, name + ".sha256")
+            assets[n]["browser_download_url"] != base + n
+            for n in (name, name + ".sha256")
         ):
             raise Rejected("Release files are not hosted with the project")
         published = asset["digest"].removeprefix("sha256:")
@@ -216,22 +217,31 @@ def conclude(path, request, outcome, detail, block=True, **extra):
     )
 
 
-def exchange(source, live, keep):
-    """Put source in place of live, which may be running, and retain it as keep."""
+def single_step(folder):
+    """Report whether this drive can replace a running program in one step."""
     try:
-        # A second name lets Windows replace a running program in a single step,
-        # so a power cut always leaves a complete Harbor.exe behind.
-        os.link(live, keep)
+        with tempfile.TemporaryDirectory(dir=folder, prefix=".harbor-check-") as spot:
+            first = Path(spot) / "a"
+            first.touch()
+            os.link(first, first.with_name("b"))
+        return True
+    except OSError:
+        return False
+
+
+def exchange(source, live, keep):
+    """Put source in place of live, which may be running, and retain it as keep.
+
+    A second name lets Windows replace a running program in a single step, so a
+    power cut always leaves a complete Harbor.exe behind. Drives without hard links
+    cannot do that. Moving the program aside first would leave a moment with no
+    Harbor.exe at all, so nothing is changed there.
+    """
+    os.link(live, keep)
+    try:
         os.replace(source, live)
-        return
     except OSError:
         keep.unlink(missing_ok=True)
-    # Drives without hard links need two steps.
-    live.rename(keep)
-    try:
-        source.rename(live)
-    except OSError:
-        keep.rename(live)
         raise
 
 
@@ -296,12 +306,19 @@ class Swap:
                 left.append(row)  # Still running. Try again after the next update.
         write(self.files, dict(files=left))
 
-    def clean(self, keep=None):
+    def clean(self, keep, *known):
+        """Forget the attempt. Remove copies only beside a verified Harbor.exe."""
         try:
             self.pending.unlink(missing_ok=True)
-            self.tidy(keep)
+            # A missing or partial program may need any of these copies.
+            if not self.spare() and self.identity() in known:
+                self.tidy(keep)
         except (OSError, KeyError, TypeError):
             pass  # Leftovers are harmless and are removed next time.
+
+    def spare(self):
+        """The owner started a retained copy, so it must not manage itself."""
+        return bool(self.OWN.fullmatch(self.live.name))
 
     def report(self, request, outcome, detail, **extra):
         try:
@@ -313,14 +330,15 @@ class Swap:
     def resume(self):
         """Settle whatever a power cut interrupted, before starting the server."""
         data = read(self.pending)
-        if not data or self.trial and not data.get("undo"):
+        if self.spare() or not data or self.trial and not data.get("undo"):
             return
         if data.get("undo") and self.trial:
             self.rollback(data["undo"])
         elif data.get("undo") and self.identity() == data.get("original"):
             self.restored(data)
         else:
-            self.clean(read(self.result).get("previous"))
+            known = [data[k] for k in ("original", "sha256") if data.get(k)]
+            self.clean(read(self.result).get("previous"), *known)
 
     def begin(self):
         request = read(self.request)
@@ -331,8 +349,10 @@ class Swap:
         if not valid(request, time.time(), 600):
             return False
         candidate = self.home / "updates" / "Harbor.exe"
+        original = self.identity()
         try:
-            original = checksum(self.live)
+            if self.spare() or not original:
+                raise OSError
             staged = self.own("update", request["sha256"])
             previous = self.own("previous-" + VERSION, original)
             write(
@@ -346,7 +366,8 @@ class Swap:
                 raise Rejected("The package changed after verification")
             exchange(staged, self.live, previous)
         except (OSError, ValueError) as error:
-            self.clean(read(self.result).get("previous"))
+            if original:
+                self.clean(read(self.result).get("previous"), original)
             changed = isinstance(error, Rejected)
             self.report(
                 request,
@@ -368,7 +389,7 @@ class Swap:
             previous=trial["previous"],
             original=trial["original"],
         ):
-            self.clean(trial["previous"])
+            self.clean(trial["previous"], trial["sha256"])
 
     def rollback(self, reason, trial=None):
         """Restore the retained build. Refuse a copy that is not the original."""
@@ -389,7 +410,7 @@ class Swap:
                 "Review required",
                 reason + f". Could not restore {previous.name} automatically.",
             )
-            self.clean(previous.name)
+            self.clean(previous.name)  # Every copy stays for a manual repair.
             return False
         self.restored(data)
         self.fresh = True
@@ -399,7 +420,7 @@ class Swap:
         if self.report(
             data, "Rolled back", data["undo"] + ". The previous version is back."
         ):
-            self.clean()
+            self.clean(None, data["original"])
 
     def undo_recent(self, reason):
         """A build that exhausts its restarts on the first day is not healthy."""
@@ -470,7 +491,7 @@ class Updater:
             self.state["policy"] = "manual"
         self.stage = ""
         self.worker = None
-        self.linux = None
+        self.linux = self.drive = None
 
     def save(self):
         write(self.file, self.state)
@@ -503,6 +524,14 @@ class Updater:
 
     def support(self):
         if self.app.config.get("RESTART"):
+            program = self.app.config.get("PROGRAM")
+            if program and self.drive is None:
+                self.drive = single_step(Path(program).parent)
+            if self.drive is False:
+                return (
+                    "This drive cannot replace Harbor.exe safely. Move Harbor.exe to "
+                    "an NTFS drive, or replace it yourself while Harbor is closed"
+                )
             return ""
         if os.name == "posix":
             if self.linux is None or time.monotonic() - self.linux[0] > 300:
@@ -527,14 +556,14 @@ class Updater:
                 error=self.state.get("error", ""),
                 available=None if reason == "No newer release" else info,
                 blocked="" if reason == "No newer release" else reason,
-                approved=bool(info and self.state.get("approved") == info.get("sha256")),
+                approved=bool(
+                    info and self.state.get("approved") == info.get("sha256")
+                ),
                 support=self.support(),
                 stage=self.stage,
                 busy=self.busy(),
                 waiting=self.state.get("waiting", ""),
-                last={
-                    k: result.get(k) for k in ("version", "at", "outcome", "detail")
-                }
+                last={k: result.get(k) for k in ("version", "at", "outcome", "detail")}
                 if result
                 else None,
             )
@@ -658,6 +687,10 @@ class Updater:
                 return q.care.reason
             if q.metrics.get("battery"):
                 return "Waiting for AC power"
+            if q.state["prefs"]["focus"]:
+                return "Waiting for Focus Mode to end"
+            if q.metrics.get("busy"):
+                return "Waiting for a protected application to close"
             if q.playing > now:
                 return "Waiting for playback to finish"
             if any(j["state"] in ("Running", "Remote", "Assigned") for j in q.jobs):
@@ -816,7 +849,7 @@ class Updater:
         # keeps a policy change from slipping between this check and the request.
         with self.lock:
             if not self.permitted(info):
-                reason = "You changed the update policy"
+                reason = "Your update policy no longer allows it"
             elif not free:
                 reason = "Waiting for an app operation to finish"
             else:
@@ -991,9 +1024,7 @@ def apply_linux(home, root=SYSTEM, run=subprocess.run, service=None):
         # exit code is the same whether or not that worked, so look at the result.
         service = service or Service(int(os.getenv("PORT") or 8787))
         try:
-            code = run(
-                ["sh", "deploy/install.sh"], cwd=source, timeout=1800
-            ).returncode
+            code = run(["sh", "deploy/install.sh"], cwd=source, timeout=1800).returncode
         except (OSError, subprocess.SubprocessError):
             code = None
     if code == 0:

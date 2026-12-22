@@ -235,6 +235,8 @@ def register(app, base, state, guard, identity, token, save, library):
                             if enabled
                             else "Background jobs resumed"
                         )
+                    if enabled:
+                        app.extensions["autonomy"].updater.withdraw()
                 else:
                     abort(400)
                 return jsonify(ok=True)

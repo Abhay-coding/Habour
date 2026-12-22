@@ -11,7 +11,7 @@ from pathlib import Path
 import psutil
 
 from harbor.engine import write
-from harbor.points import points
+from harbor.points import complete, points
 from harbor.updates import RESTART, Swap, fresh_environment
 
 DELAYS = (5, 15, 60)
@@ -49,12 +49,15 @@ def enabled(home):
         data = None
     except OSError:
         return False
-    if not isinstance(data, dict):
+    if not complete("compute.json", data):
         # The next start restores these settings, so follow the same choice.
-        saved = next(iter(points(home)), None)
-        if not saved:
+        saved = next(
+            (p for p in points(home) if p["content"].get("compute.json")), None
+        )
+        if saved:
+            data = saved["content"]["compute.json"]
+        elif not isinstance(data, dict):
             return missing and home.is_dir()
-        data = saved["content"]["compute.json"]
     return data.get("care", True) is True
 
 

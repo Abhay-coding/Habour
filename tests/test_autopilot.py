@@ -6,16 +6,26 @@ from types import SimpleNamespace
 import pytest
 
 from harbor import points, session, trends, updates
-from harbor.scheduler import DAY
+from harbor.scheduler import DAY, DEFAULTS
 from tests.test_compute import HOST
 from tests.test_server import client as client
 
 OLD, NEW = b"old build", b"new build"
 
 
-def owner_files(base, name="Home"):
-    (base / "state.json").write_text(json.dumps(dict(name=name, password="hash")))
-    (base / "compute.json").write_text(json.dumps(dict(prefs={}, care=True)))
+def fresh_state():
+    return dict(name="", auth={}, events=[], prefs={}, apps=[], shares=[])
+
+
+def fresh_compute():
+    return dict(prefs=DEFAULTS.copy(), jobs=[], events=[], rules={}, indexed=0)
+
+
+def owner_files(base, name="Home", **compute):
+    state = dict(fresh_state(), name=name, password="hash")
+    (base / "state.json").write_text(json.dumps(state))
+    settings = dict(fresh_compute(), **{"care": True, **compute})
+    (base / "compute.json").write_text(json.dumps(settings))
 
 
 def test_damaged_settings_return_from_last_good_point(tmp_path):
@@ -23,7 +33,7 @@ def test_damaged_settings_return_from_last_good_point(tmp_path):
     assert points.capture(tmp_path, "test", 1_700_000_000)
     assert points.capture(tmp_path, "unchanged", 1_700_000_100) is None
     (tmp_path / "state.json").write_text('{"name": "Ho')
-    data = points.load(tmp_path, "state.json", dict)
+    data = points.load(tmp_path, "state.json", fresh_state)
     assert data["name"] == "Home" and data["password"] == "hash"
     kept = tmp_path / data["recovered"]["kept"]
     assert kept.read_text() == '{"name": "Ho'
@@ -126,9 +136,11 @@ def release(monkeypatch, listed=None):
     monkeypatch.setattr(
         updates,
         "fetch",
-        lambda url, *_: json.dumps(data).encode()
-        if url == updates.API
-        else f"{listed or sha}  {name}\n".encode(),
+        lambda url, *_: (
+            json.dumps(data).encode()
+            if url == updates.API
+            else f"{listed or sha}  {name}\n".encode()
+        ),
     )
 
 
