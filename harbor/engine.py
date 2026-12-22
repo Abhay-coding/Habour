@@ -56,6 +56,14 @@ def write(path, data):
         # A power cut must not leave an empty file behind the new name.
         stream.flush()
         os.fsync(stream.fileno())
+    for wait in (0.05, 0.1, 0.2, 0.4):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if os.name != "nt":
+                raise
+            time.sleep(wait)  # Another program is reading the file.
     tmp.replace(path)
 
 

@@ -326,6 +326,13 @@ def _scheduled(home):
     if size is None:
         return note("Waiting for a backup with size data")
     try:
+        if json.loads((home / "compute.json").read_text("utf8")).get("paused"):
+            return note("Automation is paused")
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, AttributeError):
+        return note("Waiting for readable settings")
+    try:
         window = json.loads((home / "backup-window.json").read_text("utf8"))
     except (OSError, ValueError):
         window = {}

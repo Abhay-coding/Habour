@@ -11,9 +11,12 @@ from pathlib import Path
 import psutil
 
 from harbor.engine import write
+from harbor.points import points
 from harbor.updates import RESTART, Swap, fresh_environment
 
 DELAYS = (5, 15, 60)
+# Windows ends programs with these codes at sign-out, shutdown and console close.
+ENDED = (0, 0x40010004, 0xC000013A)
 UNHEALTHY = 76  # Internal result: the updated server did not prove healthy.
 
 
@@ -37,13 +40,22 @@ def healthy(port):
 
 
 def enabled(home):
+    missing = False
     try:
         data = json.loads((home / "compute.json").read_text("utf8"))
     except FileNotFoundError:
-        return home.is_dir()
-    except (ValueError, OSError):
+        data, missing = None, True
+    except ValueError:
+        data = None
+    except OSError:
         return False
-    return isinstance(data, dict) and data.get("care", True) is True
+    if not isinstance(data, dict):
+        # The next start restores these settings, so follow the same choice.
+        saved = next(iter(points(home)), None)
+        if not saved:
+            return missing and home.is_dir()
+        data = saved["content"]["compute.json"]
+    return data.get("care", True) is True
 
 
 def history(home):
@@ -67,6 +79,22 @@ def record(home, text):
     write(home / "watchdog.json", [entry, *history(home)[:19]])
 
 
+def note(home, text):
+    """A full or missing drive must not stop the launcher itself."""
+    try:
+        record(home, text)
+    except OSError:
+        pass
+
+
+def attempt_update(step, *args):
+    """Whatever happens to an update, a server still has to be started."""
+    try:
+        return step(*args)
+    except Exception:
+        return False
+
+
 def supervise(home, launch, sleep=time.sleep, updater=None):
     # Each child can arm only its own attempt, after the real HTTP check.
     with tempfile.TemporaryDirectory(prefix="harbor-watch-") as folder:
@@ -78,22 +106,26 @@ def supervise(home, launch, sleep=time.sleep, updater=None):
                 code = launch(attempt, marker)
             except OSError:
                 if attempt:
-                    record(home, "Restart failed · open Harbor to check startup")
+                    note(home, "Restart failed · open Harbor to check startup")
                 return 1
             if code == 0:
                 return 0
             replaced = False
             if updater and code == RESTART:
                 # A rejected package also restarts the server that made room for it.
-                updater.begin()
+                attempt_update(updater.begin)
                 replaced = True
             elif updater and code == UNHEALTHY:
-                if not updater.rollback("The new version did not start correctly"):
-                    record(home, "Update needs review · open Harbor to check startup")
+                if not attempt_update(
+                    updater.rollback, "The new version did not start correctly"
+                ):
+                    note(home, "Update needs review · open Harbor to check startup")
                     return code
                 replaced = True
             elif updater and attempt == len(DELAYS):
-                replaced = updater.undo_recent("The new version kept stopping")
+                replaced = attempt_update(
+                    updater.undo_recent, "The new version kept stopping"
+                )
             if replaced:
                 changes += 1
                 attempt = 1
@@ -101,18 +133,18 @@ def supervise(home, launch, sleep=time.sleep, updater=None):
                 continue
             if not marker.exists():
                 if attempt:
-                    record(home, "Restart failed · check storage and port availability")
+                    note(home, "Restart failed · check storage and port availability")
                 return code
             if not enabled(home):
                 return code
             if attempt == len(DELAYS):
-                record(
+                note(
                     home,
                     "Restart limit reached · inspect the server before starting again",
                 )
                 return code
             delay = DELAYS[attempt]
-            record(
+            note(
                 home, f"Server exited unexpectedly · restart {attempt + 1} in {delay}s"
             )
             sleep(delay)
@@ -144,7 +176,7 @@ def settle(child, marker, limit=180, steady=60, pause=2):
         try:
             code = child.wait(timeout=pause)
             # Closing the window is the owner's choice, not a failed update.
-            return 0 if code == 0 else UNHEALTHY
+            return 0 if code in ENDED else UNHEALTHY
         except subprocess.TimeoutExpired:
             pass
         now = time.monotonic()
@@ -230,6 +262,9 @@ def run(home):
         command.extend(["-m", "harbor.desktop"])
     swap = Swap(home, Path(sys.executable)) if packaged else None
 
+    if swap:
+        attempt_update(swap.resume)
+
     def launch(attempt, marker):
         trial = swap.trial if swap else None
         options = ["--server", "--no-browser"] if attempt or trial else sys.argv[1:]
@@ -241,7 +276,7 @@ def run(home):
             code = settle(child, marker)
             if code is not None:
                 return code
-            swap.commit()
+            attempt_update(swap.commit)
         return monitor(home, child, marker, attempt)
 
     return supervise(home, launch, updater=swap)

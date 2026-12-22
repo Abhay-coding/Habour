@@ -141,7 +141,7 @@ class Pool:
     def distribute(self, now):
         # Only pending, individually approved videos can move. Never restart
         # a local encode just because a faster worker has checked in.
-        if self.q.suspended() or self.q.draining > now:
+        if self.q.suspended() or self.q.updates_first(now):
             return
         for j in sorted(self.q.jobs, key=lambda task: (-task["priority"], task["at"])):
             if (
@@ -379,7 +379,7 @@ class Pool:
         assigned = [
             j for j in self.q.jobs if j.get("assignment", {}).get("worker") == key
         ]
-        if self.q.draining > now:
+        if self.q.updates_first(now):
             # Hand back work that has not started so the update can proceed.
             for j in assigned:
                 if j["state"] == "Assigned":

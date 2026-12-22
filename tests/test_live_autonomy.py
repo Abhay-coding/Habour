@@ -195,8 +195,8 @@ windows = pytest.mark.skipif(
 )
 
 
-@windows
-def test_packaged_update_replaces_running_server(packaged):
+def begin_update(packaged):
+    """Start an attended update to a build that works but has another identity."""
     exe, home, port, api, start, wait = packaged
     # Trailing bytes give the same working program a different identity.
     candidate = home / "updates" / "Harbor.exe"
@@ -218,19 +218,57 @@ def test_packaged_update_replaces_running_server(packaged):
         prefs=dict(DEFAULTS, ram=99, cpu=99), jobs=[], events=[], rules={}, indexed=0
     )
     (home / "compute.json").write_text(json.dumps(settings))
-    start()
+    launcher = start()
     wait(lambda: watchdog.healthy(port), 90)
     wait(lambda: api("compute")["samples"] is not None, 20)
     time.sleep(6)  # The first host reading must be recorded.
     waiting = api("autonomy")["update"]
     assert not waiting["blocked"] and not waiting["support"], waiting
     api("autonomy", dict(action="install", sha256=sha))
+    return launcher, sha
+
+
+@windows
+def test_packaged_update_replaces_running_server(packaged):
+    exe, home, port, api, start, wait = packaged
+    own = exe.with_name("Harbor.previous-mine.exe")
+    own.write_bytes(b"owner copy")
+    _, sha = begin_update(packaged)
     wait(lambda: updates.read(home / "update-result.json").get("outcome"))
     result = updates.read(home / "update-result.json")
     assert result["outcome"] == "Installed", result
     assert updates.checksum(exe) == sha and watchdog.healthy(port)
     assert api("autonomy")["point"]["count"] >= 1
+    assert own.read_bytes() == b"owner copy"
     assert (home / "Library" / "check.txt").read_bytes() == b"preserve me"
+
+
+@windows
+def test_packaged_update_killed_midway_is_finished_at_the_next_start(packaged):
+    exe, home, port, api, start, wait = packaged
+    launcher, sha = begin_update(packaged)
+
+    def swapped():
+        assert exe.is_file()
+        return updates.checksum(exe) == sha
+
+    wait(swapped)
+    family = psutil.Process(launcher.pid).children(recursive=True)
+    for process in [*family, psutil.Process(launcher.pid)]:
+        try:
+            process.kill()
+        except psutil.NoSuchProcess:
+            pass
+    launcher.wait(timeout=10)
+    assert not (home / "update-result.json").exists()
+    # The settings file is lost as well. The saved point brings the owner back.
+    (home / "state.json").unlink()
+    start()
+    wait(lambda: updates.read(home / "update-result.json").get("outcome"))
+    assert updates.read(home / "update-result.json")["outcome"] == "Installed"
+    assert watchdog.healthy(port) and updates.checksum(exe) == sha
+    state = json.loads((home / "state.json").read_text())
+    assert state["name"] == "Drill" and state["password"]
 
 
 @windows

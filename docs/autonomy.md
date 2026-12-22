@@ -12,7 +12,7 @@ Reports cover 7, 30 and 90 days. Time before the first reading is not counted as
 
 ## Pause everything
 
-**Pause all** stops scheduled jobs, app restarts, cleanup, drills, updates and recycle bin expiry at once. Alerts continue. Protection from heat, low battery and missing storage continues, and Windows still reopens Harbor after a crash. **Resume** runs the live safety checks before any waiting work starts. A trusted phone can do the same.
+**Pause all** stops scheduled jobs, app restarts, cleanup, drills, updates, backup checks and recycle bin expiry at once. A backup check or drill that is already running finishes, because it only reads your data. Alerts continue. Protection from heat, low battery and missing storage continues, and Windows still reopens Harbor after a crash. **Resume** runs the live safety checks before any waiting work starts. A trusted phone can do the same.
 
 ## Choose what Harbor may do
 
@@ -34,7 +34,7 @@ App restarts still need your approval for each app under **Activity → Recovery
 
 Harbor saves a settings recovery point after five healthy minutes, whenever settings changed, and before an update. It keeps eight. Points contain your password hash and household accounts, so keep the data folder private. Sessions, share links, paired workers and jobs are left out.
 
-If a settings file is damaged at startup, Harbor keeps the damaged copy, restores the newest intact point and tells you. Sign in again on other devices and check sharing. With no intact point Harbor refuses to start. It never falls back to an unprotected first-time setup.
+If a settings file is damaged or missing at startup, Harbor keeps any damaged copy, restores the newest intact point and tells you. Sign in again on other devices and check sharing. If points exist but none is intact, or a damaged file has no point, Harbor refuses to start. It never falls back to an unprotected first-time setup.
 
 A weekly drill starts a temporary Harbor from the saved settings, opens a small random sample of your files and checks app backup checksums. Your files are only read. **Recovery readiness** shows each step along with missing or old recovery points. A drill does not sign in, start app containers or restore an external drive. A server using `HARBOR_MOUNT` skips the startup step. Settings points do not replace an [independent backup](cloud.md#protect-the-library-first).
 
@@ -48,13 +48,13 @@ Harbor never contacts GitHub until you choose **Check now** or a policy other th
 | Scheduled | Checks daily. Installs in an idle window after you approve that version |
 | Automatic | Checks daily and installs in an idle window |
 
-Before installing, Harbor compares the checksum from the GitHub API with the published checksum file, downloads only from the project's GitHub release, runs the packaged startup check on Windows and saves a recovery point. It waits for AC power, safe temperature and memory, the end of playback, and jobs on other computers. An active private access session on Windows also holds an unattended update, because a restart would end it. **Install now** may end that session, for that one attempt only. Switching to Manual stops an update that is still downloading. New background jobs wait for an update for at most 15 minutes, then run for at least an hour. Updates and recovery drills never run together.
+Before installing, Harbor compares the checksum from the GitHub API with the published checksum file, downloads only from the project's GitHub release, runs the packaged startup check on Windows and saves a recovery point. It waits for AC power, safe temperature and memory, the end of playback, and jobs on other computers. An active private access session on Windows also holds an unattended update, because a restart would end it. **Install now** may end that session, for that one attempt only. Switching to Manual stops an update that is still downloading. New background jobs wait for an update for at most 15 minutes, then run for at least an hour. Updates never overlap a recovery drill, a backup check or an app operation such as an install or restore.
 
-- **Windows** · The launcher keeps the old EXE, starts the new one and watches it for one healthy minute. If that fails, the old EXE returns. A new version that uses up its crash restarts within a day is also reversed.
+- **Windows** · The launcher keeps the old EXE, starts the new one and watches it for one healthy minute. If that fails, the old EXE returns. The replacement is a single step, so a power cut leaves either the old or the new EXE, and the next start finishes or undoes the update. Drives without hard links, such as exFAT, need two steps and lack that guarantee. Harbor deletes only old builds it saved itself. Your own copies stay. A new version that uses up its crash restarts within a day is also reversed.
 - **Linux** · Install Harbor with `deploy/install.sh`, then allow updates with `sudo systemctl enable --now harbor-update.path`. A separate root service fetches the release again and trusts only the official checksum. The normal installer checks the new service and restores the old one after a failure. Harbor then checks for itself that the previous service is running and answering. If it cannot confirm that, it reports **Review required** with the commands to use. Turn it off with `sudo systemctl disable --now harbor-update.path`.
 - **Source checkouts** are not updated. Use git.
 
-A version that failed is blocked on that server. Harbor waits for a newer one. Without internet, checks retry later and everything else keeps working. The checksums show that a file came from the project's release page. They are not a code signature, and the EXE is still unsigned. Harbor does not update paired worker computers.
+A version that failed its startup check is blocked on that server. Harbor waits for a newer one. An interrupted download or a temporary file problem is retried later, with a limit. Without internet, checks retry later and everything else keeps working. The checksums show that a file came from the project's release page. They are not a code signature, and the EXE is still unsigned. Harbor does not update paired worker computers.
 
 v0.2.15 and earlier cannot update themselves. Install the first version with this feature by hand using [approved updates](windows.md#approved-updates).
 
@@ -90,4 +90,4 @@ The companion shows both scores, the next maintenance job and recent decisions. 
 - Phone notifications, summaries and controls on physical Android and iOS devices
 - An update from a real published release, on Windows and through the Linux root service
 - Unplugging a real library drive, and battery and temperature protection under load
-- Power loss during an update. An interrupted trial resumes at the next start in tests only
+- Real power loss during an update or settings recovery. Interruptions at each step are simulated in tests

@@ -538,7 +538,7 @@ def main():
         scheduled(data_home())
         return
     if "--login" in sys.argv and (
-        not standard_install() or not startup.configured(data_home())
+        not standard_install() or not startup.recoverable(data_home())
     ):
         return
     if "--desktop-child" not in sys.argv and "--self-test" not in sys.argv:

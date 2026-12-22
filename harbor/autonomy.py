@@ -5,6 +5,7 @@ import threading
 import time
 
 from flask import abort, jsonify, request
+from werkzeug.exceptions import HTTPException
 
 from harbor import backup, coordination, points, prevention, quiet, trends, watchdog
 from harbor.engine import docker
@@ -127,6 +128,7 @@ def pause(q, enabled):
         if enabled:
             q.state["paused"] = int(time.time())
             q.reserve_until = q.hold_until = q.draining = 0
+            q.close_window()
             q.pool.expire(time.time())
         else:
             q.state["paused"] = None
@@ -429,6 +431,7 @@ class Autopilot:
         self.engine, self.library = engine, library
         self.updater = Updater(base, q, app)
         self.thread = None
+        self.retry = 0
         self.leaks = {}
         self.rolled = 0
         self.signals = []
@@ -465,7 +468,10 @@ class Autopilot:
             )
         # Keep the last good copy current once this session has proved healthy.
         if now - q.session >= 300 and not q.metrics.get("offline"):
-            points.capture(self.base, "Healthy configuration", now)
+            try:
+                points.capture(self.base, "Healthy configuration", now)
+            except (OSError, ValueError):
+                problems["point"] = "Could not save a settings recovery point"
         if self.drill_ready(now, ready):
             self.start_drill(now)
         self.updater.step(now, ready)
@@ -477,6 +483,7 @@ class Autopilot:
             and not self.q.state.get("paused")
             and points.points(self.base)
             and now >= points.drill_due(self.base, now)
+            and not now < self.retry <= now + 3600
         )
 
     def start_drill(self, now):
@@ -502,6 +509,8 @@ class Autopilot:
                     "Failed" if failed else "Done",
                 )
             except Exception as error:
+                # Without a saved report the drill would start again every minute.
+                self.retry = now + 3600
                 self.app.logger.warning("Recovery drill: %s", type(error).__name__)
             finally:
                 self.q.drilling = False
@@ -519,7 +528,10 @@ class Autopilot:
                 quiet.bump(q.state, now, failures=1)
                 q.save()
         if inventory["online"]:
-            sample_services(q, inventory, now)
+            try:
+                sample_services(q, inventory, now)
+            except (HTTPException, ValueError, KeyError) as error:
+                self.app.logger.warning("App readings: %s", type(error).__name__)
         prevention.run(q, self.engine, q.history(), self.leaks, ready, now)
 
 
@@ -548,6 +560,8 @@ def change(q, pilot, data):
     try:
         if op == "pause":
             pause(q, data.get("enabled"))
+            if data["enabled"]:
+                updater.withdraw()
         elif op == "switch":
             switch(q, data.get("key"), data.get("enabled"))
         elif op == "policy":

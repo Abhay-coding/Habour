@@ -169,7 +169,7 @@ class Scheduler:
         self.service_sample = 0
         self.commit = None
         self.drilling = False
-        self.updating = 0
+        self.updating = self.restarting = 0
         self.beat = lambda: None
         self.me = psutil.Process()
         self.last = 0
@@ -207,16 +207,31 @@ class Scheduler:
     def note_recovery(self, details):
         with self.lock:
             self.state["recovered"] = details
+            lost = details.get("kept") is None
             self.explain(
                 "Recovery",
-                "Restored damaged settings",
-                "Harbor used its last good recovery point and kept the damaged file.",
+                "Restored missing settings" if lost else "Restored damaged settings",
+                "Harbor used its last good recovery point"
+                + ("." if lost else " and kept the damaged file."),
             )
             self.save()
 
     def suspended(self):
         """Focus mode and the automation pause both stop shared work."""
         return bool(self.state["prefs"]["focus"] or self.state.get("paused"))
+
+    def updates_first(self, now):
+        """New work waits while an update drains jobs or holds the server."""
+        return max(self.draining, self.updating) > now
+
+    def close_window(self):
+        """Withdraw permission for a backup check that has not started."""
+        path = self.file.with_name("backup-window.json")
+        try:
+            if path.exists():
+                write(path, dict(at=int(time.time()), ready=False))
+        except OSError:
+            pass  # The check also reads the saved pause itself.
 
     def calm(self, now):
         """Check less often when nothing is running, to save power."""
@@ -408,7 +423,7 @@ class Scheduler:
         if self.state.get("paused"):
             self.index_status = "Automation is paused"
             return
-        if self.draining > now:
+        if self.updates_first(now):
             self.index_status = "Waiting for a Harbor update"
             return
         if not (
@@ -793,7 +808,7 @@ class Scheduler:
             )
             if not reason and self.hold_until > now and j["priority"] < 3:
                 reason = "Easing load to protect an app"
-            if not reason and self.draining > now and old[0] != "Running":
+            if not reason and self.updates_first(now) and old[0] != "Running":
                 reason = "Waiting for a Harbor update"
             if j.get("routine") and not reason:
                 if not (

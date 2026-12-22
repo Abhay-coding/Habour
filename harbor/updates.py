@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from harbor import VERSION, points, probe
+from harbor import VERSION, coordination, points, probe
 from harbor.engine import checksum, write
 
 REPO = "Abhay-coding/Habour"
@@ -32,6 +33,8 @@ SYSTEM = Path("/var/lib/harbor-update")
 JOBS = "Waiting for current jobs, including other computers"
 DRAIN = 900  # New jobs wait this long at most, then get at least an hour to run.
 REST = 3600
+PATIENCE = 60  # Seconds to let a running app operation finish before giving way.
+HANDOVERS = 3
 
 
 class Rejected(ValueError):
@@ -73,21 +76,28 @@ def fetch(url, output=None, limit=1024**2):
         raise Rejected("Unexpected download address")
     # Send no details about this server beyond an ordinary web request.
     request = Request(url, headers={"User-Agent": "Harbor"})
-    with build_opener(OfficialHosts).open(request, timeout=30) as response:
-        if output is None:
-            data = response.read(limit + 1)
-            if len(data) > limit:
-                raise Rejected("Release information is too large")
-            return data
-        received = 0
-        with output.open("wb") as stream:
-            while chunk := response.read(1024**2):
-                received += len(chunk)
-                if received > limit:
-                    raise Rejected("Release package is larger than expected")
-                stream.write(chunk)
-            stream.flush()
-            os.fsync(stream.fileno())
+    end = time.monotonic() + (60 if output is None else 1800)
+    received, parts = 0, []
+    try:
+        with build_opener(OfficialHosts).open(request, timeout=30) as response:
+            stream = output.open("wb") if output else None
+            try:
+                while chunk := response.read(65536):
+                    received += len(chunk)
+                    if received > limit:
+                        raise Rejected("The download is larger than expected")
+                    if time.monotonic() > end:
+                        raise OSError("The download is too slow")
+                    stream.write(chunk) if stream else parts.append(chunk)
+                if stream:
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            finally:
+                if stream:
+                    stream.close()
+    except HTTPException as error:
+        raise OSError("The connection was interrupted") from error
+    return b"".join(parts)
 
 
 def package():
@@ -140,7 +150,8 @@ def download(info, folder):
     try:
         fetch(url, partial, info["size"])
         if checksum(partial) != info["sha256"]:
-            raise Rejected("The downloaded package failed its checksum")
+            # Usually a cut connection. The next attempt starts from the beginning.
+            raise OSError("The download was incomplete or changed")
         partial.replace(target)
     finally:
         partial.unlink(missing_ok=True)
@@ -183,10 +194,10 @@ def valid(request, now, age):
     )
 
 
-def conclude(path, request, outcome, detail, **extra):
+def conclude(path, request, outcome, detail, block=True, **extra):
     """Save the result. A failed build stays blocked until a newer one appears."""
     failed = read(path).get("failed", [])
-    if outcome in ("Rolled back", "Failed", "Review required"):
+    if block and outcome in ("Rolled back", "Failed", "Review required"):
         failed = [f for f in failed if f["sha256"] != request["sha256"]][-9:]
         failed.append(
             dict(version=request["version"], sha256=request["sha256"], reason=detail)
@@ -205,119 +216,190 @@ def conclude(path, request, outcome, detail, **extra):
     )
 
 
+def exchange(source, live, keep):
+    """Put source in place of live, which may be running, and retain it as keep."""
+    try:
+        # A second name lets Windows replace a running program in a single step,
+        # so a power cut always leaves a complete Harbor.exe behind.
+        os.link(live, keep)
+        os.replace(source, live)
+        return
+    except OSError:
+        keep.unlink(missing_ok=True)
+    # Drives without hard links need two steps.
+    live.rename(keep)
+    try:
+        source.rename(live)
+    except OSError:
+        keep.rename(live)
+        raise
+
+
 class Swap:
     """Replace a running Windows package. The launcher keeps the old build in memory."""
+
+    OWN = re.compile(r"Harbor\.(update|previous|failed)-[\w.-]+\.exe")
 
     def __init__(self, home, live, test=self_test):
         self.home, self.live, self.test = home, live, test
         self.request = home / "update-request.json"
         self.pending = home / "update-trial.json"
         self.result = home / "update-result.json"
+        self.files = home / "update-files.json"
         self.fresh = False
+
+    def identity(self):
+        try:
+            return checksum(self.live)
+        except OSError:
+            return None
 
     @property
     def trial(self):
         data = read(self.pending)
-        # Without the retained copy the swap never happened, so nothing is on trial.
-        if data.get("previous") and self.live.with_name(data["previous"]).is_file():
+        # Until the program itself changed, nothing is on trial.
+        if (
+            data.get("previous")
+            and self.live.with_name(data["previous"]).is_file()
+            and data.get("sha256") == self.identity()
+        ):
             return data
         return None
 
+    def own(self, kind, sha):
+        """Name a new file beside Harbor.exe and remember that Harbor made it."""
+        name = f"Harbor.{kind}-{secrets.token_hex(4)}.exe"
+        rows = read(self.files).get("files", [])
+        write(self.files, dict(files=[*rows, dict(name=name, sha256=sha)]))
+        return self.live.with_name(name)
+
+    def tidy(self, keep=None):
+        """Remove only files Harbor made itself and nobody changed since."""
+        left = []
+        for row in read(self.files).get("files", []):
+            path = self.live.with_name(row["name"])
+            if row["name"] == keep:
+                left.append(row)
+                continue
+            try:
+                if (
+                    self.OWN.fullmatch(row["name"])
+                    and path.is_file()
+                    # An unfinished copy never matches, and only Harbor makes one.
+                    and (
+                        row["name"].startswith("Harbor.update-")
+                        or checksum(path) == row["sha256"]
+                    )
+                ):
+                    path.unlink()
+            except OSError:
+                left.append(row)  # Still running. Try again after the next update.
+        write(self.files, dict(files=left))
+
+    def clean(self, keep=None):
+        try:
+            self.pending.unlink(missing_ok=True)
+            self.tidy(keep)
+        except (OSError, KeyError, TypeError):
+            pass  # Leftovers are harmless and are removed next time.
+
+    def report(self, request, outcome, detail, **extra):
+        try:
+            conclude(self.result, request, outcome, detail, **extra)
+            return True
+        except OSError:
+            return False
+
+    def resume(self):
+        """Settle whatever a power cut interrupted, before starting the server."""
+        data = read(self.pending)
+        if not data or self.trial and not data.get("undo"):
+            return
+        if data.get("undo") and self.trial:
+            self.rollback(data["undo"])
+        elif data.get("undo") and self.identity() == data.get("original"):
+            self.restored(data)
+        else:
+            self.clean(read(self.result).get("previous"))
+
     def begin(self):
         request = read(self.request)
-        self.request.unlink(missing_ok=True)
+        try:
+            self.request.unlink(missing_ok=True)
+        except OSError:
+            return False
         if not valid(request, time.time(), 600):
             return False
         candidate = self.home / "updates" / "Harbor.exe"
-        staged = self.live.with_name("Harbor.update.exe")
-        previous = self.live.with_name(f"Harbor.previous-{VERSION}.exe")
         try:
-            shutil.copyfile(candidate, staged)
-            if checksum(staged) != request["sha256"]:
-                raise Rejected("The package changed after verification")
-            for old in self.live.parent.glob("Harbor.previous-*.exe"):
-                try:
-                    old.unlink()
-                except OSError:
-                    pass  # An earlier build can still be running this launcher.
-            if previous.exists():
-                previous = previous.with_name(
-                    f"Harbor.previous-{VERSION}-{int(time.time())}.exe"
-                )
+            original = checksum(self.live)
+            staged = self.own("update", request["sha256"])
+            previous = self.own("previous-" + VERSION, original)
             write(
                 self.pending,
-                dict(
-                    request,
-                    previous=previous.name,
-                    original=checksum(self.live),
-                    old=VERSION,
-                ),
+                dict(request, previous=previous.name, original=original, old=VERSION),
             )
-            self.live.rename(previous)
-            try:
-                staged.rename(self.live)
-            except OSError:
-                previous.rename(self.live)
-                raise
+            shutil.copyfile(candidate, staged)
+            with staged.open("rb+") as stream:
+                os.fsync(stream.fileno())
+            if checksum(staged) != request["sha256"]:
+                raise Rejected("The package changed after verification")
+            exchange(staged, self.live, previous)
         except (OSError, ValueError) as error:
-            self.pending.unlink(missing_ok=True)
-            staged.unlink(missing_ok=True)
-            detail = (
-                str(error)
-                if isinstance(error, Rejected)
-                else "Windows could not replace Harbor.exe"
+            self.clean(read(self.result).get("previous"))
+            changed = isinstance(error, Rejected)
+            self.report(
+                request,
+                "Failed",
+                (str(error) if changed else "Windows could not replace Harbor.exe")
+                + ". Nothing was changed.",
+                block=changed,
             )
-            conclude(self.result, request, "Failed", detail + ". Nothing was changed.")
             return False
         self.fresh = True
         return True
 
     def commit(self):
         trial = self.trial
-        conclude(
-            self.result,
+        if trial and self.report(
             trial,
             "Installed",
             f"Replaced {trial['old']} and passed the startup check.",
             previous=trial["previous"],
             original=trial["original"],
-        )
-        self.pending.unlink(missing_ok=True)
+        ):
+            self.clean(trial["previous"])
 
     def rollback(self, reason, trial=None):
         """Restore the retained build. Refuse a copy that is not the original."""
         trial = trial or self.trial
+        if not trial:
+            return False
         previous = self.live.with_name(trial["previous"])
-        failed = self.live.with_name("Harbor.failed.exe")
         try:
             if checksum(previous) != trial["original"]:
                 raise OSError
-            failed.unlink(missing_ok=True)
-            self.live.rename(failed)
-            try:
-                previous.rename(self.live)
-            except OSError:
-                failed.rename(self.live)
-                raise
+            keys = ("version", "sha256", "at", "previous", "original")
+            data = dict({k: trial[k] for k in keys}, undo=reason)
+            write(self.pending, data)
+            exchange(previous, self.live, self.own("failed", trial["sha256"]))
         except OSError:
-            conclude(
-                self.result,
+            self.report(
                 trial,
                 "Review required",
                 reason + f". Could not restore {previous.name} automatically.",
             )
-            self.pending.unlink(missing_ok=True)
+            self.clean(previous.name)
             return False
-        try:
-            failed.unlink()
-        except OSError:
-            pass
-        conclude(
-            self.result, trial, "Rolled back", reason + ". The previous version is back."
-        )
-        self.pending.unlink(missing_ok=True)
+        self.restored(data)
         self.fresh = True
         return True
+
+    def restored(self, data):
+        if self.report(
+            data, "Rolled back", data["undo"] + ". The previous version is back."
+        ):
+            self.clean()
 
     def undo_recent(self, reason):
         """A build that exhausts its restarts on the first day is not healthy."""
@@ -327,9 +409,10 @@ class Swap:
             or not done.get("previous")
             or not 0 <= time.time() - done["at"] < DAY
             or not self.live.with_name(done["previous"]).is_file()
+            or done.get("sha256") != self.identity()
         ):
             return False
-        return self.rollback(reason, dict(done, old=VERSION))
+        return self.rollback(reason, done)
 
 
 def linux_ready():
@@ -346,17 +429,43 @@ def linux_ready():
         return False
 
 
+def usable(data):
+    """Drop saved values of the wrong kind instead of failing every check."""
+    for key in ("checked", "retry", "pauseUntil", "seen"):
+        if type(data.get(key)) not in (int, float):
+            data.pop(key, None)
+    for key in ("tries", "handovers"):
+        rows = data.get(key)
+        if not isinstance(rows, dict) or any(type(n) is not int for n in rows.values()):
+            data.pop(key, None)
+    info = data.get("info")
+    if (
+        not isinstance(info, dict)
+        or not isinstance(info.get("version"), str)
+        or info.get("sha256") is not None
+        and (not isinstance(info["sha256"], str) or type(info.get("size")) is not int)
+    ):
+        data.pop("info", None)
+    return data
+
+
+def later(at, now):
+    """Report whether a saved time is still ahead. Ignore one from a wrong clock."""
+    return now < at <= now + 2 * DAY
+
+
 class Updater:
     def __init__(self, base, q, app):
         self.base, self.q, self.app = base, q, app
         self.lock = threading.RLock()
         self.file = base / "updates.json"
         self.state = dict(policy="manual", checked=0, retry=0)
-        self.state.update(read(self.file))
+        self.state.update(usable(read(self.file)))
         # Permission to interrupt private access lasts for one install only.
         self.state.pop("attended", None)
         self.attended = None
         self.rest = 0
+        self.slot = coordination.Slot(base)
         if self.state["policy"] not in POLICIES:
             self.state["policy"] = "manual"
         self.stage = ""
@@ -441,9 +550,28 @@ class Updater:
                 self.state.pop("approved", None)
                 self.state.pop("waiting", None)
                 self.q.draining = 0
-                # Withdraw a request the installer has not picked up yet.
-                (self.base / "update-request.json").unlink(missing_ok=True)
             self.save()
+            info = self.state.get("info")
+            if not info or not self.permitted(info):
+                self.withdraw()
+
+    def withdraw(self):
+        """Take back a request the installer has not picked up yet."""
+        request = self.base / "update-request.json"
+        with self.lock:
+            if request.exists():
+                request.unlink(missing_ok=True)
+                # The owner stopped it, so it was not a failed attempt.
+                self.state.pop("handovers", None)
+                self.save()
+            if not self.busy():
+                self.release()
+
+    def release(self):
+        """Let jobs, drills and backup checks start again."""
+        with self.q.lock:
+            self.q.updating = self.q.restarting = 0
+            self.slot.release()
 
     def check(self, now):
         try:
@@ -511,6 +639,9 @@ class Updater:
         """Claim the server for one install, or explain what comes first."""
         with self.q.lock:
             reason = self.obstacle(now, attended)
+            # The slot also excludes a backup check in its own process.
+            if not reason and not self.slot.acquire():
+                reason = "Waiting for the backup check to finish"
             if not reason:
                 self.q.updating = math.inf
             return reason
@@ -540,11 +671,13 @@ class Updater:
     def step(self, now, ready):
         """Called by the monitor. Never blocks on the network."""
         self.absorb(now)
+        if not self.busy() and 0 < self.q.updating <= now:
+            self.release()  # The installer never came back.
         if self.q.state.get("paused") or self.busy():
             return
         with self.lock:
             policy = self.state["policy"]
-            due = policy != "manual" and now >= self.state["retry"]
+            due = policy != "manual" and not later(self.state["retry"], now)
             info = self.state.get("info")
             install = (
                 info
@@ -553,7 +686,8 @@ class Updater:
                 and self.permitted(info)
                 and not self.blocked(info)
                 and not self.support()
-                and now >= self.state.get("pauseUntil", 0)
+                and not later(self.state.get("pauseUntil", 0), now)
+                and self.q.updating <= now
             )
         if due:
             self.start(self.check, now)
@@ -615,19 +749,28 @@ class Updater:
             with self.lock:
                 self.attended = None
             self.q.draining = 0
-            # After the handover, leave room for the restart before other work.
-            self.q.updating = time.time() + 1800 if handed else 0
+            if handed and (self.base / "update-request.json").exists():
+                # Leave room for the restart before other work.
+                self.q.updating = time.time() + 1800
+            else:
+                self.release()
 
     def prepare(self, now):
         """Return True once the verified package is handed to the installer."""
         info = self.state["info"]
         folder = self.base / "updates"
+        handovers = self.state.get("handovers", {}).get(info["sha256"], 0)
         try:
             free = shutil.disk_usage(self.base).free
             if free < info["size"] * 4 + 512 * 1024**2:
                 raise OSError("Free some space before updating")
             self.stage = "Downloading"
-            file = download(info, folder)
+            try:
+                file = download(info, folder)
+            except Rejected as error:
+                raise OSError(str(error)) from error  # Another attempt may differ.
+            if handovers >= HANDOVERS:
+                raise Rejected(f"The installer did not finish {handovers} attempts")
             if os.name == "nt":
                 self.stage = "Checking the new version"
                 self.test(file)
@@ -659,13 +802,25 @@ class Updater:
             if tries >= 8:
                 conclude(self.base / "update-result.json", info, "Failed", text)
             return False
+        # Hold the app lock so a restart never interrupts an install or restore.
+        engine = self.app.extensions["engine"]
+        free = engine.lock.acquire(timeout=PATIENCE)
+        try:
+            return self.hand_over(info, handovers, free)
+        finally:
+            if free:
+                engine.lock.release()
+
+    def hand_over(self, info, handovers, free):
         # Conditions and the owner's choice can change during a download. The lock
         # keeps a policy change from slipping between this check and the request.
         with self.lock:
-            if self.permitted(info):
-                reason = self.obstacle(time.time(), self.attended == info["sha256"])
-            else:
+            if not self.permitted(info):
                 reason = "You changed the update policy"
+            elif not free:
+                reason = "Waiting for an app operation to finish"
+            else:
+                reason = self.obstacle(time.time(), self.attended == info["sha256"])
             if reason:
                 self.wait(reason if self.permitted(info) else "")
                 self.q.explain(
@@ -675,7 +830,8 @@ class Updater:
                     "Waiting",
                 )
                 return False
-            self.state["pauseUntil"] = int(time.time() + 1800)
+            self.state["pauseUntil"] = int(time.time() + 3600 * 2**handovers)
+            self.state["handovers"] = {info["sha256"]: handovers + 1}
             self.save()
             self.stage = "Restarting"
             self.q.explain(
@@ -690,6 +846,7 @@ class Updater:
                     version=info["version"], sha256=info["sha256"], at=int(time.time())
                 ),
             )
+            self.q.restarting = time.time() + 1800
             if restart := self.app.config.get("RESTART"):
                 restart()
             return True
@@ -708,7 +865,8 @@ class Updater:
             self.save()
         good = result["outcome"] == "Installed"
         if not self.busy():
-            self.q.draining = self.q.updating = 0
+            self.q.draining = 0
+            self.release()
         self.q.explain(
             "Updates",
             f"Harbor {result['version']} "
@@ -776,15 +934,24 @@ class Service:
         return "restored"
 
 
+def requested(home):
+    """Read the request without following a link planted by the service account."""
+    try:
+        descriptor = os.open(
+            home / "update-request.json", os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        )
+        with os.fdopen(descriptor, "r", encoding="utf8") as stream:
+            data = json.loads(stream.read(4096))
+    except (FileNotFoundError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def apply_linux(home, root=SYSTEM, run=subprocess.run, service=None):
     """Privileged half. Trust only the release site, never the requesting account."""
     now = time.time()
-    descriptor = os.open(
-        home / "update-request.json", os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    )
-    with os.fdopen(descriptor, "r", encoding="utf8") as stream:
-        request = json.loads(stream.read(4096))
-    if not isinstance(request, dict) or not valid(request, now, 900):
+    request = requested(home)
+    if not valid(request, now, 900):
         print("No current update request")
         return
     root.mkdir(mode=0o755, exist_ok=True)
@@ -816,6 +983,9 @@ def apply_linux(home, root=SYSTEM, run=subprocess.run, service=None):
                 raise Rejected("The package has no installer")
         except (Rejected, tarfile.TarError) as error:
             finish("Failed", f"{error}. Nothing was changed.")
+            return
+        if requested(home) != request:
+            print("The owner withdrew this update")
             return
         # The installer checks the new service and tries to restore the old one. Its
         # exit code is the same whether or not that worked, so look at the result.

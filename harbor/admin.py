@@ -261,6 +261,8 @@ def register(app, base, state, guard, identity, token, save, library):
         if not engine.lock.acquire(blocking=False):
             abort(409, "Another Docker operation is in progress.")
         try:
+            if op != "logs" and app.extensions["compute"].restarting > time.time():
+                abort(409, "Harbor is restarting for an update. Try again shortly.")
             with guard:
                 authorize()
                 if limited() and op == "logs":
@@ -337,7 +339,7 @@ def register(app, base, state, guard, identity, token, save, library):
             except Exception as error:
                 # Automation must never silence the alerts below.
                 app.logger.warning("Automation check failed: %s", type(error).__name__)
-            if queue.drilling or queue.draining > now:
+            if queue.drilling or queue.updates_first(now):
                 window["ready"] = False
         if app.config["MONITOR"] and state["name"] and window["ready"]:
             checking = schedule_status(base, now)["status"] == "Checking"
@@ -351,7 +353,11 @@ def register(app, base, state, guard, identity, token, save, library):
                     window["ready"] = False
         if app.config["MONITOR"] and state["name"] and report.get("snapshot"):
             try:
-                write(base / "backup-window.json", window)
+                with queue.lock:
+                    # Automation may have been paused since this check began.
+                    if queue.state.get("paused"):
+                        window["ready"] = False
+                    write(base / "backup-window.json", window)
             except OSError:
                 problems["backup-window"] = "Could not schedule an idle backup check"
         with queue.lock:

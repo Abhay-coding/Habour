@@ -127,6 +127,9 @@ def refresh_service(q, engine, leaks, now, ready):
             if item["state"] != "running":
                 return
             with q.lock:
+                # The owner can withdraw approval or pause at any moment.
+                if q.state["rules"].get(target) is not rule or q.state.get("paused"):
+                    return
                 rule.setdefault("restarts", []).append(now)
                 q.state["fixes"][key] = dict(
                     row,

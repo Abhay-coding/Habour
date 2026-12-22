@@ -16,7 +16,7 @@ const resultIcons = {
 
 function autoAttention(s) {
   return [
-    ...(s.recovered ? ["Settings were restored after file damage"] : []),
+    ...(s.recovered ? ["Settings were restored after a file was damaged or lost"] : []),
     ...(s.update.last?.outcome === "Review required" ? [s.update.last.detail] : []),
     ...s.services.map((x) => x.name + " · " + x.text),
     ...s.signals,
@@ -256,8 +256,10 @@ function recoveryDialog() {
       (s.recovered
         ? "<p><b>Settings restored " +
           date(s.recovered.at) +
-          "</b><br>The damaged file is kept as " +
-          esc(s.recovered.kept) +
+          "</b><br>" +
+          (s.recovered.kept
+            ? "The damaged file is kept as " + esc(s.recovered.kept)
+            : "The settings file was missing") +
           ". Check sharing and apps, then sign in again on other devices.</p>"
         : "") +
       '<div class="tools">' +

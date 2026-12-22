@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -87,11 +88,13 @@ def capture(base, reason, now, force=False):
         return None
     folder = base / "recovery-points"
     folder.mkdir(exist_ok=True, mode=0o700)
-    name = f"{int(now)}-{secrets.token_hex(4)}"
+    # A point saved under a wrong clock must not outrank newer settings.
+    now = max(int(now), existing[0]["at"] + 1 if existing else 0)
+    name = f"{now}-{secrets.token_hex(4)}"
     write(
         folder / (name + ".json"),
         dict(
-            at=int(now),
+            at=now,
             reason=reason,
             version=VERSION,
             digest=digest(content),
@@ -107,29 +110,38 @@ def capture(base, reason, now, force=False):
 
 
 def load(base, name, default):
-    """Read a settings file. Fall back to the last good copy if it is damaged."""
+    """Read a settings file. Fall back to the last good copy if it is lost."""
     path = base / name
-    if not path.exists():
-        return default()
+    missing = False
     try:
         data = json.loads(path.read_text("utf8"))
-        if not isinstance(data, dict):
-            raise ValueError("Settings are not readable")
-        return data
+        if isinstance(data, dict):
+            return data
+    except FileNotFoundError:
+        missing = True
+        if not any((base / "recovery-points").glob("*.json")):
+            return default()
     except ValueError:
-        saved = next(iter(points(base)), None)
-        if not saved:
-            raise  # Never fall back to an unprotected first-run setup.
+        pass
+    saved = next(iter(points(base)), None)
+    if not saved:
+        # Never fall back to an unprotected first-run setup.
+        raise ValueError("Settings are lost and no intact recovery point exists")
     content = saved["content"][name]
+    if missing and not content:
+        return default()
     now = int(time.time())
-    damaged = path.with_name(f"{path.stem}.damaged-{now}-{secrets.token_hex(3)}.json")
-    path.replace(damaged)
+    kept = None
+    if not missing:
+        # Copy first. A power cut must leave either the damaged or restored file.
+        kept = f"{path.stem}.damaged-{now}-{secrets.token_hex(3)}.json"
+        shutil.copyfile(path, path.with_name(kept))
     data = default()
     data.update(content)
     data["events"] = [
         dict(at=now, text="Settings recovered from the last good recovery point")
     ]
-    data["recovered"] = dict(at=now, file=name, point=saved["at"], kept=damaged.name)
+    data["recovered"] = dict(at=now, file=name, point=saved["at"], kept=kept)
     write(path, data)
     return data
 
@@ -204,7 +216,7 @@ def drill(base, library, engine, now, budget=4 * 1024**3):
     def step(name, check):
         try:
             ok, text = check()
-        except (OSError, ValueError, KeyError, HTTPException, RuntimeError) as error:
+        except Exception as error:  # Any surprise is a failed step, not a lost report.
             ok, text = (
                 False,
                 getattr(error, "description", None)

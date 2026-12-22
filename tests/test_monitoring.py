@@ -304,18 +304,23 @@ def test_scheduled_update_needs_approval_and_pause_wins(pilot):
     pilot.app.config["RESTART"].assert_not_called()
 
 
-def test_network_loss_backs_off_and_bad_package_is_not_retried(pilot, monkeypatch):
+def test_network_loss_backs_off_and_bad_build_is_not_retried(pilot, monkeypatch):
     now, item = time.time(), pilot.updater
     monkeypatch.setattr(updates, "download", Mock(side_effect=OSError(10051, "offline")))
     item.step(now, True)
     finish(item)
     assert item.state["pauseUntil"] > now and not item.blocked(item.state["info"])
+    # A redirect or damaged copy can differ next time, so it does not block.
     monkeypatch.setattr(
-        updates, "download", Mock(side_effect=updates.Rejected("Bad checksum"))
+        updates, "download", Mock(side_effect=updates.Rejected("Bad address"))
     )
-    item.step(item.state["pauseUntil"] + 1, True)
-    pilot.q.metrics["at"] = time.time()
+    item.start(item.install, now)
     finish(item)
+    assert not item.blocked(item.state["info"])
+    # A verified package that fails its own startup check always will.
+    monkeypatch.setattr(updates, "download", lambda info, folder: folder / "x")
+    monkeypatch.setattr(updates.os, "name", "nt")
+    monkeypatch.setattr(item, "test", Mock(side_effect=updates.Rejected("Bad")))
     item.start(item.install, now)
     finish(item)
     assert "failed here before" in item.blocked(item.state["info"])

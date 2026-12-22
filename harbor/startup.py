@@ -23,6 +23,13 @@ def configured(home):
         return False
 
 
+def recoverable(home):
+    """Settings that are lost but can be restored still belong to an owner."""
+    from harbor.points import points
+
+    return configured(home) or bool(points(home))
+
+
 def matches(registry, key, expected):
     try:
         value, kind = registry.QueryValueEx(key, NAME)
