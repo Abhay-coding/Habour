@@ -14,6 +14,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **New in v0.2.21** · Harbor [checks dependencies](docs/autonomy.md#checking-dependencies) before restarting apps. If a database goes down, Harbor can wait for it to recover even when the API between the database and the app still looks healthy.
 
+**Source preview · v0.2.22** · Harbor [limits automatic app restarts across the server](docs/autonomy.md#server-wide-restart-limit) to three attempts in any ten minutes. **Activity → Repairs** shows which apps are waiting and when Harbor can try again.
+
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
 **Harbor v0.2.8** adds [predictive maintenance](docs/cloud.md#predictive-maintenance-in-v028). Open **Activity → Predictive maintenance** for expected busy hours and idle scheduling of playback cache cleanup.

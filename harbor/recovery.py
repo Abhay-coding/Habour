@@ -387,6 +387,7 @@ def recover(
     observe=STABLE,
     adaptive=True,
     learned_since=0,
+    reserve=None,
 ):
     """Restart approved apps. `holds` names causes that a restart cannot fix."""
     holds, observe = holds or {}, max(STABLE, observe)
@@ -478,6 +479,12 @@ def recover(
                     interrupt(rule)
                     rule["status"] = "State changed · rechecking"
                     continue
+                if reserve:
+                    reason = reserve(target, clock())
+                    if reason:
+                        # Keep the original due time so repeated checks stay fair.
+                        rule["status"] = reason
+                        continue
                 restarted = project["name"], container.get("service")
                 rule["restarts"].append(clock())
                 rule["attempts"] += 1

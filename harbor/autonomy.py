@@ -574,6 +574,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         handled=handled(q, now),
         causes=q.causes,
         repairs=dict(
+            budget=repairs.restart_budget(q, now),
             dependencies=[
                 hold
                 for rule in q.state["rules"].values()

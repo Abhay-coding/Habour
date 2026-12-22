@@ -179,7 +179,9 @@ function detailRows(s) {
       "auto:repairs",
       "wrench",
       "Repairs",
-      s.repairs.dependencies?.length
+      s.repairs.budget?.waiting.length
+        ? plural(s.repairs.budget.waiting.length, "app") + " waiting for a restart slot"
+        : s.repairs.dependencies?.length
         ? plural(s.repairs.dependencies.length, "app") + " waiting on dependencies"
         : s.repairs.waiting?.length
         ? "Giving " + plural(s.repairs.waiting.length, "app") + " time to recover"
@@ -526,6 +528,29 @@ function protectionDialog() {
   );
 }
 
+function restartSummary(budget) {
+  if (!budget) return "";
+  const {used, limit, minutes, waiting, availableAt} = budget;
+  const next = availableAt
+    ? "Next slot opens at " + esc(date(availableAt)) + "."
+    : used === limit - 1
+      ? "The last slot is reserved for a failing app."
+      : "The last slot stays available for a failing app.";
+  return (
+    '<section class="health-summary' + (availableAt ? " held" : "") + '">' +
+    '<small>Automatic app restarts · Last ' + Number(minutes) + ' minutes</small>' +
+    '<div><strong>' + Number(used) + ' of ' + Number(limit) + ' attempts used</strong></div>' +
+    '<meter aria-label="Automatic restart attempts used" min="0" max="' +
+    Number(limit) + '" value="' + Number(used) + '"></meter>' +
+    '<p>' + next + '</p>' +
+    (waiting.length
+      ? '<small>Waiting for a fresh health check · ' + esc(waiting.join(", ")) +
+        '. Harbor skips the restart if the app recovers.</small>'
+      : '<small>Manual restarts are separate.</small>') +
+    '</section>'
+  );
+}
+
 function repairsDialog() {
   const r = autoState.repairs,
     t = r.totals,
@@ -533,6 +558,7 @@ function repairsDialog() {
   const fact = (name, value) => "<dt>" + name + "</dt><dd>" + (value == null ? "Not enough data" : esc(value)) + "</dd>";
   dialog(
     "Repairs",
+    restartSummary(r.budget) +
     (r.dependencies?.length
       ? part("Checking dependencies", lines(r.dependencies.map((hold) =>
           "<strong>" + esc(hold.name) + "</strong> · Needs " + esc(hold.service) +

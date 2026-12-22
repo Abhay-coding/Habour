@@ -318,6 +318,9 @@ const { chromium } = require("playwright");
           await p.locator('#autonomy [data-action="auto:' + name + '"]:visible').first().click();
           await p.locator("dialog[open]").waitFor();
           if (name === "repairs") {
+            await p.locator("dialog").getByText("3 of 3 attempts used").waitFor();
+            await p.locator("dialog").getByText("Next slot opens", {exact:false}).waitFor();
+            await p.locator("dialog").getByText("Navidrome", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Needs postgres", {exact:false}).waitFor();
             await p.locator("dialog").getByText("First check passed", {exact:false}).waitFor();
             await p.locator("dialog").getByText("typically in 60 seconds", {exact:false}).waitFor();

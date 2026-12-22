@@ -1,6 +1,7 @@
 """Persistent memory of automatic repairs and whether they lasted."""
 
 import json
+import math
 from statistics import median
 
 from harbor import trends
@@ -13,15 +14,61 @@ OBSERVE = (300, 900, 3600)
 CAUTIOUS = 0.34
 ALONE = "Recovered without a restart"
 BY_HARBOR = ("Restarted the app", "Restarted while idle")
+RESTART_LIMIT = 3
+RESTART_WINDOW = 600
+WAITING = "Waiting for the server restart limit to clear"
 
 
 def tables(db):
     with db:
+        db.execute("CREATE TABLE IF NOT EXISTS restart_attempts(at REAL NOT NULL)")
         db.execute(
             "CREATE TABLE IF NOT EXISTS repairs(id INTEGER PRIMARY KEY, at INTEGER,"
             " name TEXT, problem TEXT, conditions TEXT, action TEXT, attempts INTEGER,"
             " outcome TEXT, ended INTEGER, returned INTEGER)"
         )
+
+
+def reserve_restart(q, target, now, *, preventive=False):
+    """Commit the attempt before Docker runs, even if its reply is lost."""
+    with q.lock, q.db:
+        if q.state.get("paused"):
+            return "Automation is paused"
+        if target not in q.state["rules"]:
+            return "Recovery is no longer approved"
+        # A clock correction must neither free slots nor lock them indefinitely.
+        q.db.execute("UPDATE restart_attempts SET at=? WHERE at>?", (now, now))
+        q.db.execute(
+            "DELETE FROM restart_attempts WHERE at<=?", (now - RESTART_WINDOW,)
+        )
+        used = q.db.execute("SELECT count(*) FROM restart_attempts").fetchone()[0]
+        # Keep the last slot for a failure rather than idle maintenance.
+        if used >= RESTART_LIMIT - int(preventive):
+            return WAITING
+        q.db.execute("INSERT INTO restart_attempts(at) VALUES (?)", (now,))
+    return None
+
+
+def restart_budget(q, now):
+    """Expose only the current window and apps actually waiting for a slot."""
+    with q.lock:
+        used, first = q.db.execute(
+            "SELECT count(*), min(at) FROM restart_attempts WHERE at>?",
+            (now - RESTART_WINDOW,),
+        ).fetchone()
+        return {
+            "used": used,
+            "limit": RESTART_LIMIT,
+            "minutes": RESTART_WINDOW // 60,
+            "availableAt": math.ceil(min(first, now) + RESTART_WINDOW)
+            if used >= RESTART_LIMIT
+            else None,
+            "waiting": [
+                rule.get("name", "App")
+                for rule in q.state["rules"].values()
+                if rule.get("status") == WAITING
+            ],
+        }
 
 
 def kind(diagnosis):

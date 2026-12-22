@@ -58,6 +58,14 @@ Open **Activity → Repairs → Checking dependencies** to see which service is 
 
 If the app recovers on its own, Harbor verifies it without restarting it. Otherwise, Harbor rechecks the failure and applies the existing permissions and retry limits. A dependency can only be restarted under its own approved rule. A deliberately stopped database stays stopped. Harbor cannot infer dependencies that the project does not declare.
 
+### Server-wide restart limit
+
+In the v0.2.22 source preview, Harbor can attempt up to three automatic app restarts in any rolling ten minutes across all projects on one server. Preventive restarts for growing memory use share the limit. They leave the final attempt available for a failing app. Each app still needs approval and keeps its own retry limit. Manual actions, Docker's own restart policies and the Harbor watchdog are separate.
+
+Open **Activity → Repairs** to see attempts used, waiting apps and the earliest time another attempt becomes available. For example, if Harbor tries at 10:00, 10:02 and 10:04, the first attempt expires at 10:10. On the next monitor check, Harbor rechecks the app and its dependencies. An app that has recovered needs no restart. Waiting costs no retries and requires no open dashboard.
+
+Harbor records each attempt in its local database before it calls Docker. An unanswered request still counts because Docker may have acted. Closing Harbor or changing an app's approval does not clear recent attempts. If the system clock moves backwards, Harbor conservatively keeps future-dated attempts for up to another ten minutes from the next restart request.
+
 ## Laptop health
 
 **Laptop health** compares idle temperature, heat, battery capacity, storage growth, drive wear and workload with earlier weeks. These are observations, not a diagnosis. Harbor never changes firmware, charging limits or power settings. If the maker already exposes a charge limit on Linux, Harbor reads it and shows it.

@@ -130,6 +130,9 @@ def refresh_service(q, engine, leaks, now, ready):
                 # The owner can withdraw approval or pause at any moment.
                 if q.state["rules"].get(target) is not rule or q.state.get("paused"):
                     return
+                # The monitor may have started before another app was restarted.
+                if repairs.reserve_restart(q, target, max(now, time.time()), preventive=True):
+                    return
                 rule.setdefault("restarts", []).append(now)
                 q.state["fixes"][key] = dict(
                     row,

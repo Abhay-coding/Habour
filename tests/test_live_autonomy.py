@@ -217,6 +217,53 @@ def test_indirect_database_outage_keeps_web_running(live):
 @pytest.mark.skipif(
     os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
 )
+def test_server_limit_holds_fourth_container_without_a_retry(live):
+    app, client, run = live
+    q = app.extensions["compute"]
+    containers = [
+        run(
+            "--health-cmd",
+            "test -f /healthy",
+            "--health-interval",
+            "1s",
+            "--health-retries",
+            "1",
+            command=(
+                "sh",
+                "-c",
+                "test -f /booted && touch /healthy; touch /booted; exec sleep 300",
+            ),
+        )
+        for _ in range(4)
+    ]
+
+    def inspect(cid, field):
+        return docker("inspect", "--format", "{{.State." + field + "}}", cid)
+
+    until = time.monotonic() + 30
+    for index, cid in enumerate(containers):
+        while inspect(cid, "Health.Status") != "unhealthy":
+            assert time.monotonic() < until
+            time.sleep(0.5)
+        q.state["rules"][cid] = {"name": f"app-{index}", "attempts": 0, "due": 0}
+
+    starts = [inspect(cid, "StartedAt") for cid in containers]
+    for _ in range(4):
+        app.extensions["monitor"]()
+    assert [inspect(cid, "StartedAt") != at for cid, at in zip(containers, starts)] == [
+        True,
+        True,
+        True,
+        False,
+    ]
+    assert q.state["rules"][containers[-1]]["attempts"] == 0
+    budget = client.get("/api/v1/autonomy").json["repairs"]["budget"]
+    assert budget["used"] == 3 and budget["waiting"] == ["app-3"]
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
 def test_background_app_gives_way_and_returns(live):
     app, client, run = live
     q, engine = app.extensions["compute"], app.extensions["engine"]

@@ -180,6 +180,7 @@ def fill(app, base):
     )
     q.state.update(
         rules={
+            "f" * 64: {"name": "Navidrome", "status": repairs.WAITING, "attempts": 0},
             "e" * 64: {
                 "name": "Immich",
                 "attempts": 0,
@@ -220,6 +221,8 @@ def fill(app, base):
         checks=[dict(at=now - i * 7 * DAY, ok=i != 3) for i in range(6)],
         background={"b" * 64: dict(name="Immich", since=now - 60, original=1024)},
     )
+    for ago in (420, 300, 120):
+        repairs.reserve_restart(q, "c" * 64, now - ago)
     q.causes = [
         dict(
             key="app-db",
