@@ -1,6 +1,5 @@
 """Notice bulk file changes early and keep every way back open."""
 
-import json
 import os
 import secrets
 
@@ -40,6 +39,17 @@ def compare(db):
             " ON a.size=b.size AND a.stamp=b.stamp"
         ).fetchone()[0]
     return dict(total=total, changed=changed, missing=missing - moved, moved=moved)
+
+
+def describe(guard):
+    if guard.get("unknown"):
+        return (
+            "Settings were damaged, so Harbor cannot tell whether this pause was active"
+        )
+    return (
+        f"{guard['changed']} changed and {guard['missing']} missing of {guard['total']}"
+        + (" checked files" if guard["sampled"] else " files")
+    )
 
 
 def raise_alarm(q, now, changed, missing, total, sampled=False):
@@ -130,11 +140,7 @@ def reviewed(q, now):
 
 def active(home):
     """Used by the separate sync command, which has no running server to ask."""
-    try:
-        data = json.loads((home / "compute.json").read_text("utf8"))
-        return bool(isinstance(data, dict) and data.get("guard"))
-    except (OSError, ValueError):
-        return False
+    return points.guarded(home)
 
 
 def note_check(q, report, now):

@@ -468,8 +468,11 @@ function protectionDialog() {
   dialog(
     "Data protection",
     (p.guard
-      ? '<section class="health-summary held"><strong>Many files changed</strong><p>' +
+      ? '<section class="health-summary held"><strong>' +
+        (p.guard.unknown ? "Check your files" : "Many files changed") +
+        "</strong><p>" +
         esc(
+          p.guard.unknown ? "Settings were damaged, so Harbor cannot tell whether this pause was active." :
           date(p.guard.at) +
             " · " +
             p.guard.changed +

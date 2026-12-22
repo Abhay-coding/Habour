@@ -54,7 +54,7 @@ If you set cheaper hours, heavy work that can wait uses them. Your apps always k
 
 If at least 20 files and a quarter of the library change or disappear between two scans, Harbor pauses folder sync and recycle bin cleanup until you choose **These changes are expected**. Moved files do not count. Between scans it compares the size and date of 80 random files every half hour.
 
-**Data protection** shows whether the settings copy, independent backup, restore check and drill are current, and how fast recovery copies grow. You can name files that every restore check must contain. Checks run in a temporary folder and never write over live data.
+**Data protection** shows whether the settings copy, independent backup, restore check and drill are current, and how fast recovery copies grow. You can name files that every restore check must contain. Only files count, so an empty folder does not pass. Checks run in a temporary folder and never write over live data.
 
 ## Pause everything
 
@@ -81,6 +81,8 @@ App restarts still need your approval for each app under **Activity → Recovery
 Harbor saves a settings recovery point after five healthy minutes, whenever settings changed, and before an update. It keeps eight. Points contain your password hash and household accounts, so keep the data folder private. Sessions, share links, paired workers and jobs are left out.
 
 If a settings file is missing, unreadable or incomplete at startup, Harbor keeps any damaged copy, restores the newest intact point and tells you. Sign in again on other devices, check sharing and choose again which apps may restart by themselves. An old copy never brings back a permission. If points exist but none is intact, or a damaged file has no point, Harbor refuses to start. It never falls back to an unprotected first-time setup.
+
+Harbor records pauses and bulk file change alerts separately. If you resumed automation after the last recovery point, the current record takes precedence over the old pause. Harbor restores file protection before it replaces damaged settings, so an interrupted recovery keeps sync and recycle bin cleanup on hold. If Harbor cannot tell whether a hold was active, it asks you to review your files.
 
 A weekly drill starts a temporary Harbor from the saved settings, opens a small random sample of your files and checks app backup checksums. Your files are only read. **Recovery readiness** shows each step along with missing or old recovery points. A drill does not sign in, start app containers or restore an external drive. A server using `HARBOR_MOUNT` skips the startup step. Settings points do not replace an [independent backup](cloud.md#protect-the-library-first).
 
@@ -123,7 +125,7 @@ Each server shows its scores, likely causes, hardware warnings, energy, upcoming
 | Real containers: failed database fixed before the app that needs it, lower and restored priority, crash, pause and resume | Passed on Docker Desktop |
 | Packaged Windows server replaces itself, survives a kill midway, and undoes an update that cannot start | Passed with a disposable install |
 | Linux service activation, failed start and rollback | Passed with a disposable user service |
-| 9 days of continuous operation | Passed with a simulated clock and hardware, real Harbor code. A 30-day run is not finished |
+| 30 days of continuous operation | Passed with a simulated clock and hardware, real Harbor code |
 | Dashboard at 360, 768 and 1440 px, empty and with four months of data | Passed in Chrome |
 | Android and iOS code | Bundles build. Not run on a device |
 

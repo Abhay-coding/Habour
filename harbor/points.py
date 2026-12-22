@@ -80,6 +80,7 @@ SHAPE = {
             checks=list,
             drillPaths=list,
             durations=dict,
+            workers=dict,
             days=list,
             failures=list,
             fixes=dict,
@@ -101,6 +102,97 @@ LIMITS = dict(
 )
 
 
+# What Harbor reads from every entry of these lists and tables. Entries may hold
+# more. An empty rule means any table, a plain type means a simple value.
+NUMBER = (int, float)
+EVENT = dict(at=NUMBER, text=str)
+ENTRIES = {
+    "state.json": dict(
+        auth=dict(until=NUMBER),
+        events=EVENT,
+        members=dict(name=str, role=str),
+        apps={},
+        incidents=dict(text=str, ack=bool, sent=list),
+        recentIncidents=dict(at=NUMBER, ack=bool, sent=list),
+    ),
+    "compute.json": dict(
+        jobs=dict(
+            id=str,
+            kind=str,
+            at=NUMBER,
+            approved=bool,
+            state=str,
+            reason=str,
+            priority=int,
+        ),
+        events=EVENT,
+        rules={},
+        failures=dict(at=NUMBER),
+        fixes={},
+        background=dict(name=str),
+        workers=dict(name=str, secret=str),
+        checks=dict(at=NUMBER, ok=bool),
+        durations=list,
+        drillPaths=str,
+    ),
+}
+VIDEO = dict(path=str, stamp=list, recipe=dict, reserve=NUMBER)
+POWER = dict(idle=NUMBER, busy=NUMBER, price=NUMBER, cheapStart=int, cheapEnd=int)
+GUARD = dict(at=NUMBER, changed=int, missing=int, total=int, sampled=bool)
+
+
+def typed(value, kinds):
+    kinds = kinds if isinstance(kinds, tuple) else (kinds,)
+    return type(value) in kinds  # True and False are not numbers here.
+
+
+def fields_match(item, rule):
+    return isinstance(item, dict) and all(
+        typed(item.get(k), t) for k, t in rule.items()
+    )
+
+
+def entries_complete(name, data):
+    """Check inside the lists and tables, where one bad entry could stop Harbor."""
+    for key, rule in ENTRIES[name].items():
+        rows = data.get(key) or ()
+        for item in rows.values() if isinstance(rows, dict) else rows:
+            if not (
+                fields_match(item, rule)
+                if isinstance(rule, dict)
+                else typed(item, rule)
+            ):
+                return False
+    if name == "state.json":
+        return True
+    power, learned = data.get("power", {}), data.get("learning", {})
+    return (
+        all(
+            j["kind"] == "index"
+            and typed(j.get("count", 0), int)
+            or j["kind"] != "index"
+            and fields_match(j, VIDEO)
+            and typed(j.get("duration") or 1, NUMBER)
+            for j in data["jobs"]
+        )
+        and all(
+            typed(r, NUMBER)
+            for rates in data.get("durations", {}).values()
+            for r in rates
+        )
+        and all(power.get(k) is None or typed(power[k], t) for k, t in POWER.items())
+        and isinstance(learned.get("results", []), list)
+        and all(
+            fields_match(row, dict(at=NUMBER)) for row in learned.get("results", [])
+        )
+        and (not data.get("guard") or fields_match(data["guard"], GUARD))
+        and all(
+            typed(data.get(k) or 0, NUMBER)
+            for k in ("paused", "guardReviewed", "lastDailyIndex", "learningPaused")
+        )
+    )
+
+
 def complete(name, data):
     """Report whether Harbor can run from this content, not only parse it."""
     if not isinstance(data, dict):
@@ -109,6 +201,8 @@ def complete(name, data):
     if any(type(data.get(key)) is not kind for key, kind in needed.items()):
         return False
     if any(type(data.get(k, kind())) is not kind for k, kind in optional.items()):
+        return False
+    if not entries_complete(name, data):
         return False
     if name == "compute.json":
         return all(type(data["prefs"].get(k)) is kind for k, kind in LIMITS.items())
@@ -195,10 +289,93 @@ def restore(name, point, default):
     return data if complete(name, data) else None
 
 
+# Holds that must outlive the settings file. Recovery points may be older than them.
+HOLDS = "protection.json"
+KEPT = ("guard", "paused", "guardReviewed", "indexed")
+
+
+def held(state):
+    return {k: state[k] for k in KEPT if state.get(k)}
+
+
+def read_holds(base):
+    """Return the saved holds, or None when they are missing or unreadable."""
+    try:
+        data = json.loads((base / HOLDS).read_text("utf8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not all(
+        fields_match(data[k], GUARD) if k == "guard" else typed(data[k], NUMBER)
+        for k in KEPT
+        if k in data
+    ):
+        return None
+    return data
+
+
+def keep_holds(base, data, recovered=False, damaged=None):
+    """Reconcile a live file conservatively, or supersede a stale snapshot."""
+    saved = read_holds(base)
+    if recovered and saved is not None:
+        # A resume is recorded by removing paused from the current holds.
+        data["paused"] = saved.get("paused")
+    if recovered and saved is None:
+        # Earlier versions kept holds only in the settings file. Ask when unsure.
+        found = damaged if isinstance(damaged, dict) else {}
+        guard = found.get("guard")
+        saved = {}
+        if fields_match(guard, GUARD):
+            saved["guard"] = guard
+        elif not found or guard:
+            saved["guard"] = dict(
+                at=int(time.time()),
+                changed=0,
+                missing=0,
+                total=0,
+                sampled=False,
+                unknown=True,
+            )
+        if found.get("paused"):
+            saved["paused"] = int(time.time())
+    saved = saved or {}
+    for key in KEPT if recovered else ("guard", "paused"):
+        if saved.get(key) and not data.get(key):
+            data[key] = saved[key]
+    return data
+
+
+def guarded(base):
+    """Tell the separate sync command whether a hold is, or may be, active."""
+    if (read_holds(base) or {}).get("guard"):
+        return True
+    try:
+        data = json.loads((base / "compute.json").read_text("utf8"))
+    except FileNotFoundError:
+        return any((base / "recovery-points").glob("*.json"))
+    except (OSError, ValueError):
+        return True
+    return bool(not isinstance(data, dict) or not data or data.get("guard"))
+
+
 def load(base, name, default):
+    """Read a settings file and keep any protection that was active."""
+    data = load_settings(base, name, default)
+    if name != "compute.json":
+        return data
+    before = held(data)
+    keep_holds(base, data)
+    if held(data) != before:
+        write(base / name, data)
+    if read_holds(base) != held(data):
+        write(base / HOLDS, held(data))
+    return data
+
+
+def load_settings(base, name, default):
     """Read a settings file. Fall back to the last good copy if it is lost."""
     path = base / name
     missing = False
+    damaged = None
     try:
         data = json.loads(path.read_text("utf8"))
         # An empty first-time setup is only believed while no owner was saved.
@@ -208,6 +385,7 @@ def load(base, name, default):
             or not any((base / "recovery-points").glob("*.json"))
         ):
             return data
+        damaged = data
     except FileNotFoundError:
         missing = True
         if not any((base / "recovery-points").glob("*.json")):
@@ -237,6 +415,9 @@ def load(base, name, default):
         dict(at=now, text="Settings recovered from the last good recovery point")
     ]
     data["recovered"] = dict(at=now, file=name, point=saved["at"], kept=kept)
+    if name == "compute.json":
+        # Sync can read this file immediately, even if startup is interrupted.
+        keep_holds(base, data, recovered=True, damaged=damaged)
     write(path, data)
     return data
 

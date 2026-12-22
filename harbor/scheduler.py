@@ -177,6 +177,7 @@ class Scheduler:
                 prefs=DEFAULTS.copy(), jobs=[], events=[], rules={}, indexed=0
             ),
         )
+        self.holds = points.held(self.state)
         self.session = int(time.time())
         self.hold_until = self.draining = 0
         self.service_sample = 0
@@ -280,7 +281,20 @@ class Scheduler:
                 dict(at=int(time.time()), text=message),
                 *self.state["events"][:39],
             ]
+        holds = points.held(self.state)
+        if holds == self.holds:
+            write(self.file, self.state)
+            return
+        # A new hold is written first and a finished one last. A power cut in
+        # between can only keep a hold for longer.
+        path = self.file.with_name(points.HOLDS)
+        added = any(holds.get(k) and not self.holds.get(k) for k in ("guard", "paused"))
+        if added:
+            write(path, holds)
         write(self.file, self.state)
+        if not added:
+            write(path, holds)
+        self.holds = holds
 
     @staticmethod
     def capacity_days(history):

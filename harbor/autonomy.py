@@ -532,9 +532,10 @@ def waiting(q, updater):
             0,
             dict(
                 kind="guard",
-                title="Review many file changes",
-                text=f"{guard['changed']} changed and {guard['missing']} missing of {guard['total']}"
-                + (" checked files" if guard["sampled"] else " files"),
+                title="Check your files"
+                if guard.get("unknown")
+                else "Review many file changes",
+                text=protect.describe(guard),
             ),
         )
     return rows + [
@@ -876,8 +877,10 @@ class Autopilot:
         protect.note_check(q, backup.status(self.base), now)
         if q.state.get("guard"):
             problems["guard"] = (
-                "Many files changed at once · folder sync and cleanup are paused until you review"
-            )
+                "Settings were damaged"
+                if q.state["guard"].get("unknown")
+                else "Many files changed at once"
+            ) + " · folder sync and cleanup are paused until you review"
         report = points.last_drill(self.base)
         if report and report["result"] == "Failed":
             failed = next(s for s in report["steps"] if s["ok"] is False)

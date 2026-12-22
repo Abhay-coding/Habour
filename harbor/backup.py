@@ -209,7 +209,8 @@ def selected(names, home):
         chosen = json.loads((home / "compute.json").read_text("utf8")).get("drillPaths", [])
     except (OSError, ValueError, AttributeError):
         return {}
-    files = [n[8:] for n in names if n.startswith("Library/")]
+    # The inventory lists folders too, with a trailing slash.
+    files = [n[8:] for n in names if n.startswith("Library/") and not n.endswith("/")]
     return {
         path: sum(n == path or n.startswith(path + "/") for n in files) for path in chosen
     }
