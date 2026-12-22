@@ -2,6 +2,7 @@
 
 import json
 import time
+from statistics import median
 
 from werkzeug.exceptions import HTTPException
 
@@ -113,6 +114,9 @@ def check_dependencies(engine, library, project, container, instances, mounts):
 
 
 def interrupt(rule):
+    report = rule.get("report")
+    if report and not report.get("resolved"):
+        report["interrupted"] = True
     # A manual stop or an unverifiable interval breaks continuity in both directions.
     for key in ("healthy_since", "verified_at", "due", "resume_at"):
         rule.pop(key, None)
@@ -160,18 +164,27 @@ def incident(rule, diagnosis, now):
     """Count distinct outages, never monitor polls or individual retry attempts."""
     report = rule.get("report")
     history = rule["history"] = [
-        item for item in rule.get("history", []) if now - 7 * DAY < item["resolved"] <= now
+        item
+        for item in rule.get("history", [])
+        if now - 7 * DAY < item["resolved"] <= now
     ]
     if report and report.get("resolved"):
         report = None
     if diagnosis and report is None:
         report = rule["report"] = dict(started=int(now), attempts=0)
     if report:
+        if not 0 <= now - report.get("checked", now) <= MAX_CHECK_GAP:
+            report["interrupted"] = True
         if (
             diagnosis
             and diagnosis != report.get("diagnosis")
             and not report.get("paused")
         ):
+            if report.get("diagnosis"):
+                report["interrupted"] = True
+                # An exit needs its own retry schedule, not the health-check wait.
+                if report.pop("waitPlan", None) and not report["attempts"]:
+                    rule.pop("due", None)
             report["diagnosis"] = diagnosis
             week = [item for item in history if item["diagnosis"] == diagnosis]
             report["weekRepairs"] = sum(item["attempts"] > 0 for item in week)
@@ -180,6 +193,54 @@ def incident(rule, diagnosis, now):
             report["priorRepairs"] = sum(item["attempts"] > 0 for item in matches)
         report["checked"] = int(now)
     return report
+
+
+def plan_wait(rule, report, now, learned_since):
+    """Allow one extra check for a running app with a consistent recovery pattern."""
+    if (
+        report["attempts"]
+        or report.get("owner")
+        or report.get("interrupted")
+        or "due" in rule
+        or "waitPlan" in report
+        or "health check failed" not in report["diagnosis"].lower()
+    ):
+        return
+    recent = [
+        row
+        for row in rule["history"]
+        if row["diagnosis"] == report["diagnosis"] and row["resolved"] > learned_since
+    ][-3:]
+    samples = [row.get("selfSeconds") for row in recent]
+    if len(samples) != 3 or not all(
+        type(s) is int and 0 < s <= MAX_CHECK_GAP for s in samples
+    ):
+        return
+    typical = median(samples)
+    # Add one poll, capped at three minutes total. The deadline never slides.
+    wait = min(180, typical + BACKOFF[0])
+    rule["due"] = now + wait
+    report["waitPlan"] = {"typical": typical, "until": rule["due"]}
+
+
+def pending_wait(rule, now):
+    report = rule.get("report") or {}
+    plan = report.get("waitPlan")
+    if (
+        not isinstance(plan, dict)
+        or type(plan.get("until")) not in (int, float)
+        or type(plan.get("typical")) is not int
+        or report.get("resolved")
+        or report.get("attempts")
+        or plan["until"] != rule.get("due")
+        or now >= plan["until"]
+    ):
+        return None
+    return {
+        "name": rule.get("name", "App"),
+        "typical": plan["typical"],
+        "until": plan["until"],
+    }
 
 
 def verification(rule, now):
@@ -217,14 +278,32 @@ def stable(rule, report, now, record, name, observe=STABLE):
     if now - rule["healthy_since"] < observe:
         return "Verifying stability"
     report["resolved"] = int(now)
-    rule["history"].append(
-        {k: report[k] for k in ("diagnosis", "attempts", "resolved")}
-    )
+    entry = {k: report[k] for k in ("diagnosis", "attempts", "resolved")}
+    if not any(
+        report.get(k)
+        for k in (
+            "attempts",
+            "owner",
+            "blocker",
+            "interrupted",
+            "paused",
+            "learningOff",
+        )
+    ):
+        elapsed = int(rule["healthy_since"] - report["started"])
+        if 0 < elapsed <= MAX_CHECK_GAP:
+            entry["selfSeconds"] = elapsed
+    rule["history"].append(entry)
     rule["history"] = rule["history"][-72:]
     rule.pop("alert", None)
-    record(
-        f"{name} · stable for {round(observe / 60)} minutes after {report['attempts']} recovery attempts"
-    )
+    if "selfSeconds" in entry and report.get("waitPlan"):
+        record(
+            f"{name} · recovered without a restart after {entry['selfSeconds']} seconds and stayed healthy for {round(observe / 60)} minutes"
+        )
+    else:
+        record(
+            f"{name} · stable for {round(observe / 60)} minutes after {report['attempts']} recovery attempts"
+        )
     return "Healthy"
 
 
@@ -239,6 +318,7 @@ def recover(
     advise=None,
     observe=STABLE,
     adaptive=True,
+    learned_since=0,
 ):
     """Restart approved apps. `holds` names causes that a restart cannot fix."""
     holds, observe = holds or {}, max(STABLE, observe)
@@ -273,6 +353,8 @@ def recover(
         try:
             flag, mounts, diagnosis = classification(target)
             report = incident(rule, diagnosis, clock())
+            if report and (not adaptive or report["started"] <= learned_since):
+                report["learningOff"] = True
             if flag == "failure" and report.get("priorRepairs", 0) >= 2:
                 report["paused"] = True
             if flag == "failure" and report.get("paused"):
@@ -292,6 +374,8 @@ def recover(
                     blocked(rule, blocker, clock())
                     continue
             lesson = advise(name, diagnosis) if advise and flag == "failure" else {}
+            if flag == "failure" and report and not report.get("learningOff"):
+                plan_wait(rule, report, clock(), learned_since)
             if report and lesson.get("text"):
                 report["lesson"] = lesson["text"]
             window = observe
@@ -304,8 +388,10 @@ def recover(
                     continue
                 if restarted:
                     # Give an app time to return by itself after its dependency.
-                    if restarted[1] and restarted[0] == project["name"] and restarted[1] in needed(
-                        engine, project["name"], container
+                    if (
+                        restarted[1]
+                        and restarted[0] == project["name"]
+                        and restarted[1] in needed(engine, project["name"], container)
                     ):
                         rule["waited"] = True
                     rule["status"] = "Waiting for the next recovery check"

@@ -574,6 +574,11 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         handled=handled(q, now),
         causes=q.causes,
         repairs=dict(
+            waiting=[
+                wait
+                for rule in q.state["rules"].values()
+                if (wait := recovery.pending_wait(rule, now))
+            ],
             watching=[
                 progress
                 for rule in q.state["rules"].values()

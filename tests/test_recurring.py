@@ -99,7 +99,11 @@ def test_verification_survives_reload_and_restarts_after_a_gap(service):
         s.check(now)
     s.rule = json.loads(json.dumps(s.rule))
     progress = recovery.verification(s.rule, 5360)
-    assert (progress["seconds"], progress["target"], progress["repeats"]) == (300, 900, 1)
+    assert (progress["seconds"], progress["target"], progress["repeats"]) == (
+        300,
+        900,
+        1,
+    )
     assert s.rule["attempts"] == 1 and not s.rule["report"].get("resolved")
     assert recovery.verification(s.rule, 5600)["seconds"] == 0
     for now in range(5600, 6501, 150):
@@ -115,14 +119,112 @@ def test_weekly_history_expires(service):
     assert service.rule["report"]["watchRepeats"] == 0
 
 
-@pytest.mark.parametrize("adaptive,minimum,expected", [(False, 300, 300), (True, 3600, 3600)])
+def transient(s, start, delay=60):
+    s.healthy = False
+    s.check(start)
+    s.healthy = True
+    for offset in (0, 150, 300):
+        s.check(start + delay + offset)
+    assert s.rule["report"]["resolved"] == start + delay + 300
+
+
+def test_wait_for_a_transient_failure_then_recheck_once(service):
+    s = service
+    for start in (100, 1000, 2000):
+        transient(s, start)
+    s.rule = json.loads(json.dumps(s.rule))
+    s.healthy = False
+    s.check(3000)
+    assert s.rule["due"] == 3120
+    s.check(3060)
+    assert not s.calls
+    assert recovery.pending_wait(s.rule, 3060)["until"] == 3120
+    s.check(3120)
+    assert len(s.calls) == 1
+    assert recovery.pending_wait(s.rule, 3120) is None
+    for at in (3270, 3420):
+        s.check(at)
+    s.healthy = False
+    s.check(4500)
+    assert s.rule["due"] == 4560
+
+
+def test_wait_does_not_follow_a_change_in_diagnosis(service):
+    s = service
+    for start in (100, 1000, 2000):
+        transient(s, start, 150)
+    s.healthy = False
+    s.check(3000)
+    assert s.rule["due"] == 3180
+    s.reason = "Unexpected exit (code 1)"
+    s.check(3060)
+    assert s.rule["due"] == 3120
+    assert recovery.pending_wait(s.rule, 3060) is None
+    assert not s.calls
+
+
+def test_slow_recovery_is_capped_and_can_avoid_a_restart(service):
+    s = service
+    for start in (100, 1000, 2000):
+        transient(s, start, 150)
+    s.healthy = False
+    s.check(3000)
+    assert s.rule["due"] == 3180
+    s.check(3060)
+    assert s.rule["due"] == 3180
+    s.healthy = True
+    for at in (3120, 3270, 3420):
+        s.check(at)
+    assert not s.calls
+    assert s.rule["history"][-1]["selfSeconds"] == 120
+    assert recovery.pending_wait(s.rule, 3420) is None
+
+
+@pytest.mark.parametrize(
+    "case", ["owner", "different", "expired", "paused", "reset", "gap"]
+)
+def test_unrelated_or_unreliable_samples_do_not_delay_recovery(service, case):
+    s = service
+    for start in (100, 1000, 2000):
+        if case == "owner":
+            s.healthy = False
+            s.check(start)
+            s.rule["report"]["owner"] = True
+        transient(s, start, 181 if case == "gap" else 60)
+    s.healthy = False
+    if case == "different":
+        s.reason = "Unexpected exit (code 1)"
+    at = 3000 + (7 * recovery.DAY if case == "expired" else 0)
+    recovery.recover(
+        None,
+        None,
+        {"one": s.rule},
+        inventory(),
+        lambda _: None,
+        at,
+        adaptive=case != "paused",
+        learned_since=2500 if case == "reset" else 0,
+    )
+    assert s.rule["due"] == at + 60
+    assert recovery.pending_wait(s.rule, at) is None
+
+
+@pytest.mark.parametrize(
+    "adaptive,minimum,expected", [(False, 300, 300), (True, 3600, 3600)]
+)
 def test_verification_respects_owner_settings(service, adaptive, minimum, expected):
     repaired(service, 100)
     service.healthy = False
     for now in (5000, 5060):
         recovery.recover(
-            None, None, {"one": service.rule}, inventory(), lambda _: None,
-            now, observe=minimum, adaptive=adaptive,
+            None,
+            None,
+            {"one": service.rule},
+            inventory(),
+            lambda _: None,
+            now,
+            observe=minimum,
+            adaptive=adaptive,
         )
     assert service.rule["report"]["watch"] == expected
 

@@ -10,6 +10,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **New in v0.2.19** · [Adaptive repair verification](docs/autonomy.md#adaptive-repair-verification) watches recurring failures for longer. Open **Activity → Repairs** to see how long each app has stayed healthy and why Harbor is still checking it. Physical-device testing remains pending.
 
+**Source preview · v0.2.20** · Harbor [waits before restarting](docs/autonomy.md#waiting-before-a-restart) a running app that has repeatedly recovered on its own. **Activity → Repairs** shows the reason and earliest restart time.
+
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
 **Harbor v0.2.8** adds [predictive maintenance](docs/cloud.md#predictive-maintenance-in-v028). Open **Activity → Predictive maintenance** for expected busy hours and idle scheduling of playback cache cleanup.

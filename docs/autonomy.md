@@ -42,6 +42,14 @@ Your selected time is a minimum. With learning enabled, one previous automatic r
 
 The existing safety stop still takes priority. After two recoveries for the same failure in 24 hours, Harbor pauses automatic restarts and asks for review.
 
+### Waiting before a restart
+
+In v0.2.20 preview, Harbor can give a running app extra time to recover from a failed Docker health check. Open **Activity → Repairs → Before restarting** to see the usual recovery time and the earliest restart time. No dashboard needs to stay open.
+
+Harbor checks the last three matching incidents for that container in the past seven days. All three must have cleared on their own and stayed healthy through verification. The first wait is the median time to the first healthy reading plus one minute, capped at three minutes total. For example, three recoveries in 60, 90 and 60 seconds give the app two minutes. Checking again does not move the deadline.
+
+Manual intervention, a restart, missing readings or blocked checks break the pattern. Another container with the same name starts fresh. Pausing learning prevents new extensions. Resetting learning excludes earlier samples. Existing restart permissions, safety checks and retry limits still apply. A stopped app never qualifies for this delay.
+
 ## Laptop health
 
 **Laptop health** compares idle temperature, heat, battery capacity, storage growth, drive wear and workload with earlier weeks. These are observations, not a diagnosis. Harbor never changes firmware, charging limits or power settings. If the maker already exposes a charge limit on Linux, Harbor reads it and shows it.

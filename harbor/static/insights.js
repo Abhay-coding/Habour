@@ -179,7 +179,9 @@ function detailRows(s) {
       "auto:repairs",
       "wrench",
       "Repairs",
-      s.repairs.watching?.length
+      s.repairs.waiting?.length
+        ? "Giving " + plural(s.repairs.waiting.length, "app") + " time to recover"
+        : s.repairs.watching?.length
         ? s.repairs.watching.length + " awaiting verification"
         : s.repairs.totals.tries
         ? s.repairs.totals.successful + " of " + s.repairs.totals.tries + " lasted in 30 days"
@@ -529,6 +531,14 @@ function repairsDialog() {
   const fact = (name, value) => "<dt>" + name + "</dt><dd>" + (value == null ? "Not enough data" : esc(value)) + "</dd>";
   dialog(
     "Repairs",
+    (r.waiting?.length
+      ? part("Before restarting", lines(r.waiting.map((wait) =>
+          "<strong>" + esc(wait.name) + "</strong> · Waiting for recovery" +
+          "<small>Recovered on its own the last three times, typically in " +
+          esc(wait.typical) + " seconds. Earliest restart " + esc(date(wait.until)) +
+          " if still unhealthy.</small>"
+        )))
+      : "") +
     (r.watching?.length
       ? part("Awaiting verification", lines(r.watching.map((check) =>
           "<strong>" + esc(check.name) + "</strong> · " + esc(check.status) +

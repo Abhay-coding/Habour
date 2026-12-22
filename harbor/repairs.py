@@ -170,7 +170,6 @@ def advice(q, name, diagnosis, now, known=None):
         if r["name"] == name and r["problem"] == problem
     ]
     restart = next((r for r in found if r["action"] == "Restarted the app"), None)
-    alone = next((r for r in found if r["action"] == ALONE), None)
     if (
         restart
         and restart["tries"] >= 3
@@ -179,15 +178,6 @@ def advice(q, name, diagnosis, now, known=None):
         return dict(
             limit=1,
             text=f"Restarting helped {restart['lasted']} of {restart['tries']} times, so Harbor tries once.",
-        )
-    if (
-        alone
-        and alone["lasted"] >= 3
-        and alone["lasted"] > (restart or {}).get("lasted", 0)
-    ):
-        return dict(
-            wait=2,
-            text=f"{name} recovered without a restart {alone['lasted']} times, so Harbor waits longer first.",
         )
     return {}
 

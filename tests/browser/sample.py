@@ -179,12 +179,33 @@ def fill(app, base):
         ]
     )
     q.state.update(
-        rules={"c" * 64: dict(
-            name="Jellyfin", attempts=1, status="Verifying stability",
-            healthy_since=now - 360, verified_at=now,
-            report=dict(started=now - 420, attempts=1, watch=900, watchRepeats=1,
-                        diagnosis="Docker health check failed"),
-        )},
+        rules={
+            "d" * 64: {
+                "name": "Paperless",
+                "attempts": 0,
+                "due": now + 90,
+                "report": {
+                    "started": now - 30,
+                    "attempts": 0,
+                    "diagnosis": "Docker health check failed",
+                    "waitPlan": {"typical": 60, "until": now + 90},
+                },
+            },
+            "c" * 64: dict(
+                name="Jellyfin",
+                attempts=1,
+                status="Verifying stability",
+                healthy_since=now - 360,
+                verified_at=now,
+                report=dict(
+                    started=now - 420,
+                    attempts=1,
+                    watch=900,
+                    watchRepeats=1,
+                    diagnosis="Docker health check failed",
+                ),
+            ),
+        },
         power=dict(idle=9, busy=38, price=7.5, currency="₹", cheapStart=23, cheapEnd=6),
         profile="balanced",
         guard=dict(at=now - 1800, changed=420, missing=35, total=1480, sampled=False),

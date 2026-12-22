@@ -317,8 +317,10 @@ const { chromium } = require("playwright");
         for (const name of ["learned", "hardware", "energy", "resources", "protection", "repairs", "timeline"]) {
           await p.locator('#autonomy [data-action="auto:' + name + '"]:visible').first().click();
           await p.locator("dialog[open]").waitFor();
-          if (name === "repairs")
+          if (name === "repairs") {
+            await p.locator("dialog").getByText("typically in 60 seconds", {exact:false}).waitFor();
             await p.locator("dialog").getByText("6 of 15 healthy minutes", {exact:false}).waitFor();
+          }
           for (const width of [1440, 768, 360]) {
             await p.setViewportSize({width, height:900});
             await p.locator("dialog").screenshot({path:"test-results/full-" + name + width + ".png"});
