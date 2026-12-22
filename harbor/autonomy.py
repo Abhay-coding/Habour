@@ -574,6 +574,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         handled=handled(q, now),
         causes=q.causes,
         repairs=dict(
+            memoryChecks=prevention.memory_checks(q, now),
             budget=repairs.restart_budget(q, now),
             dependencies=[
                 hold
@@ -976,7 +977,7 @@ class Autopilot:
                 sample_services(q, inventory, now)
             except (HTTPException, ValueError, KeyError) as error:
                 self.app.logger.warning("App readings: %s", type(error).__name__)
-        prevention.run(q, self.engine, q.history(), self.leaks, ready, now)
+        prevention.run(q, self.engine, q.history(), self.leaks, ready, now, inventory)
         self.balancer.step(q, self.engine, inventory, now)
 
 

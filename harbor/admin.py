@@ -293,6 +293,7 @@ def register(app, base, state, guard, identity, token, save, library):
                 queue = app.extensions["compute"]
                 with queue.lock:
                     quiet.bump(queue.state, time.time(), manual=1)
+                    repairs.invalidate_refresh(queue, d.get("id"))
                     known = queue.state["rules"].get(d.get("id"), {}).get("report")
                     if known and not known.get("resolved"):
                         known["owner"] = True

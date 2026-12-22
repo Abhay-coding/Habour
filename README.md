@@ -16,6 +16,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **New in v0.2.22** · Harbor [limits automatic app restarts across the server](docs/autonomy.md#server-wide-restart-limit) to three attempts in any ten minutes. **Activity → Repairs** shows which apps are waiting and when Harbor can try again.
 
+**Source preview · v0.2.23** · Harbor [checks whether a preventive restart helped](docs/autonomy.md#memory-after-a-restart) using several readings from the original container. Open **Activity → Repairs → Memory after a restart** to see the evidence or why Harbor is still waiting.
+
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
 **Harbor v0.2.8** adds [predictive maintenance](docs/cloud.md#predictive-maintenance-in-v028). Open **Activity → Predictive maintenance** for expected busy hours and idle scheduling of playback cache cleanup.

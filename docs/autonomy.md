@@ -66,6 +66,19 @@ Open **Activity → Repairs** to see attempts used, waiting apps and the earlies
 
 Harbor records each attempt in its local database before it calls Docker. An unanswered request still counts because Docker may have acted. Closing Harbor or changing an app's approval does not clear recent attempts. If the system clock moves backwards, Harbor conservatively keeps future-dated attempts for up to another ten minutes from the next restart request.
 
+### Memory after a restart
+
+In v0.2.23 preview, Harbor checks a preventive memory restart after 24 hours. Open **Activity → Repairs → Memory after a restart** for the check time, evidence and recent results. This check runs in the background and never triggers a restart by itself.
+
+Harbor looks for the original running container and at least three positive memory readings from the last 30 minutes. They must span ten minutes or more, and the latest must be at most ten minutes old. Harbor waits if Docker reports that the app is starting or unhealthy.
+
+- **Verified** means both the latest reading and the median are below 70% of the earlier memory level.
+- **Failed** means both are at or above that threshold. Two confirmed failures suspend this repair for 14 days.
+- **Checking** means the evidence is missing or inconsistent. Harbor keeps checking for up to six more hours.
+- **Unknown** means the check expired, Docker did not confirm the restart, or Harbor recorded another intervention on the same container. The outcome earns no credit and adds no failure. Existing failures still count.
+
+These checks use the existing app readings. Docker actions outside Harbor may go unnoticed if they keep the same container ID.
+
 ## Laptop health
 
 **Laptop health** compares idle temperature, heat, battery capacity, storage growth, drive wear and workload with earlier weeks. These are observations, not a diagnosis. Harbor never changes firmware, charging limits or power settings. If the maker already exposes a charge limit on Linux, Harbor reads it and shows it.

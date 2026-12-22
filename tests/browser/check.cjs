@@ -318,6 +318,8 @@ const { chromium } = require("playwright");
           await p.locator('#autonomy [data-action="auto:' + name + '"]:visible').first().click();
           await p.locator("dialog[open]").waitFor();
           if (name === "repairs") {
+            await p.locator("dialog").getByText("Memory after a restart").waitFor();
+            await p.locator("dialog").getByText("Waiting for three fresh readings", {exact:false}).waitFor();
             await p.locator("dialog").getByText("3 of 3 attempts used").waitFor();
             await p.locator("dialog").getByText("Next slot opens", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Navidrome", {exact:false}).waitFor();

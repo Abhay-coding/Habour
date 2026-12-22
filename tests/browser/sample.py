@@ -215,6 +215,12 @@ def fill(app, base):
                 ),
             ),
         },
+        fixes={
+            "leak:Grafana": {
+                "name": "Grafana", "at": now - DAY - 900, "check": now - 900,
+                "detail": "Waiting for three fresh readings spanning at least ten minutes.",
+            },
+        },
         power=dict(idle=9, busy=38, price=7.5, currency="₹", cheapStart=23, cheapEnd=6),
         profile="balanced",
         guard=dict(at=now - 1800, changed=420, missing=35, total=1480, sampled=False),

@@ -29,6 +29,13 @@ def tables(db):
         )
 
 
+def invalidate_refresh(q, target):
+    """A later intervention makes the earlier memory comparison inconclusive."""
+    for key, row in q.state.get("fixes", {}).items():
+        if key.startswith("leak:") and row.get("check") and row.get("target") == target:
+            row["intervened"] = True
+
+
 def reserve_restart(q, target, now, *, preventive=False):
     """Commit the attempt before Docker runs, even if its reply is lost."""
     with q.lock, q.db:
@@ -46,6 +53,7 @@ def reserve_restart(q, target, now, *, preventive=False):
         if used >= RESTART_LIMIT - int(preventive):
             return WAITING
         q.db.execute("INSERT INTO restart_attempts(at) VALUES (?)", (now,))
+        invalidate_refresh(q, target)
     return None
 
 

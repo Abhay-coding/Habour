@@ -14,7 +14,16 @@ from pathlib import Path
 import psutil
 import pytest
 
-from harbor import autonomy, resources, server, trends, updates, watchdog
+from harbor import (
+    autonomy,
+    prevention,
+    repairs,
+    resources,
+    server,
+    trends,
+    updates,
+    watchdog,
+)
 from harbor.engine import docker
 from harbor.scheduler import DEFAULTS
 
@@ -212,6 +221,29 @@ def test_indirect_database_outage_keeps_web_running(live):
     assert q.state["rules"][web]["attempts"] == 0
     assert docker("inspect", "--format", "{{.State.StartedAt}}", web) == started
     assert docker("inspect", "--format", "{{.State.Running}}", db) == "false"
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
+def test_memory_verification_with_live_samples(live):
+    """Use real Docker stats, a simulated high baseline and an accelerated clock."""
+    app, _, run = live
+    q, engine = app.extensions["compute"], app.extensions["engine"]
+    target = run()
+    now = int(time.time())
+    q.state["rules"][target] = {"name": "app", "attempts": 0}
+    leaks = {target: {"name": "app", "start": 10 * trends.MB, "end": 60 * trends.MB}}
+    prevention.refresh_service(q, engine, leaks, now, True)
+    assert q.state["fixes"]["leak:app"]["confirmed"]
+    due = now + 86400
+    for at in (due, due + 300, due + 600):
+        inventory = engine.overview(False)
+        autonomy.sample_services(q, inventory, at)
+        prevention.settle_refresh(q, at, inventory)
+        assert repairs.rows(q, at)[0]["outcome"] == (
+            "Verified" if at == due + 600 else "Checking"
+        )
 
 
 @pytest.mark.skipif(

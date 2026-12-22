@@ -197,13 +197,21 @@ def test_only_approved_apps_are_refreshed_and_failed_fixes_stop(client, monkeypa
     prevention.refresh_service(q, engine, leaks, now, True)
     assert not calls  # No owner-approved recovery rule.
     q.state["rules"]["app"] = dict(name="app")
-    for attempt in range(6):
+    inventory = {
+        "online": True,
+        "projects": [{"containers": [{"id": "app", "state": "running"}]}],
+    }
+    for attempt in range(2):
         prevention.refresh_service(q, engine, leaks, now, True)
         prevention.refresh_service(q, engine, leaks, now, True)
-        now += 8 * DAY if attempt else DAY
-        prevention.settle_refresh(q, now)
-        if len(calls) == 2:
-            break
+        now = int(now + DAY)
+        with q.db:
+            q.db.executemany(
+                "INSERT INTO services VALUES (?,?,?,?,?)",
+                [(now - ago, "app", "app", 900 * MB, 1.0) for ago in (600, 300, 0)],
+            )
+        prevention.settle_refresh(q, now, inventory)
+        assert q.state["fixes"]["leak:app"]["strikes"] == attempt + 1
         now += 7 * DAY
     assert len(calls) == 2
     prevention.refresh_service(q, engine, leaks, now + DAY, True)

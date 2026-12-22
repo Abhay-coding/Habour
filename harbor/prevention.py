@@ -1,6 +1,7 @@
 """Bounded, owner-approved prevention. Every action is checked afterwards."""
 
 import time
+from statistics import median
 
 from werkzeug.exceptions import HTTPException
 
@@ -12,6 +13,9 @@ HOLD = 1800
 REST = 3600
 FORGET = 14 * DAY
 STRIKES = 2
+GRACE = 6 * 3600
+SAMPLE_WINDOW = 30 * 60
+MIN_SPAN = 10 * 60
 
 
 def remembered(q, key, now):
@@ -114,7 +118,8 @@ def refresh_service(q, engine, leaks, now, ready):
         if (
             not ready
             or not rule
-            or rule.get("report") and not rule["report"].get("resolved")
+            or rule.get("report")
+            and not rule["report"].get("resolved")
             or given_up(q, key, now)
             or now - row.get("at", 0) < 7 * DAY
             or len([at for at in rule.get("restarts", []) if at > now - REST]) >= 1
@@ -131,23 +136,34 @@ def refresh_service(q, engine, leaks, now, ready):
                 if q.state["rules"].get(target) is not rule or q.state.get("paused"):
                     return
                 # The monitor may have started before another app was restarted.
-                if repairs.reserve_restart(q, target, max(now, time.time()), preventive=True):
+                if repairs.reserve_restart(
+                    q, target, max(now, time.time()), preventive=True
+                ):
                     return
                 rule.setdefault("restarts", []).append(now)
-                q.state["fixes"][key] = dict(
-                    row,
-                    at=int(now),
-                    check=int(now + DAY),
-                    name=leak["name"],
-                    level=leak["end"],
-                    target=target,
-                    memory=repairs.begin(
-                        q, now, leak["name"], "Growing memory", "Restarted while idle",
-                        trends.conditions(q, now), 1,
+                q.state["fixes"][key] = {
+                    "strikes": row.get("strikes", 0),
+                    "confirmed": False,
+                    "at": int(now),
+                    "check": int(now + DAY),
+                    "name": leak["name"],
+                    "level": leak["end"],
+                    "target": target,
+                    "memory": repairs.begin(
+                        q,
+                        now,
+                        leak["name"],
+                        "Growing memory",
+                        "Restarted while idle",
+                        trends.conditions(q, now),
+                        1,
                     ),
-                )
+                }
                 q.save()
             docker("restart", target, timeout=45)
+            with q.lock:
+                q.state["fixes"][key]["confirmed"] = True
+                q.save()
             q.explain(
                 "Prevention",
                 f"Restarted {leak['name']} while idle",
@@ -167,28 +183,105 @@ def refresh_service(q, engine, leaks, now, ready):
         return
 
 
-def settle_refresh(q, now):
+def memory_result(q, row, now, inventory):
+    """Compare a recent sustained level to the pre-restart memory baseline."""
+    if row.get("intervened"):
+        return "Unknown", "Another action changed the app before verification."
+    if not row.get("confirmed"):
+        return "Unknown", "Docker restart confirmation was unavailable."
+    if now >= row["check"] + GRACE:
+        return (
+            "Unknown",
+            "The six-hour verification window ended without enough evidence.",
+        )
+    if not inventory or not inventory.get("online"):
+        return "Checking", "Waiting for Docker to reconnect."
+    item = next(
+        (
+            c
+            for project in inventory["projects"]
+            for c in project["containers"]
+            if c["id"] == row["target"]
+        ),
+        None,
+    )
+    if (
+        not item
+        or item["state"] != "running"
+        or trends.failing(item)
+        or "starting" in item.get("status", "")
+    ):
+        return (
+            "Checking",
+            "Waiting for the original container to be running and healthy.",
+        )
+    samples = q.db.execute(
+        "SELECT at,mem FROM services WHERE id=? AND at>=? AND at<=? ORDER BY at",
+        (row["target"], max(row["at"] + 1, now - SAMPLE_WINDOW), now),
+    ).fetchall()
+    if (
+        len(samples) < 3
+        or any(not value or value < 0 for _, value in samples)
+        or samples[-1][0] - samples[0][0] < MIN_SPAN
+        or now - samples[-1][0] > MIN_SPAN
+    ):
+        return (
+            "Checking",
+            "Waiting for three fresh readings spanning at least ten minutes.",
+        )
+    typical = median(value for _, value in samples)
+    threshold = row["level"] * 0.7
+    if (typical < threshold) != (samples[-1][1] < threshold):
+        return "Checking", "The latest reading and recent median disagree."
+    return (
+        "Verified" if typical < threshold else "Failed",
+        (
+            f"Median memory was {round(typical / trends.MB)} MB across {len(samples)} readings, "
+            f"compared with {round(row['level'] / trends.MB)} MB before the restart."
+        ),
+    )
+
+
+def settle_refresh(q, now, inventory=None):
     for key, row in list(q.state.get("fixes", {}).items()):
-        if not key.startswith("leak:") or not row.get("check") or now < row["check"]:
+        if not key.startswith("leak:") or not row.get("check"):
             continue
-        with q.lock:
-            latest = q.db.execute(
-                "SELECT mem FROM services WHERE id=? AND at>? ORDER BY at DESC LIMIT 1",
-                (row["target"], now - 3600),
-            ).fetchone()
-        worked = bool(latest and latest[0] < 0.7 * row["level"])
+        if now < row["check"] and row.get("confirmed") and not row.get("intervened"):
+            continue
+        result, detail = memory_result(q, row, now, inventory)
+        if result == "Checking":
+            if row.get("detail") != detail:
+                row["detail"] = detail
+                q.save()
+            continue
+        row.update(verdict=result, detail=detail)
         if row.get("memory"):
-            # Without a reading the result is unknown, not a success or a failure.
-            result = "Verified" if worked else "Failed" if latest else "Unknown"
             repairs.finish(q, row.pop("memory"), now, result)
+        if result == "Unknown":
+            row.pop("check")
+            row["at"] = int(now)
+            q.explain(
+                "Prevention",
+                f"Could not verify {row['name']} memory",
+                detail,
+                "Info",
+                now=now,
+            )
+            q.save()
+            continue
+        worked = result == "Verified"
         stopped = strike(q, key, now, worked)
         if worked:
             quiet.bump(q.state, now, prevented=1)
         q.explain(
             "Prevention",
             f"{row['name']} memory "
-            + ("is back to normal" if worked else "grew back after a restart"),
-            "Checked one day after the restart."
+            + (
+                "stayed lower after a restart"
+                if worked
+                else "did not fall enough after a restart"
+            ),
+            detail
             + (
                 " Harbor will not restart it for this reason again for two weeks."
                 if stopped
@@ -200,11 +293,40 @@ def settle_refresh(q, now):
         q.save()
 
 
-def run(q, engine, history, leaks, ready, now=None):
+def memory_checks(q, now):
+    """Show active and recently settled checks without exposing container IDs."""
+    with q.lock:
+        checks = []
+        for key, row in q.state.get("fixes", {}).items():
+            if not key.startswith("leak:") or not row.get("name"):
+                continue
+            due = row.get("check")
+            if not due and (not row.get("verdict") or now - row["at"] > FORGET):
+                continue
+            checks.append(
+                {
+                    "name": row["name"],
+                    "status": "Scheduled"
+                    if due and now < due
+                    else "Checking"
+                    if due
+                    else row["verdict"],
+                    "detail": row.get(
+                        "detail",
+                        "Checking whether memory use stays lower after the restart.",
+                    ),
+                    "due": due,
+                    "deadline": due + GRACE if due else None,
+                }
+            )
+        return checks
+
+
+def run(q, engine, history, leaks, ready, now=None, inventory=None):
     now = time.time() if now is None else now
     with q.lock:
         settle_load(q, now)
-        settle_refresh(q, now)
+        settle_refresh(q, now, inventory)
         if q.state.get("paused") or not q.state.get("prevent"):
             q.hold_until = 0
             return
