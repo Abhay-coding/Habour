@@ -4,11 +4,11 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.15/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.15)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.19/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.19)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
-**[Try v0.2.19 preview for Windows](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.19-preview)** · [Adaptive repair verification](docs/autonomy.md#adaptive-repair-verification) watches recurring failures for longer. Open **Activity → Repairs** to see how long each app has stayed healthy and why Harbor is still checking it. Physical-device testing remains pending.
+**New in v0.2.19** · [Adaptive repair verification](docs/autonomy.md#adaptive-repair-verification) watches recurring failures for longer. Open **Activity → Repairs** to see how long each app has stayed healthy and why Harbor is still checking it. Physical-device testing remains pending.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
@@ -20,7 +20,7 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes require Docker management.
 
-**Source preview · v0.2.18** · Harbor [learns your weekly habits](docs/autonomy.md#what-harbor-learns), slows [approved background apps](docs/autonomy.md#resources) while you watch or work, traces related failures to [one likely cause](docs/autonomy.md#likely-causes) and remembers which repairs lasted. **Activity** also shows laptop wear, energy cost and backup readiness. The phone app starts with an overview of all servers. Learning stays on the server and can be paused or reset. See [what was checked](docs/autonomy.md#what-was-checked-for-v0218-preview) and what still needs real devices.
+**v0.2.18** · Harbor [learns your weekly habits](docs/autonomy.md#what-harbor-learns), slows [approved background apps](docs/autonomy.md#resources) while you watch or work, traces related failures to [one likely cause](docs/autonomy.md#likely-causes) and remembers which repairs lasted. **Activity** also shows laptop wear, energy cost and backup readiness. The phone app starts with an overview of all servers. Learning stays on the server and can be paused or reset. See [what was checked](docs/autonomy.md#what-was-checked-for-v0218-preview) and what still needs real devices.
 
 **Source preview · v0.2.17** · [Autonomous maintenance](docs/autonomy.md) puts reliability and autonomy scores, a pause button and an explained timeline at the top of **Activity**. Harbor can check for official releases, install approved ones and return to the previous version if a new one is unhealthy. It saves settings recovery points, rehearses recovery every week and reports on 7, 30 and 90 days.
 

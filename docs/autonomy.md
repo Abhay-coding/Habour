@@ -36,7 +36,7 @@ Harbor remembers each problem, the conditions, what was tried and whether it las
 
 ### Adaptive repair verification
 
-In v0.2.19 preview, open **Activity → Repairs** to see each pending check. The bar advances only with confirmed healthy readings. A missing dependency, an unhealthy reading or a gap longer than three minutes restarts the healthy interval.
+In v0.2.19, open **Activity → Repairs** to see each pending check. The bar advances only with confirmed healthy readings. A missing dependency, an unhealthy reading or a gap longer than three minutes restarts the healthy interval.
 
 Your selected time is a minimum. With learning enabled, one previous automatic recovery for the same container and diagnosis in the past seven days raises the minimum to 15 minutes. Two or more raise it to an hour. A different diagnosis or replacement container starts separately. Pausing learning prevents new extensions. An interval already in progress keeps its minimum through a server restart.
 
