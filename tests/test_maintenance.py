@@ -83,6 +83,7 @@ def test_verify_existing_snapshot(tmp_path, monkeypatch):
     monkeypatch.setattr(
         backup, "restore", lambda snap, path: dict(files={"Library/file": "ok"})
     )
+    monkeypatch.setattr(backup, "rehearse", lambda directory: None)
     calls = []
     monkeypatch.setattr(backup, "restic", lambda *args: calls.append(args))
     backup.verify_latest(tmp_path)

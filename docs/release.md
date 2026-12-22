@@ -47,6 +47,22 @@ python -m harbor.transfer restore /backup/home.harbor-kit --home /srv/harbor/res
 
 After a verified backup, run `sudo sh deploy/install.sh` on Debian or Ubuntu. Each build uses a separate directory and Python environment. The installer saves the old service definition, activates the new unit and checks the API. If startup fails it tries the previous service. Use `sudo sh deploy/install.sh rollback` to switch back manually. Pass `sudo PORT=your-port` before `sh` for a custom port. Keep previous release directories. Code rollback leaves data and app volumes unchanged. A data migration may require a separate restore.
 
+## Reliability checks
+
+The v0.2.16 source preview adds a startup rehearsal to scheduled and manual verification of the latest recorded encrypted backup. After comparing the restored inventory, Harbor starts the application against the temporary internal library. It checks for an owner configuration, a working dashboard and an anonymous request denied access to files. The temporary app has no listening socket or background monitor. The repository check must still pass. See **Activity → Storage care** for the result. This drill does not sign in as the owner, start app containers or recover an external drive.
+
+On Linux, the installer records the previous loopback instance when reachable. Activation allows ten startup retries, then requires four consecutive responses two seconds apart from one new instance. Returning to first-time setup after an initialized server, an interrupted response sequence or a process change fails the check and triggers the previous service when available. The same checks apply to the restored unit.
+
+For an extended check from the source directory, run the following on an initialized server. Adjust the port if necessary.
+
+```sh
+python -m harbor.probe --port 8787 --checks 1441 --interval 60
+```
+
+This samples the local status endpoint over approximately 24 hours. It exits nonzero on the first missed check, invalid response, restart or setup transition. It does not restart anything. Record service logs alongside the result. A short test cannot establish long-term reliability. Before relying on a host, complete the seven-day pilot and a restore to separate hardware.
+
+For a closed Windows installation, see [Approved updates](windows.md#approved-updates).
+
 ## Acceptance record
 
 | ID | Reference steps and outcome | Milestone | Evidence | Status |

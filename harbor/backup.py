@@ -44,7 +44,11 @@ def status(base):
             and check.get("result") in ("Passed", "Failed")
             and type(check.get("at")) is int
         ):
-            report.update(recheck=check["result"], checked=check["at"])
+            report.update(
+                recheck=check["result"],
+                checked=check["at"],
+                startup=check.get("startup") is True,
+            )
     except FileNotFoundError:
         pass
     except (OSError, ValueError):
@@ -198,6 +202,37 @@ def backup(home, approve=False, keep=30):
         raise
 
 
+def rehearse(directory):
+    """Boot the restored copy in-process without listeners or background work."""
+    from harbor.server import create_app
+    from harbor.startup import configured
+
+    if (
+        os.getenv("HARBOR_MOUNT")
+        or not configured(directory)
+        or not (directory / "Library").is_dir()
+    ):
+        raise ValueError("Restored owner or internal library missing")
+    app = create_app(directory)
+    queue = app.extensions["compute"]
+    try:
+        queue.library.check()
+        with app.test_client() as client:
+            result = client.get("/api/v1/status")
+            if result.status_code != 200 or result.json != {
+                "setup": False,
+                "signed": False,
+            }:
+                raise ValueError("Restored server failed its startup check")
+            with client.get("/") as dashboard:
+                if dashboard.status_code != 200 or not dashboard.data:
+                    raise ValueError("Restored dashboard unavailable")
+            if client.get("/api/v1/files").status_code != 401:
+                raise ValueError("Restored server did not enforce sign-in")
+    finally:
+        queue.db.close()
+
+
 def verify_latest(home):
     """Recheck the recorded snapshot without refreshing backup age or pruning."""
     report = status(home)
@@ -211,12 +246,18 @@ def verify_latest(home):
             restored = restore(snap, Path(tmp))
             if restored["files"] != baseline:
                 raise ValueError("Restored files differ from the saved inventory")
+            rehearse(Path(tmp) / "kit" / "data")
         restic("check")
         result = "Passed"
     finally:
         write(
             home / "backup-check.json",
-            dict(snapshot=snap, at=int(time.time()), result=result),
+            dict(
+                snapshot=snap,
+                at=int(time.time()),
+                result=result,
+                startup=result == "Passed",
+            ),
         )
 
 

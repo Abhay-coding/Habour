@@ -40,7 +40,9 @@ def test_encrypted_roundtrip(tmp_path, monkeypatch):
     home = tmp_path / "home"
     library = home / "Library"
     library.mkdir(parents=True)
-    (home / "state.json").write_text('{"name":"owner","auth":{}}')
+    (home / "state.json").write_text(
+        '{"name":"owner","auth":{},"password":"test-only"}'
+    )
     for i in range(20):
         (library / str(i)).write_text("before")
     assert backup(home)
@@ -53,6 +55,7 @@ def test_encrypted_roundtrip(tmp_path, monkeypatch):
     assert scheduled(home) == "Scheduled"
     verify_latest(home)
     assert status(home)["recheck"] == "Passed"
+    assert status(home)["startup"]
     assert snapshots()[0]["id"] == original
     for i in range(20):
         (library / str(i)).write_text("after")

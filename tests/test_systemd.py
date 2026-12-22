@@ -41,6 +41,10 @@ def test_running_rollback(tmp_path):
             f'ExecStart="{sys.executable}" -m harbor\nUMask=0077\n'
         )
     (tmp_path / "broken.service").write_text("[Service]\nExecStart=/bin/false\n")
+    # A service that serves once and then dies must also roll back.
+    (tmp_path / "unstable.service").write_text(
+        (tmp_path / "first.service").read_text() + "RuntimeMaxSec=3s\n"
+    )
     script = """
 set -eu
 . ./deploy/activate.sh
@@ -58,6 +62,8 @@ systemctl() {
 }
 switch_release "$stage/first.service"
 switch_release "$stage/second.service"
+if switch_release "$stage/unstable.service"; then exit 1; fi
+cmp "$unit" "$stage/second.service"
 if switch_release "$stage/broken.service"; then exit 1; fi
 cmp "$unit" "$stage/second.service"
 healthy
@@ -70,7 +76,7 @@ healthy
             ["sh", "-c", script, "test", str(tmp_path), str(unit), str(port)],
             cwd=source.parent,
             check=True,
-            timeout=90,
+            timeout=150,
         )
     finally:
         subprocess.run(["systemctl", "--user", "stop", unit.name], check=False)

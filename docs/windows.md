@@ -68,3 +68,18 @@ Open **Activity → Self-healing center** to review learned hours, check forecas
 ## Automatic care in v0.2.15
 
 Open **Activity → Self-healing center** to review maintenance windows, service recovery and seven days of care reports. Harbor checks saved library scans after a restart. Scheduled backup verification now coordinates with local scans and video jobs. Use the same version for the server and the verification task. The optional [daily phone summary](apps.md#quiet-operation) requires a matching companion app build.
+
+## Approved updates
+
+The source checkout includes `deploy/update-windows.ps1`. Use this for a Windows installation in a directory only you can write to. Keep a separate verified backup of your data. Close Harbor first. Run the script from the checkout as your normal Windows user. This example installs the published v0.2.15 release into an existing copy at the path you supply.
+
+```powershell
+.\deploy\update-windows.ps1 -Installed "$HOME\Harbor\Harbor.exe" -Version v0.2.15 -Sha256 ef5e136c2157b64f00a8803bce1e63bd716048cf962b27055aa23dd498b16d04
+```
+
+For another release, explicitly approve its version and SHA-256 from a trusted source. Harbor is unsigned. A matching hash checks the exact file you approved. It cannot establish the publisher’s identity. Add `-Downloaded "C:\Downloads\Harbor.exe"` to use an offline package. The supplied hash determines which bytes are allowed.
+
+- The command can run unattended for that approved build. It skips a matching installation and defers if the launcher is running. Run it again after shutdown. It never stops the server or changes login settings.
+- It checks the candidate with the packaged isolated self-test, replaces the EXE atomically and runs the check again at the installed path. A failed second check triggers automatic restoration and a check of the previous copy. If Windows prevents a swap or rollback, keep the update folder and inspect the error before proceeding.
+- A successful update leaves `previous.exe` inside the printed `Harbor-update-…` folder. Retain it until you have verified your own server. To roll back manually, close Harbor and replace the installed file with that saved copy under the original name. The installer leaves server data alone. A code rollback cannot reverse a data migration.
+- Launch Harbor normally and verify your library and paired devices. These checks use disposable data. The updater does not activate the live server, install unapproved future versions or recover from an interrupted power supply.

@@ -13,7 +13,8 @@ def overview(queue, base, network, incidents):
         view = queue.view()
         view["network"] = network
         view["storage"]["backup"] = {
-            k: report.get(k) for k in ("status", "verified", "recheck", "checked")
+            k: report.get(k)
+            for k in ("status", "verified", "recheck", "checked", "startup")
         }
         view["storage"]["schedule"] = {
             k: schedule.get(k) for k in ("status", "at", "due", "estimate")

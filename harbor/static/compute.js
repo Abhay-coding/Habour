@@ -456,6 +456,7 @@ async function computeAction(key) {
         '</p><p><b>Backup</b><br>' + esc(backup.status) +
         (backup.verified ? " · " + date(backup.verified) : "") +
         (backup.recheck ? "<br>Restore check · " + esc(backup.recheck) +
+          (backup.startup ? " · Restored dashboard verified" : "") +
           (backup.checked ? " · " + date(backup.checked) : "") : "") +
         "</p>" +
         "<p><b>Automatic restore check</b><br>" + esc(schedule.status) +
