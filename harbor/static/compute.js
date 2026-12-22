@@ -353,7 +353,7 @@ async function computeAction(key) {
       (care.enabled && predictive.enabled ? "" : "<p>Turn on automatic server care and predictive maintenance to run daily refreshes.</p>") +
       (routines.lastIndex ? "<small>Last index · " + date(routines.lastIndex) + "</small>" : "") +
       check("energy", "Prefer lower energy use", routines.energy) +
-      "<small>For automatic placement, choose the lowest estimated energy among approved computers within 15% and one minute of the fastest. High priority videos favor speed.</small>",
+      "<small>For automatic placement, choose the lowest estimated energy among approved computers that are nearly as fast as the quickest one. The energy profile sets how much slower is acceptable. High priority videos favor speed.</small>",
       "Save routines",
       async (data) => {
         await computePost("routines", { index: !!data.index, energy: !!data.energy });

@@ -4,11 +4,57 @@ Open **Activity** as the owner. The first card shows whether Harbor is on watch,
 
 ## Read the scores
 
+- **Server health** is the current state of the computer, its storage and its backups.
 - **Reliability** starts at 100. Harbor subtracts points for downtime, crashes, power interruptions, app failures without a verified recovery, unusual resource use, missing recovery points and a failed drill. The largest reason appears under the score. Open **Reliability reports** for the rest.
 - **Autonomy** is the share of recorded actions in the last 30 days that Harbor handled without you. It appears after five recorded actions.
+- **Prediction confidence** is the share of recent predictions that came true. It appears after five checked predictions.
 - **Problems avoided** and **Energy saved** are estimates. A problem counts as avoided only when a preventive action was checked afterwards. Energy uses the wattage you entered for each worker.
 
-Reports cover 7, 30 and 90 days. Time before the first reading is not counted as downtime. Missing readings are not treated as healthy ones.
+Reports cover 7, 30 and 90 days. Time before the first reading is not counted as downtime. Missing readings are not treated as healthy ones. Harbor shows **Not enough data** instead of a guess.
+
+Open any entry under **What Harbor handled** to see what happened, why, what Harbor did, whether it worked and where to change the rule.
+
+## What Harbor learns
+
+Harbor keeps one small summary per hour for up to 400 days: playback, focused work, idle time, load, memory and temperature. It never stores file names or what you watched. A weekly pattern needs three matching dates. Newer weeks count more, and an hour with too few readings is ignored. Each prediction is compared with what really happened, and two misses in a row turn a pattern off until it returns.
+
+**What Harbor learned → Details** shows patterns, changed habits and monthly trends. You can pause learning, resume it or forget everything there. Learning only changes timing. It cannot grant a permission or create a command.
+
+## Resources
+
+Harbor's own jobs run at low processor and disk priority and wait above your limits. Under **Resources**, tick apps that may slow down while you watch, play or work. Harbor lowers their Docker processor share, checks it, and restores the old value after ten calm minutes. An app that has a problem right after the change gets its share back at once.
+
+Harbor also names apps that use far more than usual, and apps that did almost nothing for a week. It never limits or stops them for you. Network use is shown but not limited.
+
+## Likely causes
+
+When several things fail together, Harbor looks for one cause: Docker, the library drive, storage space, memory, heat, power, the network, or an app that others need. **Confirmed** means it was observed directly. **Likely** and **Possible** mean the problems only happened together. Apps that need a failed database wait for it, then get a minute to recover by themselves.
+
+## Repairs
+
+Harbor remembers each problem, the conditions, what was tried and whether it lasted. A repair counts as successful only after the observation time you choose, and as **Worked for a while** if the same problem returns within a week. Restarts that rarely help are tried less often. Memory never adds a restart, shortens a wait or approves an app.
+
+## Laptop health
+
+**Laptop health** compares idle temperature, heat, battery capacity, storage growth, drive wear and workload with earlier weeks. These are observations, not a diagnosis. Harbor never changes firmware, charging limits or power settings. If the maker already exposes a charge limit on Linux, Harbor reads it and shows it.
+
+## Energy and cost
+
+Enter idle and busy watts and your price per kWh to see estimates for a day, a week and a month, and for each app. **Measured** is separate. It comes from the battery and exists only while unplugged.
+
+| Profile | Effect |
+|---|---|
+| Balanced | Accepts slightly longer video jobs on a more efficient computer |
+| Performance | Picks the fastest approved computer |
+| Energy Saver | Uses one thread for Harbor's own work and accepts longer jobs |
+
+If you set cheaper hours, heavy work that can wait uses them. Your apps always keep running. In a worker's settings you can let Harbor wake it for approved videos, at most three times a day.
+
+## Data protection
+
+If at least 20 files and a quarter of the library change or disappear between two scans, Harbor pauses folder sync and recycle bin cleanup until you choose **These changes are expected**. Moved files do not count. Between scans it compares the size and date of 80 random files every half hour.
+
+**Data protection** shows whether the settings copy, independent backup, restore check and drill are current, and how fast recovery copies grow. You can name files that every restore check must contain. Checks run in a temporary folder and never write over live data.
 
 ## Pause everything
 
@@ -34,7 +80,7 @@ App restarts still need your approval for each app under **Activity → Recovery
 
 Harbor saves a settings recovery point after five healthy minutes, whenever settings changed, and before an update. It keeps eight. Points contain your password hash and household accounts, so keep the data folder private. Sessions, share links, paired workers and jobs are left out.
 
-If a settings file is missing, unreadable or incomplete at startup, Harbor keeps any damaged copy, restores the newest intact point and tells you. Sign in again on other devices and check sharing. If points exist but none is intact, or a damaged file has no point, Harbor refuses to start. It never falls back to an unprotected first-time setup.
+If a settings file is missing, unreadable or incomplete at startup, Harbor keeps any damaged copy, restores the newest intact point and tells you. Sign in again on other devices, check sharing and choose again which apps may restart by themselves. An old copy never brings back a permission. If points exist but none is intact, or a damaged file has no point, Harbor refuses to start. It never falls back to an unprotected first-time setup.
 
 A weekly drill starts a temporary Harbor from the saved settings, opens a small random sample of your files and checks app backup checksums. Your files are only read. **Recovery readiness** shows each step along with missing or old recovery points. A drill does not sign in, start app containers or restore an external drive. A server using `HARBOR_MOUNT` skips the startup step. Settings points do not replace an [independent backup](cloud.md#protect-the-library-first).
 
@@ -60,34 +106,38 @@ v0.2.15 and earlier cannot update themselves. Install the first version with thi
 
 ## Phone
 
-The companion shows both scores, the next maintenance job and recent decisions. A trusted phone can pause automation, change switches and approve an update. Viewers and operators cannot.
+The first card covers every paired server: how many are online, open alerts, decisions waiting for you and free space. **Pause automation** there pauses each reachable server and names any it could not confirm. Nothing is queued for later.
+
+Each server shows its scores, likely causes, hardware warnings, energy, upcoming maintenance, recent decisions and a summary for the day, week or month. A trusted phone can approve waiting work, pause automation or learning, and change switches and the power profile. Energy prices, background apps and restore paths stay on the dashboard. Viewers and operators cannot change automation.
 
 - **Daily summary** and **Weekly summary** are separate choices. The weekly one arrives on Monday after 08:00 server time and replaces that day's daily reminder.
 - With either summary on, early warnings such as memory growth stay in the app. Urgent problems still notify immediately.
 - A problem that disappears and returns within an hour does not notify again.
 - **Allow critical alerts in quiet hours** covers storage, heat, low battery, failed restore checks and updates that need review.
 
-## What was checked for v0.2.17-preview
+## What was checked for v0.2.18-preview
 
 | Check | Result |
 |---|---|
 | Windows and Ubuntu 24.04 (WSL) test suites | Passed |
-| Real containers: crash, unhealthy app, pause, resume, bounded restart, live memory readings | Passed on Docker Desktop |
-| Packaged Windows server replaces itself with another build and stays healthy | Passed with a disposable install |
-| Packaged Windows update that cannot start is undone | Passed with a disposable install |
-| Packaged Windows server crash and freeze recovery | Passed |
+| Real containers: failed database fixed before the app that needs it, lower and restored priority, crash, pause and resume | Passed on Docker Desktop |
+| Packaged Windows server replaces itself, survives a kill midway, and undoes an update that cannot start | Passed with a disposable install |
 | Linux service activation, failed start and rollback | Passed with a disposable user service |
-| Forced kill, clean stop and damaged settings on Linux | Passed |
-| Encrypted backup and restore checks with restic | Passed on Linux |
-| Low storage, missing network, changed package, repeated failure | Simulated |
-| 120 days of readings and reports | Simulated |
-| Dashboard at 360, 768 and 1440 px | Passed in Chrome |
+| 9 days of continuous operation | Passed with a simulated clock and hardware, real Harbor code. A 30-day run is not finished |
+| Dashboard at 360, 768 and 1440 px, empty and with four months of data | Passed in Chrome |
 | Android and iOS code | Bundles build. Not run on a device |
+
+The long simulation repeats app crashes, a failing database, Docker outages, a missing drive, failed backups, power loss, damaged settings and recovery points, pauses and a changed routine. It fails if Harbor restarts an app too often, without approval or while paused, if a file changes, or if memory, settings or tables keep growing. It also reports time between failures, recovery time, repair success, alerts and Harbor's own processor use:
+
+```
+python -m tests.soak --days 7
+```
 
 **Still to be checked on real devices**
 
 - Several weeks of continuous running on an old laptop
-- Phone notifications, summaries and controls on physical Android and iOS devices
+- Battery, temperature, drive wear and measured power on different laptops
+- Phone notifications, approvals and controls on physical Android and iOS devices
+- Waking a second computer over the network
 - An update from a real published release, on Windows and through the Linux root service
-- Unplugging a real library drive, and battery and temperature protection under load
-- Real power loss during an update or settings recovery. Interruptions at each step are simulated in tests
+- Unplugging a real library drive, and real power loss during an update or settings recovery

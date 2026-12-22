@@ -81,8 +81,41 @@ def windows_temperature():
     return round(value, 1) if type(value) in (float, int) and 0 < value <= 150 else None
 
 
+def discharge_watts(root=Path("/sys/class/power_supply")):
+    """Measure what the whole laptop draws. Only possible while on battery."""
+    total = 0
+    if sys.platform == "win32":
+        raw = windows_tool(
+            "WindowsPowerShell/v1.0/powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus -ErrorAction Stop |"
+            " Where-Object { $_.Discharging } | Measure-Object DischargeRate -Sum |"
+            " ForEach-Object { $_.Sum } | ConvertTo-Json -Compress",
+        )
+        value = json.loads(raw) if raw.strip() else None
+        total = value / 1000 if type(value) in (int, float) else 0
+    else:
+        for battery in root.glob("BAT*"):
+            try:
+                if (battery / "status").read_text().strip() != "Discharging":
+                    continue
+                if (battery / "power_now").exists():
+                    total += abs(int((battery / "power_now").read_text())) / 1e6
+                else:
+                    amps = abs(int((battery / "current_now").read_text())) / 1e6
+                    total += amps * int((battery / "voltage_now").read_text()) / 1e6
+            except (OSError, ValueError):
+                continue
+    return round(total, 1) if 0.5 <= total <= 1000 else None
+
+
 class Hardware:
     def __init__(self):
+        self.draw = (0, None)
+        self.next_draw = 0
+        self.draw_worker = None
         self.health = None
         self.thermal = (0, None)
         self.next_temp = self.next_health = 0
@@ -103,10 +136,26 @@ class Hardware:
             self.health = None
         self.next_health = time.monotonic() + (21600 if self.health else 1800)
 
+    def read_draw(self):
+        try:
+            value = discharge_watts()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            value = None
+        self.draw = (time.monotonic(), value)
+        self.next_draw = time.monotonic() + (240 if value else 1800)
+
     def enrich(self, readings):
+        now = time.monotonic()
+        if readings.get("battery"):
+            if now >= self.next_draw and not (
+                self.draw_worker and self.draw_worker.is_alive()
+            ):
+                self.draw_worker = threading.Thread(target=self.read_draw, daemon=True)
+                self.draw_worker.start()
+            if self.draw[1] and now - self.draw[0] < 600:
+                readings["watts"] = self.draw[1]
         if sys.platform != "win32":
             return
-        now = time.monotonic()
         if now >= self.next_temp and not (
             self.temp_worker and self.temp_worker.is_alive()
         ):

@@ -9,6 +9,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from harbor import protect
 from harbor.backup import status, suspicious
 from harbor.engine import checksum, write
 from harbor.storage import Library, linked, valid
@@ -72,6 +73,8 @@ def sync(home, folder, peer, apply=False, approve=False):
         suspicious(mapped(previous), mapped(side)) for side in (a, b)
     ):
         raise ValueError("Review bulk changes and explicitly approve before syncing")
+    if not approve and protect.active(home):
+        raise ValueError("Harbor paused sync after bulk changes. Review them on the Autonomy page")
     if apply and status(home)["status"] != "Verified":
         raise ValueError("A recent verified independent backup is required")
     actions = []

@@ -4,7 +4,7 @@ import time
 
 from werkzeug.exceptions import HTTPException
 
-from harbor import quiet, trends
+from harbor import quiet, repairs, trends
 from harbor.engine import docker
 
 DAY = 86400
@@ -138,6 +138,10 @@ def refresh_service(q, engine, leaks, now, ready):
                     name=leak["name"],
                     level=leak["end"],
                     target=target,
+                    memory=repairs.begin(
+                        q, now, leak["name"], "Growing memory", "Restarted while idle",
+                        trends.conditions(q, now), 1,
+                    ),
                 )
                 q.save()
             docker("restart", target, timeout=45)
@@ -170,6 +174,10 @@ def settle_refresh(q, now):
                 (row["target"], now - 3600),
             ).fetchone()
         worked = bool(latest and latest[0] < 0.7 * row["level"])
+        if row.get("memory"):
+            # Without a reading the result is unknown, not a success or a failure.
+            result = "Verified" if worked else "Failed" if latest else "Unknown"
+            repairs.finish(q, row.pop("memory"), now, result)
         stopped = strike(q, key, now, worked)
         if worked:
             quiet.bump(q.state, now, prevented=1)

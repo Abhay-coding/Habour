@@ -1,5 +1,6 @@
 """Configuration recovery points and isolated drills. Live files are only read."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -42,6 +43,11 @@ FIELDS = {
         "prevent",
         "drills",
         "paused",
+        "profile",
+        "power",
+        "observe",
+        "learningPaused",
+        "drillPaths",
     ),
 }
 
@@ -69,6 +75,10 @@ SHAPE = {
             prevent=bool,
             drills=bool,
             learning=dict,
+            power=dict,
+            background=dict,
+            checks=list,
+            drillPaths=list,
             durations=dict,
             days=list,
             failures=list,
@@ -365,7 +375,22 @@ def drill(base, library, engine, now, budget=4 * 1024**3):
     passed = all(s["ok"] is not False for s in steps)
     report = dict(at=int(now), result="Passed" if passed else "Failed", steps=steps)
     write(base / "drill.json", report)
+    with contextlib.suppress(OSError, ValueError):
+        past = drills(base)
+        write(
+            base / "drill-history.json",
+            [*past, dict(at=report["at"], ok=passed)][-26:],
+        )
     return report
+
+
+def drills(base):
+    """Past drill results, so success is a record and not one lucky run."""
+    try:
+        rows = json.loads((base / "drill-history.json").read_text("utf8"))
+        return [r for r in rows if type(r["at"]) is int and type(r["ok"]) is bool]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
 
 
 def last_drill(base):

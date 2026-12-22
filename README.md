@@ -18,7 +18,9 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes require Docker management.
 
-**Source preview · v0.2.17** · [Autonomous maintenance](docs/autonomy.md) puts reliability and autonomy scores, a pause button and an explained timeline at the top of **Activity**. Harbor can check for official releases, install approved ones and return to the previous version if a new one is unhealthy. It saves settings recovery points, rehearses recovery every week and reports on 7, 30 and 90 days. See [what was checked](docs/autonomy.md#what-was-checked-for-v0217-preview) and what still needs real devices.
+**Source preview · v0.2.18** · Harbor [learns your weekly habits](docs/autonomy.md#what-harbor-learns), slows [approved background apps](docs/autonomy.md#resources) while you watch or work, traces related failures to [one likely cause](docs/autonomy.md#likely-causes) and remembers which repairs lasted. **Activity** also shows laptop wear, energy cost and backup readiness. The phone app starts with an overview of all servers. Learning stays on the server and can be paused or reset. See [what was checked](docs/autonomy.md#what-was-checked-for-v0218-preview) and what still needs real devices.
+
+**Source preview · v0.2.17** · [Autonomous maintenance](docs/autonomy.md) puts reliability and autonomy scores, a pause button and an explained timeline at the top of **Activity**. Harbor can check for official releases, install approved ones and return to the previous version if a new one is unhealthy. It saves settings recovery points, rehearses recovery every week and reports on 7, 30 and 90 days.
 
 **Source preview · v0.2.16** · [Approved Windows updates](docs/windows.md#approved-updates) retain the previous EXE and check startup before and after replacement. Linux upgrades check for a stable instance. [Recovery rehearsals](docs/release.md#reliability-checks) test the restored dashboard before a scheduled backup check passes.
 

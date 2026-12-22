@@ -20,7 +20,7 @@ from flask import Flask, abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from harbor import network, points
+from harbor import autonomy, network, points
 from harbor.admin import register
 from harbor.backup import duplicate_groups
 from harbor.backup import status as backup_status
@@ -525,6 +525,13 @@ def create_app(directory=None):
                     backup=backup_status(base),
                     server_id=state["server_id"],
                 )
+                if result["role"] in ("owner", "trusted"):
+                    pilot = app.extensions["autonomy"]
+                    result["attention"] = dict(
+                        alerts=sum(not i["ack"] for i in state["incidents"].values()),
+                        pending=len(autonomy.waiting(pilot.q, pilot.updater)),
+                        paused=bool(pilot.q.state.get("paused")),
+                    )
                 try:
                     library.check()
                 except (HTTPException, OSError):

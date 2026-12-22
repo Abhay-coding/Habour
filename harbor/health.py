@@ -103,7 +103,7 @@ def assess(view, metrics, issues, incidents, now):
     ):
         add("Backup", 10, "Review the automatic restore check.", "storage")
     if any(
-        k == "docker" or k.startswith(("app-", "recovery-", "cooldown-"))
+        k == "docker" or k.startswith(("app-", "recovery-", "cooldown-", "cause-"))
         for k in incidents
     ):
         add("Services", 10, "Review managed apps and recovery reports.", "recovery")

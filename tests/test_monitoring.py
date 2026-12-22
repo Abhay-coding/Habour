@@ -97,6 +97,26 @@ def test_phone_pauses_automation_and_monitor_only_watches(client, phone):
     assert phone.get("/api/v1/manage").json["autonomy"]["paused"]
 
 
+def test_phone_sees_and_approves_pending_work(client, phone):
+    q = client.application.extensions["compute"]
+    q.state["guard"] = dict(at=1, changed=40, missing=2, total=90, sampled=False)
+    seen = phone.get("/api/v1/metrics").json["attention"]
+    assert seen["pending"] == 1 and seen["paused"] is False
+    view = phone.get("/api/v1/manage").json
+    assert view["autonomy"]["pending"][0]["kind"] == "guard"
+    assert [row["days"] for row in view["summaries"]] == [1, 7, 30]
+    assert manage(phone, "autonomy", action="reviewed").status_code == 200
+    assert phone.get("/api/v1/metrics").json["attention"]["pending"] == 0
+
+
+def test_phone_cannot_change_the_rules_behind_automation(client, phone):
+    for action in ("background", "observe", "paths", "reset-learning", "energy"):
+        assert manage(phone, "autonomy", action=action).status_code == 403
+    assert manage(phone, "autonomy", action="allow", id="missing").status_code == 404
+    assert manage(phone, "autonomy", action="learning", enabled=False).status_code == 200
+    assert phone.get("/api/v1/manage").json["autonomy"]["learningPaused"]
+
+
 def test_live_monitor_saves_a_point_and_rehearses_recovery(client, monkeypatch):
     app = client.application
     q, pilot = app.extensions["compute"], app.extensions["autonomy"]

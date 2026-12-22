@@ -8,7 +8,7 @@ from statistics import median
 
 DAY = 86400
 EXPECTED = 288  # Five-minute readings in one day.
-KEEP = 120
+KEEP = 400
 MB = 1024**2
 CONDITIONS = {
     "memory": "memory was nearly full",
@@ -29,6 +29,11 @@ def tables(db):
         db.execute(
             "CREATE TABLE IF NOT EXISTS journal(id INTEGER PRIMARY KEY, at INTEGER, area TEXT, title TEXT, why TEXT, result TEXT)"
         )
+        # Added in v0.2.18. Older versions name their columns and keep working.
+        present = {row[1] for row in db.execute("PRAGMA table_info(journal)")}
+        for column in ("action", "outcome"):
+            if column not in present:
+                db.execute(f"ALTER TABLE journal ADD COLUMN {column} TEXT")
 
 
 def key(at):
@@ -40,9 +45,29 @@ def middle(rows, name):
     return round(median(values), 1) if values else None
 
 
-def summarize(rows):
+def summarize(rows, limit=85):
     temps = [m["temp"] for m in rows if m.get("temp") is not None]
+    slots = list({m["at"] // 300: m for m in rows}.values())
+    calm = [m["temp"] for m in slots if m.get("temp") is not None and m["cpu"] < 15]
+    charge = [m for m in slots if m.get("charge") is not None]
+    drawn = [m["watts"] for m in slots if m.get("watts")]
+    sizes = [m for m in slots if m.get("capacity")]
+    health = [m["batteryHealth"]["health"] for m in slots if m.get("batteryHealth")]
     return dict(
+        # Averages describe energy better than the median used for typical load.
+        load=round(sum(m["cpu"] for m in slots) / len(slots), 1),
+        idleTemp=round(median(calm), 1) if len(calm) >= 12 else None,
+        tempSlots=sum(m.get("temp") is not None for m in slots),
+        hot=sum((m.get("temp") or 0) >= limit for m in slots),
+        high=sum(m["cpu"] >= 80 for m in slots),
+        away=sum(bool(m.get("battery")) for m in slots),
+        chargeSlots=len(charge),
+        full=sum(not m.get("battery") and m["charge"] >= 95 for m in charge),
+        health=round(median(health), 1) if health else None,
+        watts=round(sum(drawn) / len(drawn), 1) if drawn else None,
+        wattSlots=len(drawn),
+        taken=sizes[-1]["taken"] if sizes else None,
+        capacity=sizes[-1]["capacity"] if sizes else None,
         # Slots make a clock change or a repeated reading count once.
         samples=len({m["at"] // 300 for m in rows}),
         first=min(m["at"] for m in rows),
@@ -54,8 +79,9 @@ def summarize(rows):
     )
 
 
-def roll(q, history, now):
+def roll(q, history, now, today=None):
     """Fold readings and counters into daily rows. Safe to repeat."""
+    limit = q.state["prefs"]["temperature"]
     groups = defaultdict(list)
     for m in history:
         if m["at"] <= now:
@@ -70,11 +96,14 @@ def roll(q, history, now):
             for day in groups.keys() | counts.keys():
                 stats, tally = saved.get(day, ("null", "{}"))
                 if day in groups:
-                    fresh = summarize(groups[day])
+                    fresh = summarize(groups[day], limit)
                     # The oldest day loses readings as they expire. Keep its best row.
                     old = json.loads(stats)
                     if not old or fresh["samples"] >= old["samples"]:
-                        stats = json.dumps(fresh)
+                        # Values measured once a day are kept until the next one.
+                        kept = {k: (old or {}).get(k) for k in ("wear", "copies")}
+                        extra = today if today and day == key(now) else {}
+                        stats = json.dumps({**kept, **fresh, **extra})
                 if day in counts:
                     tally = json.dumps(counts[day])
                 if (stats, tally) != saved.get(day):

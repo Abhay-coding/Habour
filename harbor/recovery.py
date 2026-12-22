@@ -74,6 +74,19 @@ def classification(target):
     return flag, mounts, diagnosis
 
 
+def needed(engine, project, container):
+    """Services this one needs, directly or through others."""
+    folder = engine.active(project)
+    services = json.loads((folder / "compose.json").read_text("utf8"))["services"]
+    found, left = set(), [container["service"]]
+    while left:
+        for name in (services.get(left.pop()) or {}).get("depends_on", []):
+            if name not in found:
+                found.add(name)
+                left.append(name)
+    return found
+
+
 def check_dependencies(engine, library, project, container, instances, mounts):
     try:
         library.check()
@@ -105,7 +118,10 @@ def interrupt(rule):
         rule.pop(key, None)
 
 
-def decide(rule, flag, now):
+def decide(rule, flag, now, lesson=None, observe=STABLE):
+    """Past outcomes may only add delay or remove attempts, never the reverse."""
+    lesson = lesson or {}
+    limit = min(len(BACKOFF), lesson.get("limit", len(BACKOFF)))
     recent = [at for at in rule.get("restarts", []) if at > now - WINDOW]
     rule["restarts"] = recent
     rule.pop("resume_at", None)
@@ -116,7 +132,7 @@ def decide(rule, flag, now):
             rule["healthy_since"] = now
         rule["verified_at"] = now
         rule.setdefault("healthy_since", now)
-        if now - rule["healthy_since"] >= STABLE:
+        if now - rule["healthy_since"] >= observe:
             rule["attempts"] = 0
         return "Healthy" if not rule["attempts"] else "Verifying stability"
     rule.pop("healthy_since", None)
@@ -126,9 +142,10 @@ def decide(rule, flag, now):
         if flag == "held":
             return "Stopped or paused · manual start required"
         return "Waiting for a health check"
-    if rule["attempts"] >= len(BACKOFF):
+    if rule["attempts"] >= limit:
         return EXHAUSTED
-    due = rule.setdefault("due", now + BACKOFF[rule["attempts"]])
+    wait = BACKOFF[rule["attempts"]] * max(1, lesson.get("wait", 1))
+    due = rule.setdefault("due", now + wait)
     if len(recent) >= len(BACKOFF):
         rule["resume_at"] = max(due, min(recent) + WINDOW)
         return COOLING
@@ -174,8 +191,8 @@ def blocked(rule, message, now):
         )
 
 
-def stable(rule, report, now, record, name):
-    if now - rule["healthy_since"] < STABLE:
+def stable(rule, report, now, record, name, observe=STABLE):
+    if now - rule["healthy_since"] < observe:
         return "Verifying stability"
     report["resolved"] = int(now)
     rule["history"].append(
@@ -184,16 +201,28 @@ def stable(rule, report, now, record, name):
     rule["history"] = rule["history"][-72:]
     rule.pop("alert", None)
     record(
-        f"{name} · stable for five minutes after {report['attempts']} recovery attempts"
+        f"{name} · stable for {round(observe / 60)} minutes after {report['attempts']} recovery attempts"
     )
     return "Healthy"
 
 
-def recover(engine, library, rules, inventory, record, now=None):
+def recover(
+    engine,
+    library,
+    rules,
+    inventory,
+    record,
+    now=None,
+    holds=None,
+    advise=None,
+    observe=STABLE,
+):
+    """Restart approved apps. `holds` names causes that a restart cannot fix."""
+    holds, observe = holds or {}, max(STABLE, observe)
     clock = time.time if now is None else lambda: now
     checked = clock()
     active = {c["id"]: (p, c) for p in inventory["projects"] for c in p["containers"]}
-    restarted = False
+    restarted = None
     for target, rule in sorted(
         rules.items(), key=lambda item: item[1].get("due", checked)
     ):
@@ -239,21 +268,38 @@ def recover(engine, library, rules, inventory, record, now=None):
                     interrupt(rule)
                     blocked(rule, blocker, clock())
                     continue
-            status = decide(rule, flag, clock())
+            lesson = advise(name, diagnosis) if advise and flag == "failure" else {}
+            if report and lesson.get("text"):
+                report["lesson"] = lesson["text"]
+            status = decide(rule, flag, clock(), lesson, observe)
             if status == "restart":
+                if target in holds:
+                    blocked(rule, holds[target], clock())
+                    continue
                 if restarted:
+                    # Give an app time to return by itself after its dependency.
+                    if restarted[1] and restarted[0] == project["name"] and restarted[1] in needed(
+                        engine, project["name"], container
+                    ):
+                        rule["waited"] = True
                     rule["status"] = "Waiting for the next recovery check"
                     continue
                 blocker = prerequisites(mounts)
                 if blocker:
+                    rule["waited"] = blocker.startswith("Dependency")
                     blocked(rule, blocker, clock())
+                    continue
+                if rule.pop("waited", False):
+                    # The app often recovers by itself once its dependency is back.
+                    rule["due"] = clock() + BACKOFF[0]
+                    rule["status"] = "Dependency is back · checking the app again"
                     continue
                 latest, _, reason = classification(target)
                 if latest != "failure" or reason != diagnosis:
                     interrupt(rule)
                     rule["status"] = "State changed · rechecking"
                     continue
-                restarted = True
+                restarted = project["name"], container.get("service")
                 rule["restarts"].append(clock())
                 rule["attempts"] += 1
                 report["attempts"] += 1
@@ -277,7 +323,7 @@ def recover(engine, library, rules, inventory, record, now=None):
                         interrupt(rule)
                         blocked(rule, blocker, clock())
                         continue
-                status = decide(rule, flag, clock())
+                status = decide(rule, flag, clock(), lesson, observe)
                 record(f"{name} · {status}")
             if flag == "starting" and report:
                 blocked(rule, "Health check pending · review the startup logs", clock())
@@ -285,7 +331,7 @@ def recover(engine, library, rules, inventory, record, now=None):
             rule.pop("blockedSince", None)
             if flag == "healthy":
                 if report:
-                    status = stable(rule, report, clock(), record, name)
+                    status = stable(rule, report, clock(), record, name, observe)
                 elif clock() - rule["healthy_since"] >= STABLE:
                     rule.pop("alert", None)
             if flag == "held" and (

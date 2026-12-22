@@ -7,16 +7,11 @@ const policyNames = {
   scheduled: "Scheduled",
   automatic: "Automatic",
 };
-const resultIcons = {
-  Done: "circle-check",
-  Waiting: "clock",
-  Failed: "triangle-alert",
-  Info: "activity",
-};
-
 function autoAttention(s) {
   return [
-    ...(s.recovered ? ["Settings were restored after a file was damaged or lost"] : []),
+    ...(s.recovered ? ["Settings were restored after a file was damaged or lost" +
+      // Permissions never come back from an old copy.
+      (s.recovered.file === "compute.json" ? ". Choose again which apps may restart by themselves" : "")] : []),
     ...(s.update.last?.outcome === "Review required" ? [s.update.last.detail] : []),
     ...s.services.map((x) => x.name + " · " + x.text),
     ...s.signals,
@@ -47,20 +42,6 @@ function dueText(item) {
   return (item.soon ? "Next idle window · " : "") + item.status;
 }
 
-function decision(item) {
-  return (
-    '<div class="row decision">' +
-    icon(resultIcons[item.result] || "activity") +
-    "<b>" +
-    esc(item.title) +
-    "<small>" +
-    esc(item.why) +
-    "</small></b><small>" +
-    date(item.at) +
-    "</small></div>"
-  );
-}
-
 function updateText(u) {
   if (u.stage) return u.stage;
   if (u.blocked) return u.blocked;
@@ -71,10 +52,11 @@ function updateText(u) {
 
 async function loadAutonomy(force = false) {
   const target = $("#autonomy");
-  if (!target || demo || (!force && target.contains(document.activeElement))) return;
+  const busy = () => target.contains(document.activeElement) || target.querySelector("details[open]");
+  if (!target || demo || (!force && busy())) return;
   try {
     const s = await api("autonomy");
-    if (!target.isConnected || (!force && target.contains(document.activeElement))) return;
+    if (!target.isConnected || (!force && busy())) return;
     autoState = s;
     const attention = autoAttention(s);
     const next = s.schedule.filter((x) => x.on);
@@ -93,9 +75,13 @@ async function loadAutonomy(force = false) {
       (s.paused
         ? autoButton("resume", "Resume", "play", "primary")
         : autoButton("pause", "Pause all", "pause")) +
-      '</div><div class="scores">' +
+      "</div>" +
+      pendingCard(s.pending) +
+      '<div class="scores">' +
+      scoreTile("Server health", s.health.score, [s.health.findings[0]?.message || s.health.status], "") +
       scoreTile("Reliability", s.reliability.score, s.reliability.reasons, "No problems in 30 days") +
       scoreTile("Autonomy", s.autonomy.score, s.autonomy.reasons, "") +
+      scoreTile("Prediction confidence", s.learned.confidence.score, [s.learned.confidence.text], "") +
       '</div><dl class="facts"><div><dt>Problems avoided</dt><dd>' +
       s.prevented +
       "</dd></div><div><dt>Fixed for you</dt><dd>" +
@@ -109,6 +95,13 @@ async function loadAutonomy(force = false) {
           "</ul>"
         : "") +
       "</section>" +
+      causeCard(s.causes) +
+      '<div class="halves">' +
+      learnedCard(s) +
+      handledCard(s) +
+      '</div><div class="title"><h2>Server</h2></div>' +
+      detailRows(s) +
+      '<div class="title"><h2>Automation</h2></div>' +
       list([
         row(
           "auto:plan",
@@ -132,13 +125,7 @@ async function loadAutonomy(force = false) {
             : "No recovery drill yet",
         ),
         row("auto:reports", "trending-up", "Reliability reports", "7, 30 and 90 days"),
-      ]) +
-      '<div class="title"><h2>Recent decisions</h2>' +
-      autoButton("timeline", "See all", "", "") +
-      "</div>" +
-      (s.timeline.length
-        ? list(s.timeline.slice(0, 4).map(decision))
-        : '<p class="muted">Harbor explains each automatic action here.</p>');
+      ]);
     icons();
   } catch (e) {
     target.textContent = e.message;
@@ -347,6 +334,7 @@ async function autoAction(op) {
     autoState = await api("autonomy");
     return op === "drill" ? recoveryDialog() : updateDialog();
   }
+  if (await insightAction(op)) return;
   if (op === "reviewed") {
     await autoPost("recovered");
     modal.close();
@@ -377,7 +365,7 @@ async function autoAction(op) {
     return dialog(
       "Automatic decisions",
       (autoState.timeline.length
-        ? list(autoState.timeline.map(decision))
+        ? autoState.timeline.map(story).join("")
         : '<p class="muted">Nothing recorded yet.</p>') +
         "<p><small>Kept on this server for 90 days.</small></p>",
     );

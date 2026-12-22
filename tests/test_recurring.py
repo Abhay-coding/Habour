@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -148,10 +149,12 @@ def test_failed_dependency_waits_without_spending_retries(service):
     assert "Dependency db" in s.check(370)["recovery-one"]
     assert s.rule["attempts"] == 0
     s.blocker = ""
-    assert s.check(430)
+    # The app gets a minute to recover by itself once its dependency is back.
+    assert s.check(430) and not s.calls
+    assert s.check(490)
     assert s.calls == [("restart", "one")]
-    assert s.check(580)
-    assert not s.check(730)
+    assert s.check(640)
+    assert not s.check(790)
 
 
 def test_container_changed_before_restart(service, monkeypatch):
@@ -160,3 +163,57 @@ def test_container_changed_before_restart(service, monkeypatch):
     service.rule["due"] = 0
     service.check(60)
     assert not service.calls and "due" not in service.rule
+
+
+def test_dependents_wait_after_their_dependency_is_restarted(tmp_path, monkeypatch):
+    folder = tmp_path / "stack"
+    folder.mkdir()
+    services = {
+        "db": {},
+        "api": {"depends_on": ["db"]},
+        "web": {"depends_on": ["api"]},
+        "music": {},
+    }
+    (folder / "compose.json").write_text(json.dumps({"services": services}))
+    containers = [
+        dict(id=s, name=s, service=s, project="stack", state="running")
+        for s in services
+    ]
+    inventory = dict(projects=[dict(name="stack", containers=containers)])
+    bad, calls = set(services), []
+    monkeypatch.setattr(
+        recovery,
+        "classification",
+        lambda t: ("failure", [], "Failed") if t in bad else ("healthy", [], ""),
+    )
+    monkeypatch.setattr(
+        recovery,
+        "check_dependencies",
+        lambda e, l, p, c, *_: next(
+            (
+                f"Dependency {d} is missing or unhealthy"
+                for d in services[c["service"]].get("depends_on", [])
+                if d in bad
+            ),
+            "",
+        ),
+    )
+
+    def docker(action, target, **_):
+        calls.append(target)
+        bad.discard(target)
+
+    monkeypatch.setattr(recovery, "docker", docker)
+    engine = Mock(active=lambda _: folder)
+    rules = {s: dict(name=s, attempts=0, due=1) for s in services}
+
+    def check(now):
+        recovery.recover(engine, Mock(), rules, inventory, lambda _: None, now)
+
+    check(100)
+    assert calls == ["db"]
+    assert rules["web"]["waited"] and "waited" not in rules["music"]
+    bad -= {"api", "web"}  # Both return by themselves.
+    for now in (160, 220, 280):
+        check(now)
+    assert calls == ["db", "music"]

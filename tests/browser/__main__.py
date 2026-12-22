@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ from waitress import create_server
 from harbor import restore
 from harbor.server import create_app
 from harbor.transfer import transfer
+from tests.browser.sample import fill
 
 with tempfile.TemporaryDirectory() as directory:
     os.environ.pop("HARBOR_URL", None)
@@ -49,6 +51,20 @@ with tempfile.TemporaryDirectory() as directory:
     wizard = restore.wizard(Path(directory) / "clean", "test-only", directory)
     local = create_server(wizard, host="127.0.0.1", port=0)
     threading.Thread(target=local.run, daemon=True).start()
+    # A second server with months of readings shows the full Autonomy page.
+    filled = Path(directory) / "filled"
+    rich = create_app(filled)
+    client = rich.test_client()
+    client.environ_base["HTTP_X_HARBOR"] = "1"
+    client.post(
+        "/api/v1/setup",
+        json=dict(
+            name="Tester", password="test-only-password", code=rich.config["SETUP_CODE"]
+        ),
+    )
+    fill(rich, filled)
+    sample = Path(directory) / "autonomy.json"
+    sample.write_text(json.dumps(client.get("/api/v1/autonomy").json), "utf8")
     http = create_server(app, host="127.0.0.1", port=0)
     threading.Thread(target=http.run, daemon=True).start()
     try:
@@ -60,8 +76,10 @@ with tempfile.TemporaryDirectory() as directory:
                 PORT=str(http.effective_port),
                 WIZARD_PORT=str(local.effective_port),
                 TEST_SETUP_CODE=app.config["SETUP_CODE"],
+                AUTONOMY_SAMPLE=str(sample),
                 TEST_PLAY="yes" if media else "",
             ),
         )
     finally:
         app.extensions["compute"].db.close()
+        rich.extensions["compute"].db.close()

@@ -12,10 +12,14 @@ from pathlib import Path
 from flask import abort, jsonify, request, send_file
 
 from harbor import playback, quiet
+from harbor.energy import profile as power_profile
 
 LEASE = 60
 MAX_TRANSFER = 1024**3 - 1
 REMOTE = ("Assigned", "Remote")
+UNSTABLE = 1800  # Rest after two failed assignments in this time.
+MOVES = 2
+WAKES = 3  # Automatic wake requests for one computer in a day.
 
 
 def digest(value):
@@ -79,6 +83,57 @@ class Pool:
         self.stats = {}
         self.invite = None
         self.last_wake = {}
+        self.wakes = {}
+        self.trouble = {}
+
+    def shaky(self, key, now):
+        """A computer that dropped two videos recently gets no new ones for a while."""
+        recent = [at for at in self.trouble.get(key, []) if 0 <= now - at < UNSTABLE]
+        self.trouble[key] = recent
+        return len(recent) >= 2
+
+    def learn(self, j, now):
+        """Correct future estimates with the time this computer really needed."""
+        a = j["assignment"]
+        worker = self.workers.get(a["worker"])
+        if not worker or not a.get("started") or not a.get("estimate"):
+            return
+        ratio = max(0.2, min(5, (now - a["started"]) / a["estimate"]))
+        worker["pace"] = round(0.7 * worker.get("pace", 1) + 0.3 * ratio, 2)
+
+    def rouse(self, j, now):
+        """Wake one computer the owner approved for this, when nothing else can help."""
+        if self.q.state["prefs"]["focus"] or self.q.metrics.get("battery"):
+            return
+        for key in j["eligible"]:
+            w = self.workers.get(key)
+            today = [at for at in self.wakes.get(key, []) if 0 <= now - at < 86400]
+            if (
+                not w
+                or not w.get("wake")
+                or not w["mac"]
+                or availability(w, self.stats.get(key), now) != "Offline"
+                or now - self.last_wake.get(key, 0) < 900
+                or len(today) >= WAKES
+                or self.shaky(key, now)
+            ):
+                continue
+            self.last_wake[key] = now
+            self.wakes[key] = [*today, now]
+            try:
+                wake(w["mac"])
+            except OSError:
+                self.note(j, f"Could not send a wake request to {w['name']}")
+                return
+            self.q.explain(
+                "Devices",
+                f"Asked {w['name']} to wake up",
+                "A video you approved for it is waiting and no other computer is free.",
+                "Info",
+                now=now,
+                action="Sent one Wake-on-LAN request",
+            )
+            return
 
     def note(self, j, message):
         history = self.q.state.setdefault("placements", [])
@@ -93,7 +148,11 @@ class Pool:
         for key in keys:
             worker = self.workers.get(key)
             stats = self.stats.get(key)
-            if not worker or availability(worker, stats, now) != "Available":
+            if (
+                not worker
+                or availability(worker, stats, now) != "Available"
+                or self.shaky(key, now)
+            ):
                 continue
             if any(
                 task.get("assignment", {}).get("worker") == key for task in self.q.jobs
@@ -106,17 +165,18 @@ class Pool:
             cores = min(16, stats["cores"]) * (1 - stats["cpu"] / 100)
             transfer = size * 8 / (worker.get("mbps", 100) * 1e6)
             work = j.get("duration", 60) * (0.04 if j["kind"] == "remux" else 4)
-            seconds = max(1, round(transfer + work / cores))
+            seconds = max(1, round((transfer + work / cores) * worker.get("pace", 1)))
             choices.append((seconds, seconds * worker.get("watts", 65), key))
         if not choices:
             return False
         j.pop("eligible", None)
         seconds, energy, key = min(choices)
         fastest = seconds
+        profile = power_profile(self.q.state)
         if self.q.state.get("energy", True) and j["priority"] < 3:
             # Bound the delay and only compare computers approved for this video.
             candidates = [
-                c for c in choices if c[0] <= min(fastest * 1.15, fastest + 60)
+                c for c in choices if c[0] <= min(fastest * profile["share"], fastest + profile["seconds"])
             ]
             quickest = energy
             seconds, energy, key = min(candidates, key=lambda c: (c[1], c[0], c[2]))
@@ -133,7 +193,11 @@ class Pool:
             placement=name,
             reason=reason,
             remaining=[k for k in keys if k != key],
-            assignment=dict(worker=key, until=now + LEASE),
+            assignment=dict(
+                worker=key,
+                until=now + LEASE,
+                estimate=round(seconds / self.workers[key].get("pace", 1)),
+            ),
         )
         self.note(j, reason)
         return True
@@ -149,7 +213,8 @@ class Pool:
                 and j["approved"]
                 and j["state"] in ("Queued", "Waiting")
             ):
-                self.place(j, j["eligible"], now)
+                if not self.place(j, j["eligible"], now):
+                    self.rouse(j, now)
 
     def expire(self, now):
         for j in self.q.jobs:
@@ -168,6 +233,13 @@ class Pool:
     def fallback(self, j, reason, now=None):
         worker = j["placement"]
         keys = j.get("remaining", [])
+        if j["state"] == "Remote":
+            # Only work that really started and stopped counts against a computer.
+            at = now if now is not None else time.time()
+            self.trouble.setdefault(j["assignment"]["worker"], []).append(at)
+            j["moves"] = j.get("moves", 0) + 1
+        if j.get("moves", 0) >= MOVES:
+            keys = []  # Finish here instead of moving between computers again.
         if keys and not self.q.suspended():
             if self.place(j, keys, now if now is not None else time.time()):
                 self.note(j, f"{worker} → {j['placement']} · {reason}")
@@ -197,6 +269,9 @@ class Pool:
                     mac=w["mac"],
                     mbps=w.get("mbps", 100),
                     watts=w.get("watts", 65),
+                    wake=w.get("wake", False),
+                    pace=w.get("pace"),
+                    resting=self.shaky(key, now),
                     stats=stats,
                     tasks=tasks,
                     status=availability(w, stats, now),
@@ -268,6 +343,7 @@ class Pool:
                 end=d["end"],
                 mac=mac,
                 battery=d.get("battery") is True,
+                wake=bool(mac) and d.get("wake", w.get("wake")) is True,
             )
             self.expire(now)
             self.q.save("Updated worker policy · " + w["name"])
@@ -395,7 +471,10 @@ class Pool:
             return dict(wait="Low disk")
         ticket = secrets.token_urlsafe(24)
         j["assignment"].update(
-            ticket=digest(ticket), until=now + LEASE, deadline=now + 7200
+            ticket=digest(ticket),
+            until=now + LEASE,
+            deadline=now + 7200,
+            started=now,
         )
         j.update(state="Remote", reason="Processing on " + w["name"])
         self.note(j, "Started " + j["kind"] + " on " + w["name"])
@@ -515,6 +594,7 @@ def register_workers(app, q, owner):
             with q.lock:
                 job, _ = pool.lease()
                 path.replace(q.output(job))
+                pool.learn(job, time.time())
                 job.pop("assignment")
                 job.pop("remaining", None)
                 job.update(state="Ready", reason="Completed on " + job["placement"])

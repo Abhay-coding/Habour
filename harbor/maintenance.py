@@ -182,7 +182,8 @@ def alerts(q, now, window=None):
     with q.lock:
         history = q.history()
         model = q.state.setdefault("learning", {})
-        changed = learning.settle(model, history, now)
+        studying = not q.state.get("learningPaused")
+        changed = studying and learning.settle(model, history, now)
         capture = {}
         plan = q.maintenance_plan(now, history, capture)
         risk = plan["risk"]
@@ -210,7 +211,7 @@ def alerts(q, now, window=None):
                 now=now,
             )
             changed = True
-        if capture and 0 < capture["at"] - now <= 1800 and 0 <= now - q.last <= 600:
+        if studying and capture and 0 < capture["at"] - now <= 1800 and 0 <= now - q.last <= 600:
             changed |= learning.record(
                 model,
                 capture["at"],

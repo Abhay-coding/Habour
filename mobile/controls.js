@@ -53,6 +53,69 @@ const panel = {
   marginVertical: 8,
 };
 const heading = { color: "#85f4c7", fontWeight: "600", fontSize: 17 };
+const energy = (wh) =>
+  wh == null ? "Not enough data" : wh >= 1000 ? (wh / 1000).toFixed(1) + " kWh" : Math.round(wh) + " Wh";
+
+// Reads each server again right before acting. Nothing is stored or retried later.
+export async function pauseEverywhere(profiles) {
+  const failed = [];
+  await Promise.all(
+    profiles.map(async (p) => {
+      try {
+        const fresh = await control(p);
+        await control(p, {
+          op: "autonomy",
+          action: "pause",
+          enabled: true,
+          host: fresh.host,
+          ticket: fresh.ticket,
+        });
+      } catch {
+        failed.push(p.name || p.url);
+      }
+    }),
+  );
+  return failed;
+}
+
+function Summaries({ rows }) {
+  const [days, choose] = useState(1);
+  const r = rows.find((item) => item.days === days);
+  const names = { 1: "Day", 7: "Week", 30: "Month" };
+  return (
+    <View style={panel}>
+      <Text style={heading}>Summary</Text>
+      <View style={{ flexDirection: "row" }}>
+        {rows.map((item) => (
+          <Pressable
+            key={item.days}
+            accessibilityRole="button"
+            accessibilityState={{ selected: item.days === days }}
+            onPress={() => choose(item.days)}
+            style={{
+              flex: 1,
+              minHeight: 44,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 10,
+              backgroundColor: item.days === days ? "#2b5248" : "transparent",
+            }}
+          >
+            <Text style={{ color: "#d5f7ea" }}>{names[item.days]}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Text style={text}>
+        Online · {r.online == null ? "Not enough data" : r.online + "%"}
+        {"\n"}Handled automatically · {r.auto} · By you · {r.manual}
+        {"\n"}App failures · {r.failures} · Recovered · {r.recovered}
+        {r.cpu == null ? "" : "\nTypical CPU " + Math.round(r.cpu) + "% · Memory " + Math.round(r.ram) + "%"}
+        {r.temp == null ? "" : " · Highest " + Math.round(r.temp) + "°C"}
+      </Text>
+    </View>
+  );
+}
+
 function Autonomy({ data: a, server, send }) {
   const [open, show] = useState(false);
   const ask = (title, body, extra) =>
@@ -61,8 +124,10 @@ function Autonomy({ data: a, server, send }) {
       { text: "Confirm", onPress: () => send(extra) },
     ]);
   const score = (value) => (value == null ? "Learning" : value + "/100");
-  const next = a.schedule.find((item) => item.on);
+  const next = a.schedule.filter((item) => item.on).slice(0, 3);
   const update = a.update.available && !a.update.blocked && a.update.available;
+  // Older servers do not send these fields.
+  const pending = (a.pending || []).filter((item) => item.kind !== "update");
   return (
     <View style={panel}>
       <Text style={heading}>
@@ -72,8 +137,45 @@ function Autonomy({ data: a, server, send }) {
         Reliability · {score(a.reliability.score)}
         {"\n"}Autonomy · {score(a.autonomy.score)}
         {"\n"}Problems avoided · {a.prevented} · Fixed for you · {a.resolved}
-        {next ? "\nNext · " + next.name + " · " + next.status : ""}
+        {a.confidence ? "\nPredictions · " + a.confidence.level : ""}
+        {a.energyWeek
+          ? "\nEnergy in 7 days · " +
+            energy(a.energyWeek.wh) +
+            (a.energyWeek.cost == null ? "" : " · " + a.currency + a.energyWeek.cost.toFixed(2)) +
+            (a.energyWeek.wh == null ? "" : " (estimated)")
+          : ""}
       </Text>
+      {pending.map((item) => (
+        <View key={item.id || item.kind} style={{ borderLeftWidth: 3, borderLeftColor: "#ffd595", paddingLeft: 10, marginVertical: 6 }}>
+          <Text style={{ ...text, fontWeight: "600" }}>{item.title}</Text>
+          <Text style={text}>{item.text}</Text>
+          <Button
+            label={item.kind === "guard" ? "These changes are expected" : "Allow"}
+            action={() =>
+              item.kind === "guard"
+                ? ask(
+                    "Were these changes yours?",
+                    server + "\nFolder sync and recycle bin cleanup continue after this.",
+                    { action: "reviewed" },
+                  )
+                : ask(item.title + "?", server, { action: "allow", id: item.id })
+            }
+          />
+        </View>
+      ))}
+      {(a.causes || []).map((item) => (
+        <Text key={item.title} style={text}>
+          <Text style={{ color: "#ffd595", fontWeight: "600" }}>
+            {item.title} · {item.confidence}
+          </Text>
+          {"\n"}{item.why}{"\n"}{item.action}
+        </Text>
+      ))}
+      {(a.hardware || []).map((item) => (
+        <Text key={item.key} style={text}>
+          {item.name} · {item.text}
+        </Text>
+      ))}
       <Button
         label={a.paused ? "Resume automation" : "Pause all automation"}
         action={() =>
@@ -97,6 +199,31 @@ function Autonomy({ data: a, server, send }) {
         label={open ? "Hide choices" : "Automation choices"}
         action={() => show(!open)}
       />
+      {open && a.profiles && (
+        <>
+          <Text style={text}>Power profile</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+            {a.profiles.map((item) => (
+              <Button
+                key={item.key}
+                label={item.label + (item.key === a.profile ? " ✓" : "")}
+                action={() =>
+                  ask("Use " + item.label + "?", server, { action: "profile", value: item.key })
+                }
+              />
+            ))}
+          </View>
+          <Button
+            label={a.learningPaused ? "Resume learning" : "Pause learning"}
+            action={() =>
+              ask(a.learningPaused ? "Resume learning?" : "Pause learning?", server, {
+                action: "learning",
+                enabled: !!a.learningPaused,
+              })
+            }
+          />
+        </>
+      )}
       {open &&
         a.switches.map((item) => (
           <Button
@@ -111,9 +238,16 @@ function Autonomy({ data: a, server, send }) {
             }
           />
         ))}
+      {next.length > 0 && (
+        <Text style={text}>
+          <Text style={{ fontWeight: "600" }}>Coming up</Text>
+          {next.map((item) => "\n" + item.name + " · " + (item.due ? new Date(item.due * 1000).toLocaleString() : item.status))}
+        </Text>
+      )}
       {a.timeline.slice(0, 3).map((item, index) => (
         <Text key={index} style={text}>
-          {item.title}
+          <Text style={{ fontWeight: "600" }}>{item.title}</Text>
+          {item.why ? "\n" + item.why : ""}
         </Text>
       ))}
     </View>
@@ -388,6 +522,7 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                   send={(extra) => submit("autonomy", null, extra)}
                 />
               )}
+              {status.summaries && <Summaries rows={status.summaries} />}
               {typeof status.digestEnabled === "boolean" && (
                 <View style={{ padding: 12, backgroundColor: "#152b28", borderRadius: 14, marginVertical: 8 }}>
                   <Text style={{ color: "#85f4c7", fontWeight: "600", fontSize: 17 }}>Daily summary</Text>

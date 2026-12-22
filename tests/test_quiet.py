@@ -131,7 +131,7 @@ def test_recovery_count_once(client, monkeypatch):
         lambda owner: dict(online=True, projects=[]),
     )
 
-    def recover(engine, library, rules, inventory, record):
+    def recover(engine, library, rules, inventory, record, **limits):
         rules["one"]["report"] = dict(attempts=1, started=100, resolved=530)
         record("Stable")
 

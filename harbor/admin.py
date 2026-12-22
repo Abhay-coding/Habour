@@ -11,7 +11,17 @@ import psutil
 from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
-from harbor import autonomy, health, maintenance, network, quiet, trends
+from harbor import (
+    autonomy,
+    causes,
+    health,
+    maintenance,
+    network,
+    protect,
+    quiet,
+    repairs,
+    trends,
+)
 from harbor.backup import schedule_status
 from harbor.backup import status as backup_status
 from harbor.catalog import require
@@ -107,6 +117,11 @@ def register(app, base, state, guard, identity, token, save, library):
                 result["criticalEnabled"] = phone.get("critical", False)
                 if result["weeklyEnabled"]:
                     result["weekly"] = trends.report(trends.daily(queue), time.time(), 7)
+                if not limited():
+                    rows = trends.daily(queue)
+                    result["summaries"] = [
+                        trends.report(rows, time.time(), days) for days in (1, 7, 30)
+                    ]
                 if result["digestEnabled"]:
                     result["digest"] = quiet.summary(
                         queue, state["incidents"], time.time()
@@ -209,6 +224,8 @@ def register(app, base, state, guard, identity, token, save, library):
                 if user != token() or until < time.time():
                     abort(409, "Confirmation expired. Refresh the app list.")
             if op == "autonomy":
+                if not owner and d.get("action") not in autonomy.PHONE:
+                    abort(403, "Change this on the server dashboard.")
                 autonomy.change(
                     app.extensions["compute"], app.extensions["autonomy"], d
                 )
@@ -269,11 +286,16 @@ def register(app, base, state, guard, identity, token, save, library):
                 authorize()
                 if limited() and op == "logs":
                     abort(403)
+            if op in ("install", "update", "restore", "uninstall"):
+                protect.before(base, f"Before {op} · {d.get('name')}"[:80], time.time())
             result = engine.perform(d, owner)
             if op in ("start", "stop", "restart", "restore", "unpause"):
                 queue = app.extensions["compute"]
                 with queue.lock:
                     quiet.bump(queue.state, time.time(), manual=1)
+                    known = queue.state["rules"].get(d.get("id"), {}).get("report")
+                    if known and not known.get("resolved"):
+                        known["owner"] = True
                     queue.save()
             if op == "stop":
                 queue = app.extensions["compute"]
@@ -378,6 +400,23 @@ def register(app, base, state, guard, identity, token, save, library):
         try:
             inventory = engine.overview(False)
             queue = app.extensions["compute"]
+            found = queue.causes = causes.trace(
+                inventory,
+                causes.dependencies(engine, inventory),
+                queue.metrics,
+                queue.care.issues,
+                queue.state["prefs"],
+                network="network" in problems,
+                failures=queue.state.get("failures", []),
+                history=queue.history(),
+                reports={
+                    target: rule["report"]["diagnosis"]
+                    for target, rule in queue.state["rules"].items()
+                    if (rule.get("report") or {}).get("diagnosis")
+                    and not rule["report"].get("resolved")
+                },
+            )
+            grouped, covered, main = causes.problems(found)
             if queue.state["rules"] and (paused or not inventory["online"]):
                 held = "Automation is paused" if paused else "Waiting for Docker"
                 with queue.lock:
@@ -411,15 +450,28 @@ def register(app, base, state, guard, identity, token, save, library):
                                         0, report["resolved"] - report["started"]
                                     ),
                                 )
+                            repairs.follow(queue, target, rule, now)
                         queue.state["rules"] = copy.deepcopy(rules)
                         queue.save(event)
 
-                recover(engine, library, rules, inventory, checkpoint)
+                lessons = repairs.lessons(queue, now)
+                recover(
+                    engine,
+                    library,
+                    rules,
+                    inventory,
+                    checkpoint,
+                    holds=causes.holds(found, inventory),
+                    advise=lambda name, text: repairs.advice(
+                        queue, name, text, now, lessons
+                    ),
+                    observe=queue.state.get("observe", 300),
+                )
                 checkpoint()
             # A single incident key survives cooldown, verification and Docker outages.
             rules = queue.state["rules"]
             for target, rule in rules.items():
-                if rule.get("alert"):
+                if rule.get("alert") and rule.get("name") not in covered:
                     problems["recovery-" + target] = (
                         rule.get("name", target) + " · " + rule["alert"]
                     )
@@ -439,12 +491,15 @@ def register(app, base, state, guard, identity, token, save, library):
                     for c in p["containers"]
                     if c.get("state") != "running" or "unhealthy" in c.get("status", "")
                 ]
+                if failing and all(c["name"] in covered | main for c in failing):
+                    continue  # One alert names the shared cause instead.
                 if (
                     paused
                     or not failing
                     or any(c["id"] not in rules for c in failing)
                 ):
                     problems["app-" + p["name"]] = p["name"] + " needs attention"
+        problems.update(grouped)
         with guard:
             current = state["incidents"]
             if {key: item["text"] for key, item in current.items()} != problems:
@@ -457,15 +512,20 @@ def register(app, base, state, guard, identity, token, save, library):
                 for key in current.keys() - problems.keys():
                     item = current[key]
                     recent[key] = dict(at=now, ack=item["ack"], sent=item["sent"])
-                fresh = {}
+                fresh, raised = {}, 0
                 for key, value in problems.items():
                     known = current.get(key) or recent.pop(key, {})
+                    if not known:
+                        raised += 1
                     fresh[key] = dict(
                         ack=known.get("ack", False),
                         sent=known.get("sent", []),
                         text=value,
                     )
                 state.update(incidents=fresh, recentIncidents=recent)
+                if raised:
+                    with queue.lock:
+                        quiet.bump(queue.state, now, alerts=raised)
                 save("Server alerts updated")
             issues = list(state["incidents"].items())
         for k, phone in phones:
@@ -522,7 +582,9 @@ def register(app, base, state, guard, identity, token, save, library):
 
     def cleanup():
         with guard:
-            if app.extensions["compute"].state.get("paused"):
+            state_of = app.extensions["compute"].state
+            # After bulk changes, deleted files may still be needed.
+            if state_of.get("paused") or state_of.get("guard"):
                 return 0
             count = library.expire_trash()
             if count:

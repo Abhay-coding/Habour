@@ -107,9 +107,12 @@ def threads(m, prefs):
 def yield_to_foreground(pid):
     """Let interactive programs run first. Failure only loses this courtesy."""
     try:
-        psutil.Process(pid).nice(
-            psutil.BELOW_NORMAL_PRIORITY_CLASS if psutil.WINDOWS else 10
-        )
+        process = psutil.Process(pid)
+        process.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if psutil.WINDOWS else 10)
+        if psutil.WINDOWS:
+            process.ionice(psutil.IOPRIO_LOW)
+        elif psutil.LINUX:
+            process.ionice(psutil.IOPRIO_CLASS_IDLE)
     except (psutil.Error, OSError):
         pass
 

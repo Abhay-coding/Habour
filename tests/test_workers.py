@@ -377,3 +377,63 @@ def test_busy_worker_yields_before_transfer(client, tmp_path):
     first.call("poll", **dict(STATS, foreground=True))
     assert job["assignment"]["worker"] == second.key
     assert second.call("poll", **STATS).json["ticket"]
+
+
+def offered(client, tmp_path, agent):
+    j = pending(client, tmp_path)
+    client.post_json("workers", op="auto", id=j["id"], workers=[agent.key])
+    return j
+
+
+def test_flaky_worker_rests_and_work_stays_local(client, tmp_path):
+    a, b = pair(client), pair(client)
+    pool = client.application.extensions["compute"].pool
+    j = pending(client, tmp_path)
+    client.post_json("workers", op="auto", id=j["id"], workers=[a.key, b.key])
+    for _ in range(workers.MOVES):
+        assert j["state"] == "Assigned"
+        agent = a if j["assignment"]["worker"] == a.key else b
+        agent.environ_base["HTTP_X_ASSIGNMENT"] = agent.call("poll", **STATS).json[
+            "ticket"
+        ]
+        assert agent.call("fail").status_code == 200
+    # Two computers dropped it, so it finishes here instead of moving again.
+    assert j["state"] == "Queued" and j["placement"] == "Local server"
+    now = time.time()
+    assert not pool.shaky(a.key, now)
+    pool.trouble[a.key] = [now - 60, now]
+    assert pool.shaky(a.key, now)
+    assert not pool.place(j, [a.key], now)
+    assert not pool.shaky(a.key, now + workers.UNSTABLE + 1)
+
+
+def test_pace_is_learned_within_bounds(client):
+    a = pair(client)
+    pool = client.application.extensions["compute"].pool
+    j = dict(assignment=dict(worker=a.key, started=100, estimate=100))
+    pool.learn(j, 300)
+    assert pool.workers[a.key]["pace"] == 1.3
+    for _ in range(20):
+        pool.learn(j, 100000)
+    assert pool.workers[a.key]["pace"] <= 5
+
+
+def test_wake_needs_approval_and_is_limited(client, tmp_path, monkeypatch):
+    a = pair(client)
+    pool = client.application.extensions["compute"].pool
+    sent = []
+    monkeypatch.setattr(workers, "wake", sent.append)
+    pool.stats.clear()
+    j = offered(client, tmp_path, a)
+    now = time.time()
+    pool.workers[a.key]["mac"] = "00:11:22:33:44:55"
+    pool.distribute(now)
+    assert not sent  # A known address alone is not permission.
+    policy = dict(op="policy", worker=a.key, start=0, end=0, wake=True)
+    client.post_json("workers", **policy, mac="")
+    assert not pool.workers[a.key]["wake"]
+    client.post_json("workers", **policy, mac="00:11:22:33:44:55")
+    for minute in range(24 * 60):
+        pool.distribute(now + minute * 60)
+    assert len(sent) == workers.WAKES
+    assert j["state"] in ("Queued", "Waiting")

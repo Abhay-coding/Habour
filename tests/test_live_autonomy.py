@@ -14,7 +14,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from harbor import autonomy, server, trends, updates, watchdog
+from harbor import autonomy, resources, server, trends, updates, watchdog
 from harbor.engine import docker
 from harbor.scheduler import DEFAULTS
 
@@ -109,6 +109,98 @@ def test_memory_failures_and_pause_with_real_containers(live):
     app.extensions["monitor"]()
     assert docker("inspect", "--format", "{{.State.StartedAt}}", bad) != started
     assert trends.observe_services(q, engine.overview(False), time.time()) is not None
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
+def test_failed_database_is_fixed_before_the_app_that_needs_it(live):
+    app, client, run = live
+    q, engine = app.extensions["compute"], app.extensions["engine"]
+    project = json.loads((engine.root / "disposable" / "current.json").read_text())
+    (engine.root / "disposable" / project / "compose.json").write_text(
+        json.dumps(
+            {
+                "services": {
+                    "db": {"image": "alpine:3.22"},
+                    "web": {"image": "alpine:3.22", "depends_on": ["db"]},
+                }
+            }
+        )
+    )
+    label = "com.docker.compose.service="
+    # The database fails once and works after a restart.
+    db = run(
+        "--label",
+        label + "db",
+        command=("sh", "-c", "[ -f /ok ] && exec sleep 300; touch /ok; exit 1"),
+    )
+    web = run(
+        "--label",
+        label + "web",
+        "--health-cmd",
+        "false",
+        "--health-interval",
+        "1s",
+        "--health-retries",
+        "1",
+    )
+
+    def state(target, field):
+        return docker("inspect", "--format", "{{.State." + field + "}}", target)
+
+    until = time.monotonic() + 30
+    while state(web, "Health.Status") != "unhealthy" and time.monotonic() < until:
+        time.sleep(0.5)
+    for target, name in ((db, "db"), (web, "web")):
+        q.state["rules"][target] = dict(name=name, attempts=0, due=0)
+    web_started = state(web, "StartedAt")
+    monitor = app.extensions["monitor"]
+    monitor()
+    causes = client.get("/api/v1/autonomy").json["causes"]
+    assert len(causes) == 1 and causes[0]["confidence"] == "Confirmed", causes
+    assert causes[0]["symptoms"]
+    # Skip the deliberate waits. Only the database is restarted.
+    for _ in range(3):
+        for rule in q.state["rules"].values():
+            rule["due"] = 0
+        monitor()
+        if state(db, "Running") == "true":
+            break
+    assert state(db, "Running") == "true"
+    assert state(web, "StartedAt") == web_started
+    assert [q.state["rules"][t]["attempts"] for t in (db, web)] == [1, 0]
+    # The outcome stays open until the app has been stable for a while.
+    assert q.db.execute("SELECT COUNT(*) FROM repairs").fetchone()[0] >= 1
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
+def test_background_app_gives_way_and_returns(live):
+    app, client, run = live
+    q, engine = app.extensions["compute"], app.extensions["engine"]
+    cid = run("--cpu-shares", "512")
+    balancer = resources.Balancer()
+    now = time.time()
+    q.metrics = dict(q.metrics, busy=True)
+    balancer.step(q, engine, engine.overview(False), now)
+    assert resources.shares(cid) == 512  # Never touched without approval.
+    assert (
+        client.post(
+            "/api/v1/autonomy",
+            json=dict(action="background", id=cid, enabled=True),
+        ).status_code
+        == 200
+    )
+    balancer.step(q, engine, engine.overview(False), now)
+    assert resources.shares(cid) == resources.LOWERED
+    q.metrics["busy"] = False
+    balancer.step(q, engine, engine.overview(False), now + 60)
+    assert resources.shares(cid) == resources.LOWERED
+    balancer.step(q, engine, engine.overview(False), now + 60 + resources.CALM)
+    assert resources.shares(cid) == 512
+    assert docker("inspect", "--format", "{{.State.Running}}", cid) == "true"
 
 
 @pytest.fixture

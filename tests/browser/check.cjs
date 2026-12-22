@@ -250,8 +250,8 @@ const { chromium } = require("playwright");
       await p.locator("#autonomy").screenshot({path:"test-results/autonomy-paused.png"});
       await click("Resume");
       await p.getByText("Harbor is on watch").waitFor();
-      for (const name of ["plan", "switches", "updates", "recovery", "reports", "timeline"]) {
-        await p.locator('[data-action="auto:' + name + '"]').click();
+      for (const name of ["learned", "hardware", "energy", "resources", "protection", "repairs", "plan", "switches", "updates", "recovery", "reports", "timeline"]) {
+        await p.locator('#autonomy [data-action="auto:' + name + '"]:visible').first().click();
         await p.locator("dialog[open]").waitFor();
         for (const width of [1440, 768, 360]) {
           await p.setViewportSize({width, height:900});
@@ -275,6 +275,61 @@ const { chromium } = require("playwright");
       await p.getByLabel(/Recovery drills/).check();
       await click("Save choices");
       await p.getByText("5 of 7 on").waitFor();
+      // Learning can be paused, resumed and forgotten. Energy settings survive a reload.
+      await p.locator('#autonomy [data-action="auto:learned"]').click();
+      await click("Pause learning");
+      await p.getByText(/Learning paused since/).waitFor();
+      await click("Resume learning");
+      await p.locator("dialog").getByRole("button", {name:"Pause learning"}).waitFor();
+      await click("Forget what it learned");
+      await click("Yes, forget everything");
+      await p.locator('dialog').getByRole("button", {name:"Pause learning"}).waitFor();
+      await click("Close");
+      await p.locator('#autonomy [data-action="auto:energy"]').click();
+      await p.locator("[name=profile]").selectOption("saver");
+      await p.fill("[name=idle]", "8");
+      await p.fill("[name=busy]", "30");
+      await p.fill("[name=price]", "7.5");
+      await click("Save energy settings");
+      await p.locator("dialog").waitFor({state:"hidden"});
+      await p.locator('#autonomy [data-action="auto:energy"]').click();
+      if (await p.locator("[name=profile]").inputValue() !== "saver" || await p.locator("[name=price]").inputValue() !== "7.5")
+        throw Error("Energy settings were not kept");
+      await click("Close");
+      if (process.env.AUTONOMY_SAMPLE) {
+        const body = require("fs").readFileSync(process.env.AUTONOMY_SAMPLE, "utf8");
+        await p.route("**/api/v1/autonomy", (route) => route.fulfill({contentType:"application/json", body}));
+        await click("Home");
+        await click("Activity");
+        await p.getByText("postgres is failing").waitFor();
+        await p.getByText("Needs your decision").waitFor();
+        for (const width of [1440, 768, 360]) {
+          await p.setViewportSize({width, height:900});
+          await p.locator("#autonomy").screenshot({path:"test-results/full" + width + ".png"});
+          if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+            throw Error("Filled autonomy overflow " + width);
+        }
+        const first = p.locator("#autonomy details.story").first();
+        await first.locator("summary").focus();
+        await p.keyboard.press("Enter");
+        await first.getByText("Why", {exact:true}).waitFor();
+        await p.locator("#autonomy .halves").screenshot({path:"test-results/story360.png"});
+        for (const name of ["learned", "hardware", "energy", "resources", "protection", "repairs", "timeline"]) {
+          await p.locator('#autonomy [data-action="auto:' + name + '"]:visible').first().click();
+          await p.locator("dialog[open]").waitFor();
+          for (const width of [1440, 768, 360]) {
+            await p.setViewportSize({width, height:900});
+            await p.locator("dialog").screenshot({path:"test-results/full-" + name + width + ".png"});
+            if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+              throw Error("Filled dialog overflow " + name + width);
+          }
+          await click("Close");
+        }
+        await p.unroute("**/api/v1/autonomy");
+        await click("Home");
+        await click("Activity");
+        await p.getByText("Harbor is on watch").waitFor();
+      }
       await p.locator('[data-action="compute:center"]').click();
       await p.getByText("Usage pattern", {exact:true}).waitFor();
       for (const width of [1440, 768, 360]) {

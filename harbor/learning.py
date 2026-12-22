@@ -7,6 +7,28 @@ WINDOW = 14 * DAY
 SIGNALS = ("Playback", "Focused work", "CPU", "RAM", "GPU")
 
 
+def skipped(model, at, paused=None):
+    """Readings from before a reset or during a learning pause never count."""
+    return (
+        at <= model.get("reset", 0)
+        or bool(paused and at >= paused)
+        or any(a <= at < b for a, b in model.get("skip", []))
+    )
+
+
+def pause(state, enabled, now):
+    """Stop or restart learning. The gap stays excluded afterwards."""
+    model = state.setdefault("learning", {})
+    since = state.get("learningPaused")
+    if enabled and not since:
+        state["learningPaused"] = int(now)
+        model.pop("pending", None)
+    elif not enabled and since:
+        state["learningPaused"] = None
+        spans = [s for s in model.get("skip", []) if now - s[1] < 15 * DAY]
+        model["skip"] = [*spans, [since, int(now)]]
+
+
 def hour_start(now):
     local = time.localtime(now)
     return int(now) - local.tm_min * 60 - local.tm_sec

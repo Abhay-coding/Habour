@@ -18,12 +18,17 @@ from werkzeug.exceptions import HTTPException
 from harbor import (
     care,
     coordination,
+    energy,
+    habits,
     learning,
     maintenance,
     playback,
     points,
     predictive,
+    protect,
     quiet,
+    repairs,
+    resources,
     trends,
 )
 from harbor.engine import write
@@ -156,7 +161,15 @@ class Scheduler:
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY, data TEXT)"
         )
-        trends.tables(self.db)
+        for module in (trends, habits, repairs, resources):
+            module.tables(self.db)
+        self.readings = None
+        self.known = {}  # Weekly habits, refreshed by the monitor.
+        self.ahead = ""
+        self.warm = False
+        self.causes = []
+        self.wear = []
+        self.crowded = ""
         self.state = points.load(
             base,
             "compute.json",
@@ -244,16 +257,17 @@ class Scheduler:
             )
         )
 
-    def explain(self, area, title, why="", result="Done", now=None):
-        """Add one plain-language decision to the timeline."""
+    def explain(self, area, title, why="", result="Done", now=None, action="", outcome=""):
+        """Add one decision: what happened, why, what was done and how it ended."""
         now = time.time() if now is None else now
         with self.lock:
             if result == "Done":
                 quiet.bump(self.state, now, auto=1)
             with self.db:
                 self.db.execute(
-                    "INSERT INTO journal(at,area,title,why,result) VALUES (?,?,?,?,?)",
-                    (int(now), area, title[:200], why[:500], result),
+                    "INSERT INTO journal(at,area,title,why,result,action,outcome)"
+                    " VALUES (?,?,?,?,?,?,?)",
+                    (int(now), area, title[:200], why[:500], result, action, outcome),
                 )
                 self.db.execute(
                     "DELETE FROM journal WHERE at < ? OR id <= (SELECT MAX(id) FROM journal) - 2000",
@@ -273,11 +287,15 @@ class Scheduler:
         return forecast(history)["days"]
 
     def history(self):
+        """Return two weeks of readings. Parsing them again is costly on old laptops."""
         with self.lock:
-            return [
-                json.loads(row[0])
-                for row in self.db.execute("SELECT data FROM samples ORDER BY at")
-            ]
+            stamp = self.db.execute(
+                "SELECT COUNT(*),MIN(at),MAX(at) FROM samples"
+            ).fetchone()
+            if self.readings is None or self.readings[0] != stamp:
+                rows = self.db.execute("SELECT data FROM samples ORDER BY at")
+                self.readings = stamp, [json.loads(row[0]) for row in rows]
+            return list(self.readings[1])
 
     def maintenance_plan(self, now, history=None, capture=None):
         with self.lock:
@@ -289,7 +307,13 @@ class Scheduler:
             if history is None:
                 history = self.history()
             window, risk, routine, end = predictive.schedule_windows(
-                history, prefs, now, self.state.get("learning"), capture
+                history,
+                prefs,
+                now,
+                self.state.get("learning"),
+                capture,
+                self.known,
+                self.state.get("learningPaused"),
             )
             m = self.metrics
             reason = self.care.reason
@@ -582,6 +606,7 @@ class Scheduler:
                     commit=self.commit,
                 )
                 self.last = now
+                self.readings = None
                 started = time.perf_counter()
                 with self.db:
                     self.db.execute(
@@ -604,6 +629,13 @@ class Scheduler:
                 and not self.care.limit
             ):
                 self.care.limit = "Reserving capacity for a busy hour"
+            if self.state["care"] and self.state.get("predictive", True):
+                # Slow Harbor's own work before the server runs short.
+                self.care.limit = (
+                    self.care.limit
+                    or self.ahead
+                    or ("Running warmer than usual" if self.warm else "")
+                )
             if event:
                 held = bool(self.care.reason)
                 self.explain(
@@ -616,6 +648,7 @@ class Scheduler:
 
     def index(self, j):
         # Publish only completed scans. A cancelled refresh leaves search intact.
+        alarm = None
         with self.db:
             if self.scanner is None:
                 self.db.execute(
@@ -634,6 +667,12 @@ class Scheduler:
                 f = next(self.scanner, None)
                 if f is None and not self.remaining:
                     self.scanner = None
+                    found = protect.compare(self.db)
+                    lost = found["changed"] + found["missing"]
+                    if j["at"] > self.state.get("guardReviewed", 0) and protect.bulk(
+                        lost, found["total"]
+                    ):
+                        alarm = found
                     self.db.execute("DELETE FROM files")
                     self.db.execute("INSERT INTO files SELECT * FROM staging")
                     self.db.execute("DROP TABLE staging")
@@ -672,6 +711,10 @@ class Scheduler:
                     j["count"] += 1
             else:
                 return
+        if alarm:
+            protect.raise_alarm(
+                self, time.time(), alarm["changed"], alarm["missing"], alarm["total"]
+            )
         self.state["indexed"] = j["at"]
         self.record_completion(j)
         self.index_status = "Library catalog refreshed"
@@ -707,6 +750,12 @@ class Scheduler:
             self.child = None
             self.process = None
 
+    def threads(self):
+        """The power profile can only lower what live readings allow."""
+        most = energy.profile(self.state)["threads"]
+        allowed = 1 if self.care.limit else care.threads(self.metrics, self.state["prefs"])
+        return min(allowed, most or allowed)
+
     def media(self, j):
         path = self.library.path(j["path"])
         if playback.signature(path) != j["stamp"]:
@@ -722,7 +771,7 @@ class Scheduler:
                     path,
                     j["recipe"],
                     temp,
-                    threads=care.threads(self.metrics, self.state["prefs"]),
+                    threads=self.threads(),
                 ),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -844,6 +893,12 @@ class Scheduler:
                 else:
                     if self.idle_at and now < self.idle_at and now - j["at"] < DAY:
                         reason = "Waiting for the next idle window"
+                    elif (
+                        old[0] != "Running"
+                        and now - j["at"] < DAY
+                        and energy.waits(self.state, now)
+                    ):
+                        reason = "Waiting for your cheaper electricity hours"
                     elif not coordination.fits(
                         now,
                         self.window_end,

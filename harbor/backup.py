@@ -48,6 +48,7 @@ def status(base):
                 recheck=check["result"],
                 checked=check["at"],
                 startup=check.get("startup") is True,
+                selected=check.get("selected") or {},
             )
     except FileNotFoundError:
         pass
@@ -202,6 +203,18 @@ def backup(home, approve=False, keep=30):
         raise
 
 
+def selected(names, home):
+    """Count restored files under each path the owner named."""
+    try:
+        chosen = json.loads((home / "compute.json").read_text("utf8")).get("drillPaths", [])
+    except (OSError, ValueError, AttributeError):
+        return {}
+    files = [n[8:] for n in names if n.startswith("Library/")]
+    return {
+        path: sum(n == path or n.startswith(path + "/") for n in files) for path in chosen
+    }
+
+
 def rehearse(directory):
     """Boot the restored copy in-process without listeners or background work."""
     from harbor.server import create_app
@@ -239,13 +252,14 @@ def verify_latest(home):
     snap = report.get("snapshot")
     if not isinstance(snap, str) or not re.fullmatch("[a-f0-9]{64}", snap):
         raise ValueError("No verified Harbor snapshot is recorded")
-    result = "Failed"
+    result, chosen = "Failed", {}
     try:
         baseline = json.loads((home / "last-inventory.json").read_text("utf8"))
         with tempfile.TemporaryDirectory() as tmp:
             restored = restore(snap, Path(tmp))
             if restored["files"] != baseline:
                 raise ValueError("Restored files differ from the saved inventory")
+            chosen = selected(restored["files"], home)
             rehearse(Path(tmp) / "kit" / "data")
         restic("check")
         result = "Passed"
@@ -257,6 +271,7 @@ def verify_latest(home):
                 at=int(time.time()),
                 result=result,
                 startup=result == "Passed",
+                selected=chosen,
             ),
         )
 

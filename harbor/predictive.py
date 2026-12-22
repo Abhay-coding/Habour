@@ -71,12 +71,15 @@ def schedule(history, prefs, now, model=None, capture=None):
     return schedule_windows(history, prefs, now, model, capture)[:3]
 
 
-def schedule_windows(history, prefs, now, model=None, capture=None):
-    model = model or {}
+def schedule_windows(history, prefs, now, model=None, capture=None, known=None, paused=None):
+    """Combine two recent weeks with longer weekly habits, when there are any."""
+    model, known = model or {}, known or {}
     changes = learning.adjustments(model, now)
     buckets = defaultdict(lambda: defaultdict(dict))
     for m in history:
-        if m["at"] > model.get("reset", 0) and 0 <= now - m["at"] < 14 * DAY:
+        if 0 <= now - m["at"] < 14 * DAY and not learning.skipped(
+            model, m["at"], paused
+        ):
             local = time.localtime(m["at"])
             date = (*local[:3], local.tm_wday)
             buckets[local.tm_hour][date][local.tm_min // 5] = m
@@ -94,6 +97,14 @@ def schedule_windows(history, prefs, now, model=None, capture=None):
             if len(slots) >= 6
         ]
         quiet, pressure, activity = hourly_profile(dates, target.tm_wday >= 5, prefs)
+        habit = known.get((target.tm_wday, hour))
+        if habit and not activity:
+            activity = {
+                "name": habit["name"],
+                "matches": habit["matches"],
+                "days": habit["days"],
+                "group": time.strftime("%A", target),
+            }
         slot = learning.group(at)
         for name in learning.SIGNALS:
             mode = changes.get((slot, name))

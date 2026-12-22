@@ -201,9 +201,10 @@ async function poolAction(command) {
       field("watts", "Load · watts", "number", w.watts) +
       "</div><small>Estimates used for automatic placement.</small>" +
       check("battery", "Allow jobs on battery power", w.battery) +
+      check("wake", "Wake it for videos I approved for it", w.wake) +
       '<label>Wake-on-LAN address (optional)<input name="mac" placeholder="00:11:22:33:44:55" value="' +
       esc(w.mac) +
-      '"></label><small>Leave blank to disable wake requests. Wake only runs when you send a job to this offline device.</small>' +
+      '"></label><small>Leave blank to disable wake requests. Harbor sends at most three automatic requests a day.</small>' +
       workerButton("revoke/" + id, "Revoke worker", "unlink", ""),
     "Save availability",
     async (d) => {
@@ -214,6 +215,7 @@ async function poolAction(command) {
         mbps: Number(d.mbps),
         watts: Number(d.watts),
         battery: !!d.battery,
+        wake: !!d.wake,
         mac: d.mac.trim(),
       });
       modal.close();

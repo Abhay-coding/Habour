@@ -14,7 +14,7 @@ import {
 import { registerRootComponent } from "expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Store from "expo-secure-store";
-import { Lock, Controls, useAlerts } from "./controls";
+import { Lock, Controls, pauseEverywhere, useAlerts } from "./controls";
 import { schedule } from "./uploads";
 import { Cloud } from "./cloud";
 import { publish } from "./widgets";
@@ -36,6 +36,51 @@ async function request(url, options) {
   } finally {
     clearTimeout(timer);
   }
+}
+const current = (r) => r?.m && !r.error && Date.now() - r.time < 35000;
+
+function Overview({ profiles, results, refresh, button }) {
+  const online = profiles.filter((p) => current(results[p.id]));
+  const total = (key) =>
+    online.reduce((sum, p) => sum + (results[p.id].m.attention?.[key] || 0), 0);
+  const free = online.reduce((sum, p) => sum + results[p.id].m.capacity - results[p.id].m.taken, 0);
+  const running = online.filter((p) => {
+    const a = results[p.id].m.attention;
+    return a && !a.paused;
+  });
+  return (
+    <View style={s.card}>
+      <Text style={online.length === profiles.length ? s.green : s.warn}>
+        {online.length} of {profiles.length} online
+      </Text>
+      <Text style={s.text}>
+        {total("alerts")} open alerts · {total("pending")} waiting for you
+        {"\n"}{Math.round(free / 1073741824)} GB free in total
+      </Text>
+      {running.length > 0 &&
+        button("Pause automation on " + (running.length === 1 ? "this server" : running.length + " servers"), () =>
+          Alert.alert(
+            "Pause all automation?",
+            running.map((p) => p.name || p.url).join("\n") + "\nAlerts keep working.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Pause",
+                style: "destructive",
+                onPress: async () => {
+                  const failed = await pauseEverywhere(running);
+                  Alert.alert(
+                    failed.length ? "Not paused everywhere" : "Automation paused",
+                    failed.length ? "Could not confirm:\n" + failed.join("\n") : "Resume it on each server.",
+                  );
+                  refresh();
+                },
+              },
+            ],
+          ),
+        )}
+    </View>
+  );
 }
 function App() {
   const [profiles, setProfiles] = useState([]),
@@ -172,6 +217,9 @@ function App() {
                 Open Devices → Pair phone on your server to connect.
               </Text>
             )}
+            {profiles.length > 0 && (
+              <Overview profiles={profiles} results={results} refresh={refresh} button={button} />
+            )}
             {[...profiles]
               .sort(
                 (a, b) =>
@@ -194,6 +242,8 @@ function App() {
                     >
                       <Text style={issue ? s.warn : s.green}>
                         {issue || "Online"}
+                        {m?.attention?.paused ? " · Automation paused" : ""}
+                        {m?.attention?.pending ? " · " + m.attention.pending + " waiting" : ""}
                       </Text>
                       <Text style={s.title}>{p.name || m?.host || p.url}</Text>
                       <Text style={s.text}>{p.url}</Text>

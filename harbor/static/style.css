@@ -860,6 +860,7 @@ video {
 .checks dd {
   margin: 0;
   text-align: right;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 #timeline {
@@ -919,7 +920,7 @@ dialog .daily-report p { margin: 4px 0; }
 .autopilot > .between > div { min-width: 0; }
 .scores {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 24px;
   margin: 22px 0;
 }
@@ -959,9 +960,81 @@ dialog .daily-report p { margin: 4px 0; }
 }
 #autonomy > .list { margin-top: 14px; }
 #autonomy { margin-bottom: 24px; }
-.decision { align-items: start; }
-.decision > svg { margin-top: 2px; }
-.decision > small { flex: none; }
+.halves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.autopilot + .halves, .causes { margin-top: 14px; }
+.causes + .halves { margin-top: 14px; }
+.halves .between button { color: var(--mute); font-size: 13px; }
+.halves .muted, .halves .plain { margin: 8px 0 0; }
+.plain { margin: 8px 0 18px; padding: 0; list-style: none; line-height: 1.5; }
+.plain li { padding: 10px 0; overflow-wrap: anywhere; }
+.plain li + li { border-top: 1px solid var(--line); }
+.plain small { display: block; }
+.story + .story { border-top: 1px solid var(--line); }
+.story summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 0;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 10px;
+}
+.story summary::-webkit-details-marker { display: none; }
+.story summary b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.story summary small { display: block; }
+.story summary svg:first-child { color: var(--accent); }
+.story summary .lucide-triangle-alert, .story summary .lucide-triangle-alert:first-child { color: #f4b562; }
+.story summary svg:last-child { color: var(--mute); transition: rotate 0.16s; }
+.story[open] summary svg:last-child { rotate: 180deg; }
+.story dl { margin: 0 0 12px 31px; display: grid; gap: 10px; }
+.story dt { color: var(--mute); font-size: 13px; }
+.story dd { margin: 2px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+.story > button { margin: 0 0 14px 31px; font-size: 13px; }
+.pending {
+  margin-top: 18px;
+  padding: 14px 16px 6px;
+  border-radius: 12px;
+  border: 1px solid #f4b562;
+  background: var(--bg);
+}
+.pending .row { padding: 8px 0; }
+.chip {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--selected);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cause { padding-top: 14px; line-height: 1.55; }
+.cause + .cause { margin-top: 14px; border-top: 1px solid var(--line); }
+.cause p { margin-top: 8px; }
+.cause .between b { min-width: 0; overflow-wrap: anywhere; }
+.meters { display: grid; gap: 16px; margin-bottom: 18px; }
+.meters .between { margin: 0; }
+.meters meter { width: 100%; height: 10px; margin: 4px 0; }
+.meters meter::-webkit-meter-bar { background: var(--line); border: 0; }
+.meters meter::-webkit-meter-optimum-value { background: var(--accent); }
+.meters small { display: block; }
+.health-summary.held { border-color: #f4b562; margin-bottom: 14px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; min-width: 400px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 10px 10px 10px 0; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { color: var(--mute); font-size: 13px; }
+td small { display: block; }
+dialog h3 { margin-top: 20px; }
+dialog .between h3 { margin-top: 0; }
+summary:focus-visible, button:focus-visible, a:focus-visible, input:focus-visible,
+select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .choice {
   display: flex;
   align-items: start;
@@ -975,7 +1048,10 @@ dialog .daily-report p { margin: 4px 0; }
 @media (max-width: 680px) {
   .autopilot { padding: 18px; }
   .scores, .facts { gap: 14px; }
-  .decision { flex-wrap: wrap; }
-  .decision > b { flex-basis: calc(100% - 40px); }
-  .decision > small { margin-left: 31px; }
+}
+@media (max-width: 1100px) {
+  .scores { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .halves { grid-template-columns: minmax(0, 1fr); }
 }

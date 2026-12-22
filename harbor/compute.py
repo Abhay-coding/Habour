@@ -23,7 +23,11 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                 abort(401)
 
     register_workers(app, q, owner)
-    autonomy.register_autonomy(app, q, base, engine, library, owner)
+    def incidents():
+        with guard:
+            return set(state.get("incidents", {}))
+
+    autonomy.register_autonomy(app, q, base, engine, library, owner, incidents)
 
     @app.get("/api/v1/compute")
     def compute_overview():
@@ -103,10 +107,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             if d.get("confirm") is not True:
                 abort(400)
             with q.lock:
-                q.state["learning"] = {"reset": time.time()}
-                q.plan_at = q.idle_at = q.window_end = None
-                q.reserve_until = 0
-                q.save("Usage predictions reset")
+                autonomy.forget(q)
         elif op == "routines":
             if any(type(d.get(k)) is not bool for k in ("index", "energy")):
                 abort(400)
