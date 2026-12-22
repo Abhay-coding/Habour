@@ -60,7 +60,7 @@ If the app recovers on its own, Harbor verifies it without restarting it. Otherw
 
 ### Server-wide restart limit
 
-In the v0.2.22 source preview, Harbor can attempt up to three automatic app restarts in any rolling ten minutes across all projects on one server. Preventive restarts for growing memory use share the limit. They leave the final attempt available for a failing app. Each app still needs approval and keeps its own retry limit. Manual actions, Docker's own restart policies and the Harbor watchdog are separate.
+In v0.2.22, Harbor can attempt up to three automatic app restarts in any rolling ten minutes across all projects on one server. Preventive restarts for growing memory use share the limit. They leave the final attempt available for a failing app. Each app still needs approval and keeps its own retry limit. Manual actions, Docker's own restart policies and the Harbor watchdog are separate.
 
 Open **Activity → Repairs** to see attempts used, waiting apps and the earliest time another attempt becomes available. For example, if Harbor tries at 10:00, 10:02 and 10:04, the first attempt expires at 10:10. On the next monitor check, Harbor rechecks the app and its dependencies. An app that has recovered needs no restart. Waiting costs no retries and requires no open dashboard.
 
