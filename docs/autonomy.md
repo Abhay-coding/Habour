@@ -34,6 +34,14 @@ When several things fail together, Harbor looks for one cause: Docker, the libra
 
 Harbor remembers each problem, the conditions, what was tried and whether it lasted. A repair counts as successful only after the observation time you choose, and as **Worked for a while** if the same problem returns within a week. Restarts that rarely help are tried less often. Memory never adds a restart, shortens a wait or approves an app.
 
+### Adaptive repair verification
+
+In v0.2.19 preview, open **Activity → Repairs** to see each pending check. The bar advances only with confirmed healthy readings. A missing dependency, an unhealthy reading or a gap longer than three minutes restarts the healthy interval.
+
+Your selected time is a minimum. With learning enabled, one previous automatic recovery for the same container and diagnosis in the past seven days raises the minimum to 15 minutes. Two or more raise it to an hour. A different diagnosis or replacement container starts separately. Pausing learning prevents new extensions. An interval already in progress keeps its minimum through a server restart.
+
+The existing safety stop still takes priority. After two recoveries for the same failure in 24 hours, Harbor pauses automatic restarts and asks for review.
+
 ## Laptop health
 
 **Laptop health** compares idle temperature, heat, battery capacity, storage growth, drive wear and workload with earlier weeks. These are observations, not a diagnosis. Harbor never changes firmware, charging limits or power settings. If the maker already exposes a charge limit on Linux, Harbor reads it and shows it.

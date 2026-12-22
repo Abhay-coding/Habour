@@ -51,17 +51,17 @@ def service(monkeypatch):
     return state
 
 
-def repaired(s, start):
+def repaired(s, start, window=300):
     s.healthy = False
-    for offset in (0, 60, 210, 360):
+    for offset in (0, *range(60, window + 61, 150)):
         assert not s.check(start + offset)
-    assert s.rule["report"]["resolved"] == start + 360
+    assert s.rule["report"]["resolved"] == start + 60 + window
 
 
 def test_recurrence_survives_restart_and_requires_verified_health(service):
     s = service
     repaired(s, 100)
-    repaired(s, 5000)
+    repaired(s, 5000, 900)
     s.rule = json.loads(json.dumps(s.rule))
     s.healthy = False
     for now in (10000, 10100, 10500, 100000):
@@ -84,11 +84,47 @@ def test_recurrence_survives_restart_and_requires_verified_health(service):
 def test_different_or_expired_failure_does_not_pause(service, different):
     s = service
     repaired(s, 100)
-    repaired(s, 5000)
+    repaired(s, 5000, 900)
     if different:
         s.reason = "Unexpected exit (code 1)"
-    repaired(s, 10000 if different else 100000)
+    repaired(s, 10000 if different else 100000, 300 if different else 3600)
     assert len(s.calls) == 3 and s.rule["report"]["occurrences"] == 1
+
+
+def test_verification_survives_reload_and_restarts_after_a_gap(service):
+    s = service
+    repaired(s, 100)
+    s.healthy = False
+    for now in (5000, 5060, 5210, 5360):
+        s.check(now)
+    s.rule = json.loads(json.dumps(s.rule))
+    progress = recovery.verification(s.rule, 5360)
+    assert (progress["seconds"], progress["target"], progress["repeats"]) == (300, 900, 1)
+    assert s.rule["attempts"] == 1 and not s.rule["report"].get("resolved")
+    assert recovery.verification(s.rule, 5600)["seconds"] == 0
+    for now in range(5600, 6501, 150):
+        s.check(now)
+    assert s.rule["report"]["resolved"] == 6500
+    assert recovery.verification(s.rule, 6500) is None
+    assert len(s.calls) == 2
+
+
+def test_weekly_history_expires(service):
+    repaired(service, 100)
+    repaired(service, 7 * recovery.DAY + 461)
+    assert service.rule["report"]["watchRepeats"] == 0
+
+
+@pytest.mark.parametrize("adaptive,minimum,expected", [(False, 300, 300), (True, 3600, 3600)])
+def test_verification_respects_owner_settings(service, adaptive, minimum, expected):
+    repaired(service, 100)
+    service.healthy = False
+    for now in (5000, 5060):
+        recovery.recover(
+            None, None, {"one": service.rule}, inventory(), lambda _: None,
+            now, observe=minimum, adaptive=adaptive,
+        )
+    assert service.rule["report"]["watch"] == expected
 
 
 def test_missing_drive_and_replacement_never_trigger_restart(monkeypatch):

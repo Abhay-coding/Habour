@@ -179,7 +179,9 @@ function detailRows(s) {
       "auto:repairs",
       "wrench",
       "Repairs",
-      s.repairs.totals.tries
+      s.repairs.watching?.length
+        ? s.repairs.watching.length + " awaiting verification"
+        : s.repairs.totals.tries
         ? s.repairs.totals.successful + " of " + s.repairs.totals.tries + " lasted in 30 days"
         : "No automatic repairs in 30 days",
     ),
@@ -527,7 +529,18 @@ function repairsDialog() {
   const fact = (name, value) => "<dt>" + name + "</dt><dd>" + (value == null ? "Not enough data" : esc(value)) + "</dd>";
   dialog(
     "Repairs",
-    '<dl class="checks">' +
+    (r.watching?.length
+      ? part("Awaiting verification", lines(r.watching.map((check) =>
+          "<strong>" + esc(check.name) + "</strong> · " + esc(check.status) +
+          '<meter style="display:block;width:100%" aria-label="Verified healthy time" min="0" max="' +
+          Number(check.target) + '" value="' + Number(check.seconds) + '"></meter>' +
+          "<small>" + Math.floor(check.seconds / 60) + " of " + check.target / 60 +
+          " healthy minutes" + (check.repeats
+            ? " · Same problem after " + check.repeats + (check.repeats === 1 ? " repair" : " repairs") + " this past week"
+            : "") + "</small>"
+        )))
+      : "") +
+      '<dl class="checks">' +
       [
         ["Lasted", t.successful],
         ["Worked for a while", t.temporary],
@@ -566,11 +579,11 @@ function repairsDialog() {
             ),
           )
         : "") +
-      '<label>Call a repair successful after<select name="observe">' +
+      '<label>Minimum time to verify a repair<select name="observe">' +
       r.choices
         .map((x) => '<option value="' + x + '"' + (x === r.observe ? " selected" : "") + ">" + x / 60 + " healthy minutes</option>")
         .join("") +
-      '</select></label><p class="muted">Past results can only make Harbor more careful. It never tries more than three restarts in an hour.</p>',
+      '</select></label><p class="muted">With learning on, a repeat failure within a week raises the minimum to 15 minutes, then 60. Missed checks reset progress. Restart limits stay the same.</p>',
     "Save",
     async (d) => {
       await autoPost("observe", { value: Number(d.observe) });

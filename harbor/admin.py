@@ -466,6 +466,7 @@ def register(app, base, state, guard, identity, token, save, library):
                         queue, name, text, now, lessons
                     ),
                     observe=queue.state.get("observe", 300),
+                    adaptive=not queue.state.get("learningPaused"),
                 )
                 checkpoint()
             # A single incident key survives cooldown, verification and Docker outages.

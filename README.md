@@ -8,6 +8,8 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
+**[Try v0.2.19 preview for Windows](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.19-preview)** · [Adaptive repair verification](docs/autonomy.md#adaptive-repair-verification) watches recurring failures for longer. Open **Activity → Repairs** to see how long each app has stayed healthy and why Harbor is still checking it. Physical-device testing remains pending.
+
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
 **Harbor v0.2.8** adds [predictive maintenance](docs/cloud.md#predictive-maintenance-in-v028). Open **Activity → Predictive maintenance** for expected busy hours and idle scheduling of playback cache cleanup.

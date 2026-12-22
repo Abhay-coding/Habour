@@ -160,7 +160,7 @@ def incident(rule, diagnosis, now):
     """Count distinct outages, never monitor polls or individual retry attempts."""
     report = rule.get("report")
     history = rule["history"] = [
-        item for item in rule.get("history", []) if now - DAY < item["resolved"] <= now
+        item for item in rule.get("history", []) if now - 7 * DAY < item["resolved"] <= now
     ]
     if report and report.get("resolved"):
         report = None
@@ -173,11 +173,33 @@ def incident(rule, diagnosis, now):
             and not report.get("paused")
         ):
             report["diagnosis"] = diagnosis
-            matches = [item for item in history if item["diagnosis"] == diagnosis]
+            week = [item for item in history if item["diagnosis"] == diagnosis]
+            report["weekRepairs"] = sum(item["attempts"] > 0 for item in week)
+            matches = [item for item in week if item["resolved"] > now - DAY]
             report["occurrences"] = 1 + len(matches)
             report["priorRepairs"] = sum(item["attempts"] > 0 for item in matches)
         report["checked"] = int(now)
     return report
+
+
+def verification(rule, now):
+    """Show only health confirmed by consecutive checks, never elapsed wall time."""
+    report = rule.get("report") or {}
+    if report.get("resolved") or not report.get("attempts") or not report.get("watch"):
+        return None
+    last = rule.get("verified_at")
+    fresh = last is not None and 0 <= now - last <= MAX_CHECK_GAP
+    elapsed = max(0, last - rule.get("healthy_since", last)) if fresh else 0
+    status = rule.get("status", "Checking recovery")
+    if last is not None and not fresh:
+        status = "Waiting for a fresh health check"
+    return dict(
+        name=rule.get("name", "App"),
+        seconds=int(elapsed),
+        target=report["watch"],
+        repeats=report.get("watchRepeats", 0),
+        status=status,
+    )
 
 
 def blocked(rule, message, now):
@@ -216,6 +238,7 @@ def recover(
     holds=None,
     advise=None,
     observe=STABLE,
+    adaptive=True,
 ):
     """Restart approved apps. `holds` names causes that a restart cannot fix."""
     holds, observe = holds or {}, max(STABLE, observe)
@@ -271,7 +294,10 @@ def recover(
             lesson = advise(name, diagnosis) if advise and flag == "failure" else {}
             if report and lesson.get("text"):
                 report["lesson"] = lesson["text"]
-            status = decide(rule, flag, clock(), lesson, observe)
+            window = observe
+            if report and report.get("attempts"):
+                window = report["watch"] = max(observe, report.get("watch", STABLE))
+            status = decide(rule, flag, clock(), lesson, window)
             if status == "restart":
                 if target in holds:
                     blocked(rule, holds[target], clock())
@@ -303,6 +329,11 @@ def recover(
                 rule["restarts"].append(clock())
                 rule["attempts"] += 1
                 report["attempts"] += 1
+                # Freeze the minimum for this incident across checks and restarts.
+                repeats = report.get("weekRepairs", 0) if adaptive else 0
+                floor = (STABLE, 900, 3600)[min(2, repeats)]
+                report["watchRepeats"] = max(report.get("watchRepeats", 0), repeats)
+                window = report["watch"] = max(window, floor)
                 report["lastAttempt"] = int(clock())
                 rule.pop("due", None)
                 rule["status"] = "Checking recovery"
@@ -323,7 +354,7 @@ def recover(
                         interrupt(rule)
                         blocked(rule, blocker, clock())
                         continue
-                status = decide(rule, flag, clock(), lesson, observe)
+                status = decide(rule, flag, clock(), lesson, window)
                 record(f"{name} · {status}")
             if flag == "starting" and report:
                 blocked(rule, "Health check pending · review the startup logs", clock())
@@ -331,7 +362,7 @@ def recover(
             rule.pop("blockedSince", None)
             if flag == "healthy":
                 if report:
-                    status = stable(rule, report, clock(), record, name, observe)
+                    status = stable(rule, report, clock(), record, name, window)
                 elif clock() - rule["healthy_since"] >= STABLE:
                     rule.pop("alert", None)
             if flag == "held" and (

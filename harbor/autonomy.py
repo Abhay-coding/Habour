@@ -20,6 +20,7 @@ from harbor import (
     prevention,
     protect,
     quiet,
+    recovery,
     repairs,
     resources,
     trends,
@@ -573,6 +574,11 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         handled=handled(q, now),
         causes=q.causes,
         repairs=dict(
+            watching=[
+                progress
+                for rule in q.state["rules"].values()
+                if (progress := recovery.verification(rule, now))
+            ],
             totals=repairs.totals(q, now),
             lessons=repairs.lessons(q, now)[:12],
             observe=q.state.get("observe", 300),

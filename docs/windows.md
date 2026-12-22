@@ -85,3 +85,7 @@ For another release, explicitly approve its version and SHA-256 from a trusted s
 - It checks the candidate with the packaged isolated self-test, replaces the EXE atomically and runs the check again at the installed path. A failed second check triggers automatic restoration and a check of the previous copy. If Windows prevents a swap or rollback, keep the update folder and inspect the error before proceeding.
 - A successful update leaves `previous.exe` inside the printed `Harbor-update-…` folder. Retain it until you have verified your own server. To roll back manually, close Harbor and replace the installed file with that saved copy under the original name. The installer leaves server data alone. A code rollback cannot reverse a data migration.
 - Launch Harbor normally and verify your library and paired devices. These checks use disposable data. The updater does not activate the live server, install unapproved future versions or recover from an interrupted power supply.
+
+## Trying v0.2.19 preview
+
+The [optional Windows preview](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.19-preview) includes [adaptive repair verification](autonomy.md#adaptive-repair-verification). Automatic updates skip prereleases. Download both assets and compare the SHA-256 checksum before opening the unsigned EXE. Back up your data and close Harbor before replacing an existing copy. Keep the old EXE separately.
