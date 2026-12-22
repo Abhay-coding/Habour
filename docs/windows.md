@@ -1,6 +1,6 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.14). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.15). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Create your owner account in the browser and save the recovery key somewhere safe. If the browser stays closed, choose **Open dashboard**.
 
@@ -63,3 +63,8 @@ In the native phone app, expand a paired server and choose **Enable connection a
 ## Adaptive scheduling in v0.2.14
 
 Open **Activity → Self-healing center** to review learned hours, check forecast accuracy or reset predictions. Keep the server running for readings to accumulate. Daily search refreshes require one-time approval under **Maintenance routines**. Scheduled restic checks need a [separate backup task](cloud.md#automatic-restore-checks).
+
+
+## Automatic care in v0.2.15
+
+Open **Activity → Self-healing center** to review maintenance windows, service recovery and seven days of care reports. Harbor checks saved library scans after a restart. Scheduled backup verification now coordinates with local scans and video jobs. Use the same version for the server and the verification task. The optional [daily phone summary](apps.md#quiet-operation) requires a matching companion app build.

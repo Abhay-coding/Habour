@@ -47,7 +47,7 @@ Open **Activity → Recovery → Recovery report** for an opted-in service. Harb
 
 ### Recurring failures
 
-In the v0.2.15 source preview, an enabled service rule remembers up to 72 resolved incidents from the preceding 24 hours. Harbor matches the container ID and Docker diagnosis, such as a failed health check or a specific exit code. These are observed symptoms. Different underlying faults can produce the same symptom.
+In v0.2.15, an enabled service rule remembers up to 72 resolved incidents from the preceding 24 hours. Harbor matches the container ID and Docker diagnosis, such as a failed health check or a specific exit code. These are observed symptoms. Different underlying faults can produce the same symptom.
 
 - If the same failure returns after two separate recoveries that required restarts, Harbor pauses further automatic restarts for that incident. Polls and retries within a single outage count once. The pause survives a server restart and stays in place until Harbor verifies a recovery or you disable the rule.
 - Harbor verifies the app, declared dependencies, original library drive and expected volumes during the five-minute stability check. A missing prerequisite blocks a restart without using an attempt. Harbor tries again when prerequisites return and the retry limits allow it.
@@ -83,7 +83,7 @@ Open **Activity → Self-healing center → Prediction accuracy**. While predict
 
 ### Coordinated maintenance
 
-In the v0.2.15 source preview, open **Activity → Self-healing center → Maintenance plan**. Library scans, local conversions and the [scheduled backup check](cloud.md) share one slot per Harbor data directory. The operating system releases the slot if the process exits. Remote workers, manual backup commands and daily backup creation run independently.
+In v0.2.15, open **Activity → Self-healing center → Maintenance plan**. Library scans, local conversions and the [scheduled backup check](cloud.md) share one slot per Harbor data directory. The operating system releases the slot if the process exits. Remote workers, manual backup commands and daily backup creation run independently.
 
 With predictions enabled, normal-priority automatic jobs wait for low load and enough time before quiet hours, the end of a learned idle period or a reservation ahead of expected demand. The scheduler adds 20% to the estimate, with a minimum cushion of two minutes. Without a forecast, it uses current conditions. After a day in the queue, a future idle prediction alone no longer delays a job. Power, storage and load checks still apply. **Prioritize** skips the forecast for queued jobs. A manual pause stays in effect until you resume.
 

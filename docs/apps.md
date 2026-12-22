@@ -64,7 +64,7 @@ Enable push alerts separately per profile. Harbor checks once a minute while run
 
 ## Quiet operation
 
-In the v0.2.15 source preview, open a server on a phone with controls and choose **Turn on summary**. The phone displays recent recoveries, jobs that waited, manual service actions and current open alerts. The detailed incidents appear in the same controls. Turn on push alerts separately for a generic morning reminder. Your phone fetches the details directly from Harbor when you open controls.
+In v0.2.15, open a server on a phone with controls and choose **Turn on summary**. The phone displays recent recoveries, jobs that waited, manual service actions and current open alerts. The detailed incidents appear in the same controls. Turn on push alerts separately for a generic morning reminder. Your phone fetches the details directly from Harbor when you open controls.
 
 - Each subscribed phone gets one reminder after 08:00 server time. A failed submission retries after 15 minutes. Accepted submissions are remembered across restarts. If Harbor was offline for several days it sends only the current reminder. A provider timeout after acceptance can still result in a duplicate.
 - With the summary on, forecast load warnings stay in the app. Other incidents retain their immediate delivery policy. Optional quiet hours defer pushes between 22:00 and 07:00 server time. Resolved incidents drop out before delivery. **Mark unnecessary and acknowledge** counts that feedback once and acknowledges the incident across devices.

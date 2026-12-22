@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.14/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.14)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.15/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.15)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -18,7 +18,7 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes require Docker management.
 
-**Source preview · v0.2.15** · Turn on a [daily phone summary](docs/apps.md#quiet-operation) to review recoveries, deferred work and open alerts. See seven days of automatic care in **Activity → Self-healing center → Daily reports**.
+**New in v0.2.15** · Turn on a [daily phone summary](docs/apps.md#quiet-operation) to review recoveries, deferred work and open alerts. See seven days of automatic care in **Activity → Self-healing center → Daily reports**.
 
 Harbor [recognizes recurring service failures](docs/compute.md#recurring-failures) and pauses ineffective restarts. Open **Activity → Self-healing center → Service recovery** to see the failed checks and what to do next. [Maintenance plan](docs/compute.md#coordinated-maintenance) shows when background jobs can run and why they wait.
 
