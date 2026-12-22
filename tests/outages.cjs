@@ -43,10 +43,19 @@ async function test() {
     "react-native": { Platform: { OS: "ios" } },
   };
   const context = vm.createContext({
+    require: name => {
+      assert.equal(name, "./reachability");
+      return require("../mobile/reachability");
+    },
     setTimeout,
     clearTimeout,
     AbortController,
     fetch: async (url, opts) => {
+      if (url === "https://monitor.invalid/home.json") {
+        assert.equal(opts.credentials, "omit");
+        assert(!opts.headers.Authorization);
+        return {ok:true, json:() => ({at: Math.floor(Date.now()/1000), misses:0})};
+      }
       assert.equal(url, profile.url + "/api/v1/status");
       assert(!opts.headers);
       return { ok: healthy, json: () => ({ setup: false }) };
@@ -100,6 +109,16 @@ async function test() {
   assert(!registered);
   await observe(profile, false, now + 8 * 3600000);
   assert.equal(notices.length, 2);
+  const { verdict } = require("../mobile/reachability");
+  assert.equal(verdict({at:100,misses:3},110000),"outage");
+  assert.equal(verdict({at:100,misses:0},260000),"unknown");
+  assert.equal(verdict({at:100,misses:1},110000),"unknown");
+  assert.equal(verdict({at:120,misses:0},110000),"unknown");
+  store.delete("reach.server1");
+  store.set("hosts", JSON.stringify([{ ...profile, observer:"https://monitor.invalid/home.json" }]));
+  for (const offset of [0,15000,30000,45000]) await observe(profile,false,now+offset);
+  assert.equal(notices.length,3);
+  assert.match(notices[2].content.body,/monitor can reach/);
   console.log("Phone outage and recovery checks passed");
 }
 test().catch((e) => {

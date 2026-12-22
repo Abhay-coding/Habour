@@ -11,7 +11,7 @@ import psutil
 from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
-from harbor import health, maintenance, network
+from harbor import health, maintenance, network, quiet
 from harbor.backup import schedule_status
 from harbor.backup import status as backup_status
 from harbor.catalog import require
@@ -31,6 +31,9 @@ def push(destination, incident):
         categoryId="incident",
         data=dict(profile=destination["profile"], incident=incident),
     )
+    if incident == "digest":
+        payload.pop("categoryId")
+        payload["body"] = "Your daily server summary is ready."
     req = Request(
         "https://exp.host/--/api/v2/push/send",
         data=json.dumps(payload).encode(),
@@ -88,6 +91,13 @@ def register(app, base, state, guard, identity, token, save, library):
             result["health"] = {k: score[k] for k in ("score", "status")}
         with guard:
             authorize()
+            if identity() == "phone":
+                phone = state["auth"][token()]
+                result["digestEnabled"] = phone.get("digest", False)
+                if result["digestEnabled"]:
+                    result["digest"] = quiet.summary(
+                        queue, state["incidents"], time.time()
+                    )
             if limited():
                 result["power"] = False
             now = time.time()
@@ -123,8 +133,14 @@ def register(app, base, state, guard, identity, token, save, library):
                 "ack",
                 "job",
                 "alerts",
+                "digest",
             ):
                 abort(403, "This role cannot perform that action.")
+            if op == "digest" and identity() == "phone":
+                require(type(d.get("enabled")) is bool)
+                state["auth"][token()]["digest"] = d["enabled"]
+                save()
+                return jsonify(ok=True)
             if op == "alerts" and identity() == "phone":
                 phone = state["auth"][token()]
                 if d.get("push"):
@@ -146,8 +162,13 @@ def register(app, base, state, guard, identity, token, save, library):
                 return jsonify(ok=True)
             if op == "ack":
                 issue = state["incidents"].get(d.get("incident"))
-                if issue:
+                if issue and not issue["ack"]:
                     issue["ack"] = True
+                    if d.get("unnecessary") is True:
+                        queue = app.extensions["compute"]
+                        with queue.lock:
+                            quiet.bump(queue.state, time.time(), unnecessary=1)
+                            queue.save()
                 save("Alert acknowledged")
                 return jsonify(ok=True)
             if not owner and op not in (
@@ -219,6 +240,11 @@ def register(app, base, state, guard, identity, token, save, library):
                 if limited() and op == "logs":
                     abort(403)
             result = engine.perform(d, owner)
+            if op in ("start", "stop", "restart", "restore", "unpause"):
+                queue = app.extensions["compute"]
+                with queue.lock:
+                    quiet.bump(queue.state, time.time(), manual=1)
+                    queue.save()
             if op == "stop":
                 queue = app.extensions["compute"]
                 with queue.lock:
@@ -239,7 +265,7 @@ def register(app, base, state, guard, identity, token, save, library):
     def monitor():
         with guard:
             phones = [
-                (k, dict(v))
+                (k, v)
                 for k, v in state["auth"].items()
                 if v.get("control") and v.get("push") and v["until"] > time.time()
             ]
@@ -260,6 +286,12 @@ def register(app, base, state, guard, identity, token, save, library):
             problems["backup"] = protection
         queue = app.extensions["compute"]
         now = time.time()
+        with queue.lock:
+            row = quiet.bump(queue.state, now)
+            overdue = protection == "Backup overdue"
+            if not row.get("observed") or overdue and not row.get("overdue"):
+                row.update(observed=True, overdue=overdue)
+                queue.save()
         if app.config["MONITOR"] and state["name"]:
             try:
                 maintenance.inspect(queue, now)
@@ -314,6 +346,22 @@ def register(app, base, state, guard, identity, token, save, library):
 
                 def checkpoint(event=None):
                     with queue.lock:
+                        for target, rule in rules.items():
+                            report = rule.get("report", {})
+                            previous = queue.state["rules"][target].get("report", {})
+                            if (
+                                report.get("resolved")
+                                and not previous.get("resolved")
+                                and report["attempts"]
+                            ):
+                                quiet.bump(
+                                    queue.state,
+                                    now,
+                                    recovered=1,
+                                    seconds=max(
+                                        0, report["resolved"] - report["started"]
+                                    ),
+                                )
                         queue.state["rules"] = copy.deepcopy(rules)
                         queue.save(event)
 
@@ -348,21 +396,42 @@ def register(app, base, state, guard, identity, token, save, library):
                 }
                 save("Server alerts updated")
             issues = list(state["incidents"].items())
-        for key, issue in issues:
-            for k, phone in phones:
+        for k, phone in phones:
+            for key, issue in issues + [("digest", None)]:
                 with guard:
                     if (
-                        (
-                            phone.get("quiet")
-                            and time.localtime().tm_hour not in range(7, 22)
-                        )
-                        or issue["ack"]
+                        state["auth"].get(k) is not phone
+                        or not phone.get("control")
+                        or not phone.get("push")
+                        or phone["until"] <= time.time()
+                        or quiet.muted(phone, now)
+                    ):
+                        break
+                    if issue is None:
+                        if not quiet.due(phone, now):
+                            continue
+                    elif (
+                        issue["ack"]
                         or phone["id"] in issue["sent"]
-                        or state["auth"].get(k) != phone
+                        or (phone.get("digest") and key == "predicted-load")
                     ):
                         continue
-                if push(phone, key):
-                    with guard:
+                    destination = phone.copy()
+                try:
+                    accepted = push(destination, key)
+                except (OSError, ValueError, KeyError, TypeError):
+                    accepted = False
+                with guard:
+                    if state["auth"].get(k) is not phone:
+                        break
+                    if issue is None:
+                        if accepted:
+                            phone["digestDay"] = quiet.day(now)
+                            phone.pop("digestRetry", None)
+                        else:
+                            phone["digestRetry"] = now + 900
+                        save()
+                    elif accepted:
                         issue["sent"].append(phone["id"])
                         save()
 

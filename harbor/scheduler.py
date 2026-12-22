@@ -15,7 +15,15 @@ import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-from harbor import care, coordination, learning, maintenance, playback, predictive
+from harbor import (
+    care,
+    coordination,
+    learning,
+    maintenance,
+    playback,
+    predictive,
+    quiet,
+)
 from harbor.engine import write
 from harbor.storage import linked
 from harbor.workers import REMOTE, Pool, release
@@ -747,6 +755,8 @@ class Scheduler:
                     or reason == "Quiet hours"
                 ):
                     self.scanner = None
+                if old[0] == "Running" and reason == "Video playback is active":
+                    quiet.bump(self.state, now, playbackHolds=1)
                 j.update(state="Waiting", reason=reason)
             else:
                 active = j
@@ -783,6 +793,10 @@ class Scheduler:
                     )
                     self.timing.pop(j["id"], None)
                     self.save(j["kind"] + " failed")
+            if j["state"] == "Waiting" and j.get("deferredDay") != quiet.day(now):
+                j["deferredDay"] = quiet.day(now)
+                quiet.bump(self.state, now, deferred=1)
+                changed = True
             changed |= old != (j["state"], j["reason"])
         if changed:
             self.save()

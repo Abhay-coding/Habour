@@ -5,6 +5,26 @@ import * as Background from "expo-background-task";
 import * as Network from "expo-network";
 import { Platform } from "react-native";
 
+const { verdict, connectionMessage } = require("./reachability");
+
+async function secondCheck(url) {
+  if (!url) return "unknown";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      credentials: "omit",
+      headers: { "Cache-Control": "no-cache" },
+    });
+    return response.ok ? verdict(await response.json(), Date.now()) : "unknown";
+  } catch {
+    return "unknown";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const task = "harbor-reachability";
 const running = new Set();
 const profiles = async () =>
@@ -50,12 +70,14 @@ export async function observe(p, online, now = Date.now()) {
     const down = failures >= 3 && now - first >= 30000;
     let notified = !!state.notified;
     if (!quiet && ((online && notified) || (down && !notified))) {
+      const result = online ? null : await secondCheck(current.observer);
+      if (!(await profiles()).some(x => x.id === p.id && x.url === p.url)) return;
       await N.scheduleNotificationAsync({
         content: {
           title: "Harbor",
           body: online
             ? "Your phone can reach the server again."
-            : "Your phone cannot reach the server. Check private access.",
+            : connectionMessage(result),
           data: { profile: p.id, incident: "network" },
         },
         trigger:

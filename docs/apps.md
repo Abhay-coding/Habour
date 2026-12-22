@@ -62,6 +62,29 @@ Each phone starts read-only. In **Devices**, select a paired phone and enable co
 
 Enable push alerts separately per profile. Harbor checks once a minute while running. It sends a generic alert via Expo for low disk space, Docker unavailability or a managed app needing attention. The push provider receives a device token, profile identifier and incident identifier that may include the project name. Acknowledgement applies to the incident across devices. Disabling controls removes the subscription. Revoke access on the server before forgetting a phone. An offline host cannot send outage alerts.
 
+## Quiet operation
+
+In the v0.2.15 source preview, open a server on a phone with controls and choose **Turn on summary**. The phone displays recent recoveries, jobs that waited, manual service actions and current open alerts. The detailed incidents appear in the same controls. Turn on push alerts separately for a generic morning reminder. Your phone fetches the details directly from Harbor when you open controls.
+
+- Each subscribed phone gets one reminder after 08:00 server time. A failed submission retries after 15 minutes. Accepted submissions are remembered across restarts. If Harbor was offline for several days it sends only the current reminder. A provider timeout after acceptance can still result in a duplicate.
+- With the summary on, forecast load warnings stay in the app. Other incidents retain their immediate delivery policy. Optional quiet hours defer pushes between 22:00 and 07:00 server time. Resolved incidents drop out before delivery. **Mark unnecessary and acknowledge** counts that feedback once and acknowledges the incident across devices.
+- **Activity → Self-healing center → Daily reports** shows up to seven server dates with readings. Partial days count as observed. Manual actions include successful start, stop, restart, unpause and restore commands. Recovery time includes the stability check. Web player stalls count buffering after playback begins, excluding seeks. Jobs that yielded for video are tracked separately. An overdue backup day means at least one observed backup older than 36 hours. A day without observations cannot confirm that backups ran.
+
+### Independent availability check
+
+The phone's **Enable connection alerts** works on its own. A second machine can add evidence when the phone loses contact. Use a machine with a separate route to the server and an existing private HTTPS site reachable by the phone. Keep both clocks synchronized.
+
+1. On the second machine, install Harbor's Python dependencies. From the checkout, schedule this command once per minute with your own addresses and a dedicated output file.
+
+   ```sh
+   python -m harbor.observer https://home.example /srv/private-status/home.json
+   ```
+
+2. Serve only that status file over private HTTPS with caching disabled. The check requests the server's setup status without a pairing token. The file contains the observation time and consecutive misses. Keep the file private because it reveals availability.
+3. In connection alerts, enter the file URL such as `https://monitor.example/home.json`, then select **Save monitor**. Clear the address to disable the second check.
+
+After three failed phone checks over at least 30 seconds, the phone consults the observer without sending Harbor credentials. A fresh success points to the phone's route. Three recent misses on both sides suggest a server or shared network outage. An unreachable observer, partial failures or a reading older than 150 seconds leave the cause unknown. A disconnected phone skips checks. Background timing depends on the phone OS. The observer supplies evidence only and cannot restart anything.
+
 ## Validation
 
 Run `python -m pytest -q tests` and `python -m tests.browser`. To exercise real Docker operations, run `python -m pytest -q tests/test_docker.py` with HARBOR_TEST_DOCKER=1 on a disposable engine. These tests pull images, allocate temporary ports and remove their own projects and volumes. No test issues a real host power command.

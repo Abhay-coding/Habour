@@ -8,7 +8,7 @@ import time
 from flask import abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from harbor import health, laptop, playback, watchdog
+from harbor import health, laptop, playback, quiet, watchdog
 from harbor.scheduler import Scheduler, settings
 from harbor.workers import register_workers
 
@@ -30,6 +30,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
         with guard:
             incidents = set(state.get("incidents", {}))
         result = health.overview(q, base, app.config["NETWORK"], incidents)
+        result["pilot"] = quiet.summary(q,incidents,time.time())
         if app.config.get("WATCHDOG"):
             result["care"]["watchdog"] = True
             result["events"] = sorted(
@@ -87,6 +88,10 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             )
         if op == "heartbeat":
             q.playing = time.time() + 15
+            if d.get("stall") is True:
+                with q.lock:
+                    quiet.bump(q.state, time.time(), stalls=1)
+                    q.save()
         elif op == "index":
             q.enqueue("index")
         elif op == "search":

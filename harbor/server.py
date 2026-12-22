@@ -444,6 +444,7 @@ def create_app(directory=None):
                         device["role"] = access
                         device["control"] = access != "viewer"
                         device.pop("push", None)
+                        device.pop("digest", None)
                         save("Phone permissions updated")
                         return jsonify(ok=True)
                 abort(404)

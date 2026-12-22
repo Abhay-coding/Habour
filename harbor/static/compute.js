@@ -364,9 +364,21 @@ async function computeAction(key) {
     );
   }
   if (op === "reports") {
-    const { routines } = await api("compute");
+    const { routines, pilot } = await api("compute");
+    const sum = key => pilot.days.reduce((n, day) => n + (Number(day[key]) || 0), 0);
+    const recovered = sum("recovered");
+    const count = (key, singular, plural = singular + "s") =>
+      sum(key) + " " + (sum(key) === 1 ? singular : plural);
     return dialog(
       "Daily reports",
+      '<section class="health-summary"><strong>Automatic care</strong>' +
+      '<p>' + count("observed", "day") + ' observed in the last week<br>' +
+      count("recovered", "verified recovery", "verified recoveries") + ' · ' + count("manual", "manual action") +
+      (recovered ? '<br>Average recovery · ' + Math.ceil(sum("seconds") / recovered / 60) + ' min' : '') +
+      '</p><small>' + count("stalls", "playback stall") + '<br>' +
+      count("playbackHolds", "job", "jobs") + ' paused for video<br>' +
+      count("overdue", "day") + ' with overdue backups<br>' +
+      count("unnecessary", "alert") + ' marked unnecessary</small></section>' +
       "<p>Server dates · up to seven days. Each reading is a snapshot taken about five minutes apart.</p>" +
       (routines.reports.map((r) =>
         '<section class="daily-report"><div class="between"><b>' + esc(r.date) +
@@ -587,7 +599,15 @@ function player(query, title) {
   );
   const v = $("dialog video");
   v.src = "/api/v1/play?" + query;
-  let last = 0;
+  let last = 0, playing = false;
+  v.onplaying = () => { playing = true; };
+  v.onseeking = v.onpause = () => { playing = false; };
+  v.onwaiting = () => {
+    if (playing && !v.paused && !v.seeking && v.isConnected) {
+      playing = false;
+      computePost("heartbeat", { stall: true }).catch(() => {});
+    }
+  };
   v.ontimeupdate = () => {
     if (!v.paused && Date.now() - last > 9000) {
       last = Date.now();

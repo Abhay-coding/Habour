@@ -272,6 +272,7 @@ const { chromium } = require("playwright");
       await p.route("**/api/v1/compute", async (route) => {
         const response = await route.fetch();
         const data = await response.json();
+        data.pilot = {days:[{observed:true, recovered:2, seconds:840, manual:1, stalls:1}]};
         data.routines.reports = [{
           date:"2026-12-20", samples:235, cpu:19, ram:74, temp:65, tracked:225, limits:34, holds:7,
         }];
@@ -279,6 +280,9 @@ const { chromium } = require("playwright");
       });
       await p.locator('dialog [data-action="compute:reports"]').click();
       await p.getByText(/34 showed reduced load/).waitFor();
+      await p.getByText(/Average recovery · 7 min/).waitFor();
+      if (await p.locator("dialog").evaluate(d => d.scrollWidth > d.clientWidth))
+        throw Error("Daily reports overflow");
       await p.unroute("**/api/v1/compute");
       await p.locator("dialog").screenshot({path:"test-results/daily-report.png"});
       await click("Close");
@@ -363,6 +367,8 @@ const { chromium } = require("playwright");
           throw Error("Storage care overflow");
       }
       await click("Save storage care");
+      // Saving replaces the activity controls before returning focus.
+      await p.locator('[data-action="compute:storage"]:focus').waitFor();
       await click("Index files");
       await click("Approve");
       await click("Pause");

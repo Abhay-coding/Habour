@@ -168,6 +168,7 @@ async function pushToken() {
 }
 export function Controls({ profile: p, metric: m, stale, focus, save }) {
   const [name, rename] = useState(p.name || ""),
+    [observer, setObserver] = useState(p.observer || ""),
     [status, set] = useState(),
     [password, secret] = useState(""),
     [busy, working] = useState(false),
@@ -245,6 +246,30 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
         label="Save name"
         action={() => save({ ...p, name: name.trim() })}
       />
+      {p.outages && (
+        <View>
+          <Text style={text}>Independent check · optional</Text>
+          <TextInput
+            style={input}
+            value={observer}
+            onChangeText={setObserver}
+            accessibilityLabel="Independent monitor HTTPS address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="https://monitor.example/home.json"
+            placeholderTextColor="#aabbbb"
+            maxLength={256}
+          />
+          <Text style={text}>Use a status file hosted on a separate device. Clear the address to disable it.</Text>
+          <Button label="Save monitor" action={async () => {
+            const url = observer.trim();
+            if (url && !/^https:\/\/[a-z0-9.-]+(:[0-9]+)?\/[a-z0-9._/-]+\.json$/i.test(url))
+              return Alert.alert("Enter an HTTPS address ending in .json");
+            await save({ ...p, observer: url });
+            note(url ? "Independent check saved" : "Independent check off");
+          }} />
+        </View>
+      )}
       {message ? (
         <Text selectable style={text}>
           {message}
@@ -283,6 +308,28 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                   }
                 }}
               />
+              {typeof status.digestEnabled === "boolean" && (
+                <View style={{ padding: 12, backgroundColor: "#152b28", borderRadius: 14, marginVertical: 8 }}>
+                  <Text style={{ color: "#85f4c7", fontWeight: "600", fontSize: 17 }}>Daily summary</Text>
+                  {status.digest && (
+                    <>
+                      <Text style={text}>Waiting jobs · {status.digest.waiting}{"\n"}Open alerts · {status.digest.risks}</Text>
+                      {status.digest.days.slice(0, 2).map(day => (
+                        <View key={day.date} style={{ borderTopWidth: 1, borderTopColor: "#436056", paddingVertical: 5 }}>
+                          <Text style={{ color: "#85f4c7", marginTop: 5 }}>{day.date}</Text>
+                          <Text style={text}>
+                            Recoveries · {day.recovered || 0}{"\n"}Deferred jobs · {day.deferred || 0}
+                            {"\n"}Manual actions · {day.manual || 0}{day.overdue ? " · Backup overdue" : ""}
+                          </Text>
+                        </View>
+                      ))}
+                    </>
+                  )}
+                  <Text style={text}>{p.alerts ? "One reminder after 08:00 server time. Load forecasts stay here. Other alerts still arrive." : "Enable push alerts for a morning reminder."}</Text>
+                  <Button label={status.digestEnabled ? "Turn off summary" : "Turn on summary"}
+                    action={() => submit("digest", null, { enabled: !status.digestEnabled })} />
+                </View>
+              )}
               {p.alerts && (
                 <Button
                   label={
@@ -378,6 +425,10 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
               {Object.entries(status.incidents).map(([key, v]) => (
                 <View key={key}>
                   <Text style={text}>{v.text}</Text>
+                  {!v.ack && status.digestEnabled && (
+                    <Button label="Mark unnecessary and acknowledge"
+                      action={() => submit("ack", null, {incident:key, unnecessary:true})} />
+                  )}
                   {!v.ack && (
                     <Button
                       label="Acknowledge"

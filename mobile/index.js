@@ -245,6 +245,7 @@ function App() {
                           }
                         />
                         <Controls
+                          key={"controls-" + p.id}
                           profile={p}
                           metric={m}
                           stale={!!error || !time || Date.now() - time > 35000}
