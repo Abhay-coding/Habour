@@ -111,15 +111,15 @@ async function loadCompute(force = false) {
       computeButton("recovery", "Recovery", "heart-pulse") +
       "</div>" +
       Object.values(s.rules)
-        .filter((rule) => rule.status === "Retry limit reached" || rule.resume_at)
+        .filter((rule) => rule.alert || rule.status === "Retry limit reached" || rule.resume_at)
         .map(
           (rule) =>
             '<p role="alert" class="warning">' +
             esc(rule.name) +
-            (rule.resume_at
+            (rule.alert ? " · " + esc(rule.alert) : rule.resume_at
               ? " · Frequent restarts. Next eligible check " + date(rule.resume_at)
               : " · Automatic recovery stopped after three attempts.") +
-            " Check the app logs.</p>",
+            "</p>",
         )
         .join("") +
       '<div class="card queue">' +
@@ -194,6 +194,9 @@ async function computeAction(key) {
               .map((c) => {
                 const rule = s.rules[c.id];
                 const report = rule?.report;
+                const warning = rule?.alert
+                  ? '<p role="status"><b>Needs attention</b><br>' + esc(rule.alert) + "</p>"
+                  : "";
                 return (
                   '<div class="work"><div><div><b>' +
                   esc(c.name) +
@@ -205,9 +208,14 @@ async function computeAction(key) {
                       : c.status,
                   ) +
                   "</small>" +
+                  warning +
                   (report
                     ? "<details><summary>Recovery report</summary><p>" +
                       esc(report.diagnosis) + "</p>" +
+                      (report.occurrences > 1
+                        ? "<p><b>" + report.occurrences + " matching incidents</b><br>" +
+                          report.priorRepairs + " earlier recoveries with restarts in the preceding 24 hours.</p>"
+                        : "") +
                       (report.blocker ? "<p>Last blocker · " + esc(report.blocker) + "</p>" : "") +
                       "<small>Detected · " + date(report.started) +
                       "<br>Restart attempts · " + report.attempts +
@@ -275,7 +283,9 @@ async function computeAction(key) {
       row("compute:reports", "activity", "Daily reports",
         routines.reports.length + " days with readings") +
       row("compute:storage", "hard-drive", "Backup verification", storage.schedule.status) +
-      row("compute:recovery", "heart-pulse", "Service recovery", Object.keys(rules).length + " rules enabled") +
+      row("compute:recovery", "heart-pulse", "Service recovery",
+        Object.values(rules).some(rule => rule.alert) ? "Needs attention · Review recovery reports" :
+          Object.keys(rules).length + " rules enabled") +
       row("compute:predictive", "activity", "Predictive maintenance", predictive.status) +
       row("compute:care", "server", "Server care", care.enabled ? "Automatic" : "Basic")
     );

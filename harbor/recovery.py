@@ -13,6 +13,7 @@ MAX_CHECK_GAP = 180
 WINDOW = 3600
 COOLING = "Hourly restart limit reached"
 EXHAUSTED = "Retry limit reached"
+OOM = "Docker reported an out-of-memory kill. Check memory limits and host load."
 
 
 def inspect(target):
@@ -63,9 +64,7 @@ def classification(target):
         flag = "held"
     diagnosis = ""
     if state.get("OOMKilled"):
-        diagnosis = (
-            "Docker reported an out-of-memory kill. Check memory limits and host load."
-        )
+        diagnosis = OOM
     elif flag == "failure" and state["Status"] == "running":
         diagnosis = "Docker health check failed. Check app logs and upstream services."
     elif flag == "failure":
@@ -76,7 +75,10 @@ def classification(target):
 
 
 def check_dependencies(engine, library, project, container, instances, mounts):
-    library.check()
+    try:
+        library.check()
+    except (OSError, HTTPException):
+        return "Library drive unavailable · reconnect the original drive"
     current = engine.active(project)
     if not current or current.name != container["project"]:
         return "Active configuration changed"
@@ -133,53 +135,121 @@ def decide(rule, flag, now):
     return "restart" if now >= due else f"Retry in {int(due - now)}s"
 
 
+REPEATED = "Repeated failure · automatic restarts paused"
+DAY = 86400
+
+
+def incident(rule, diagnosis, now):
+    """Count distinct outages, never monitor polls or individual retry attempts."""
+    report = rule.get("report")
+    history = rule["history"] = [
+        item for item in rule.get("history", []) if now - DAY < item["resolved"] <= now
+    ]
+    if report and report.get("resolved"):
+        report = None
+    if diagnosis and report is None:
+        report = rule["report"] = dict(started=int(now), attempts=0)
+    if report:
+        if (
+            diagnosis
+            and diagnosis != report.get("diagnosis")
+            and not report.get("paused")
+        ):
+            report["diagnosis"] = diagnosis
+            matches = [item for item in history if item["diagnosis"] == diagnosis]
+            report["occurrences"] = 1 + len(matches)
+            report["priorRepairs"] = sum(item["attempts"] > 0 for item in matches)
+        report["checked"] = int(now)
+    return report
+
+
+def blocked(rule, message, now):
+    rule["status"] = "Waiting · " + message
+    report = rule.get("report")
+    if report and not report.get("resolved"):
+        report["blocker"] = message
+    if now - rule.setdefault("blockedSince", now) >= STABLE:
+        rule["alert"] = (
+            message + ". Check storage, dependencies and the active app version."
+        )
+
+
+def stable(rule, report, now, record, name):
+    if now - rule["healthy_since"] < STABLE:
+        return "Verifying stability"
+    report["resolved"] = int(now)
+    rule["history"].append(
+        {k: report[k] for k in ("diagnosis", "attempts", "resolved")}
+    )
+    rule["history"] = rule["history"][-72:]
+    rule.pop("alert", None)
+    record(
+        f"{name} · stable for five minutes after {report['attempts']} recovery attempts"
+    )
+    return "Healthy"
+
+
 def recover(engine, library, rules, inventory, record, now=None):
     clock = time.time if now is None else lambda: now
     checked = clock()
     active = {c["id"]: (p, c) for p in inventory["projects"] for c in p["containers"]}
-    problems = {}
     restarted = False
-    # Give the longest waiting service first chance at this pass.
     for target, rule in sorted(
         rules.items(), key=lambda item: item[1].get("due", checked)
     ):
         if target not in active:
             interrupt(rule)
-            rule["status"] = "Container unavailable"
+            blocked(
+                rule,
+                "Original container unavailable · review the replacement before enabling recovery",
+                checked,
+            )
             continue
         project, container = active[target]
         name = container["name"]
+
+        def prerequisites(mounts):
+            return check_dependencies(
+                engine,
+                library,
+                project["name"],
+                container,
+                project["containers"],
+                mounts,
+            )
+
         try:
             flag, mounts, diagnosis = classification(target)
-            report = rule.get("report")
-            if diagnosis and (not report or report.get("resolved")):
-                report = rule["report"] = {
-                    "started": int(clock()),
-                    "diagnosis": diagnosis,
-                    "attempts": 0,
-                }
-            if report and not report.get("resolved"):
-                if diagnosis:
-                    report["diagnosis"] = diagnosis
-                report["checked"] = int(clock())
+            report = incident(rule, diagnosis, clock())
+            if flag == "failure" and report.get("priorRepairs", 0) >= 2:
+                report["paused"] = True
+            if flag == "failure" and report.get("paused"):
+                interrupt(rule)
+                rule["status"] = REPEATED
+                rule["alert"] = (
+                    "The same failure returned after two recoveries. " + diagnosis
+                )
+                continue
+            # A running process alone cannot verify a repair with missing dependencies.
+            if flag == "healthy" and (
+                report or rule.get("blockedSince") is not None or rule.get("alert")
+            ):
+                blocker = prerequisites(mounts)
+                if blocker:
+                    interrupt(rule)
+                    blocked(rule, blocker, clock())
+                    continue
             status = decide(rule, flag, clock())
             if status == "restart":
                 if restarted:
                     rule["status"] = "Waiting for the next recovery check"
                     continue
-                blocker = check_dependencies(
-                    engine,
-                    library,
-                    project["name"],
-                    container,
-                    project["containers"],
-                    mounts,
-                )
+                blocker = prerequisites(mounts)
                 if blocker:
-                    report["blocker"] = blocker
-                    rule["status"] = "Waiting · " + blocker
+                    blocked(rule, blocker, clock())
                     continue
-                if classification(target)[0] != "failure":
+                latest, _, reason = classification(target)
+                if latest != "failure" or reason != diagnosis:
                     interrupt(rule)
                     rule["status"] = "State changed · rechecking"
                     continue
@@ -195,27 +265,49 @@ def recover(engine, library, rules, inventory, record, now=None):
                 )
                 try:
                     docker("restart", target, timeout=45)
-                    flag = classification(target)[0]
+                    flag, mounts, diagnosis = classification(target)
+                    if diagnosis:
+                        incident(rule, diagnosis, clock())
                 except HTTPException:
                     flag = "failure"
+                    report["blocker"] = "Docker could not confirm the restart"
+                if flag == "healthy":
+                    blocker = prerequisites(mounts)
+                    if blocker:
+                        interrupt(rule)
+                        blocked(rule, blocker, clock())
+                        continue
                 status = decide(rule, flag, clock())
                 record(f"{name} · {status}")
-            if report and not report.get("resolved") and flag == "healthy":
-                if clock() - rule["healthy_since"] >= STABLE:
-                    report["resolved"] = int(clock())
-                    record(
-                        f"{name} · stable for five minutes after {report['attempts']} recovery attempts"
-                    )
-                else:
-                    status = "Verifying stability"
+            if flag == "starting" and report:
+                blocked(rule, "Health check pending · review the startup logs", clock())
+                continue
+            rule.pop("blockedSince", None)
+            if flag == "healthy":
+                if report:
+                    status = stable(rule, report, clock(), record, name)
+                elif clock() - rule["healthy_since"] >= STABLE:
+                    rule.pop("alert", None)
+            if flag == "held" and (
+                diagnosis == OOM
+                or container.get("state") == "exited"
+                and not container.get("status", "").startswith("Exited (0)")
+            ):
+                rule["alert"] = diagnosis
             if status == COOLING:
-                problems["cooldown-" + target] = (
-                    name + " restarted three times in an hour · check the app logs"
-                )
+                rule["alert"] = "Three restarts in one hour. " + report["diagnosis"]
             if status == EXHAUSTED:
-                problems["recovery-" + target] = name + " reached its recovery limit"
+                rule["alert"] = "Recovery limit reached. " + report["diagnosis"]
             rule["status"] = status
         except (OSError, HTTPException, ValueError, KeyError):
             interrupt(rule)
-            rule["status"] = "Unable to verify health or storage"
-    return problems
+            blocked(rule, "Unable to verify health or storage", clock())
+    return {
+        ("cooldown-" if rule["status"] == COOLING else "recovery-") + target: rule.get(
+            "name", target
+        )
+        + " · "
+        + rule["alert"]
+        for target, rule in rules.items()
+        if rule.get("alert")
+    }

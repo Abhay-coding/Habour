@@ -43,7 +43,17 @@ Stopping a container through Harbor disables its rule. Paused containers, ambigu
 
 ### Recovery reports
 
-Open **Activity → Recovery → Recovery report** for an opted-in service. Harbor keeps the latest incident per enabled container rule. It records the first detection time, observed Docker failure, most recent dependency or mount blocker, restart count, last attempt and verified stability time. The record survives a Harbor restart. Disabling the rule removes it.
+Open **Activity → Recovery → Recovery report** for an opted-in service. Harbor keeps the latest detailed report and a short history of resolved incidents per enabled container rule. It records the first detection time, observed Docker failure, most recent dependency or mount blocker, restart count, last attempt and verified stability time. The record survives a Harbor restart. Disabling the rule removes it.
+
+### Recurring failures
+
+In the v0.2.15 source preview, an enabled service rule remembers up to 72 resolved incidents from the preceding 24 hours. Harbor matches the container ID and Docker diagnosis, such as a failed health check or a specific exit code. These are observed symptoms. Different underlying faults can produce the same symptom.
+
+- If the same failure returns after two separate recoveries that required restarts, Harbor pauses further automatic restarts for that incident. Polls and retries within a single outage count once. The pause survives a server restart and stays in place until Harbor verifies a recovery or you disable the rule.
+- Harbor verifies the app, declared dependencies, original library drive and expected volumes during the five-minute stability check. A missing prerequisite blocks a restart without using an attempt. Harbor tries again when prerequisites return and the retry limits allow it.
+- A blocker lasting five minutes, repeated failure or exhausted retry budget raises an incident. Review **Activity → Self-healing center → Service recovery**. Check the named dependency, reconnect the original drive or review the service logs before a manual start. Acknowledging the incident silences it while verification continues.
+- An approval permits restarting that container only. Harbor never grants the approval to a replacement after an update. Review the current app version and enable the new container separately. An unavailable original can be removed from monitoring with **Disable**.
+
 
 Docker health failures, unexpected exits and reported out-of-memory kills provide diagnostic clues. An ambiguous stop stays under manual control. Harbor records a short explanation without copying Docker logs or environment variables. An incident closes only after five observed healthy minutes. A service without a health check can only be verified at the process level.
 

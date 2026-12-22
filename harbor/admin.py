@@ -317,20 +317,33 @@ def register(app, base, state, guard, identity, token, save, library):
                         queue.state["rules"] = copy.deepcopy(rules)
                         queue.save(event)
 
-                problems.update(recover(engine, library, rules, inventory, checkpoint))
+                recover(engine, library, rules, inventory, checkpoint)
                 checkpoint()
+            # A single incident key survives cooldown, verification and Docker outages.
+            rules = queue.state["rules"]
+            for target, rule in rules.items():
+                if rule.get("alert"):
+                    problems["recovery-" + target] = (
+                        rule.get("name", target) + " · " + rule["alert"]
+                    )
         finally:
             engine.lock.release()
         if engine.enabled and not inventory["online"]:
             problems["docker"] = "Docker unavailable"
         for p in inventory["projects"]:
             if p["status"] == "Needs attention":
-                problems["app-" + p["name"]] = p["name"] + " needs attention"
+                failing = [
+                    c
+                    for c in p["containers"]
+                    if c.get("state") != "running" or "unhealthy" in c.get("status", "")
+                ]
+                if not failing or any(c["id"] not in rules for c in failing):
+                    problems["app-" + p["name"]] = p["name"] + " needs attention"
         with guard:
             current = state["incidents"]
-            if current.keys() != problems.keys():
+            if {key: item["text"] for key, item in current.items()} != problems:
                 state["incidents"] = {
-                    key: current.get(key, dict(text=value, ack=False, sent=[]))
+                    key: dict(current.get(key, dict(ack=False, sent=[])), text=value)
                     for key, value in problems.items()
                 }
                 save("Server alerts updated")

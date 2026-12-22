@@ -300,14 +300,18 @@ const { chromium } = require("playwright");
       const recoveryUrl = "**/api/v1/compute?services=1";
       await p.route(recoveryUrl, (route) => route.fulfill({ json: {
         services: [{ id: "music", name: "Music server" }],
-        rules: { music: { attempts: 0, status: "Healthy", report: {
+        rules: { music: { attempts: 0, status: "Repeated failure · automatic restarts paused",
+          alert: "Check the app logs and upstream services.", report: {
+          occurrences: 3, priorRepairs: 2,
           diagnosis: "Docker health check failed. Check app logs and upstream services.",
-          started: 1700000000, lastAttempt: 1700000060, resolved: 1700000360, attempts: 1,
+          started: 1700000000, checked: 1700000060, attempts: 0,
         } } },
       } }));
       await p.locator('[data-action="compute:recovery"]').click();
       await p.getByText("Recovery report", { exact: true }).click();
       await p.getByText(/Docker health check failed/).waitFor();
+      await p.getByText("3 matching incidents", {exact:true}).waitFor();
+      await p.locator('dialog p[role="status"]').filter({hasText:"Check the app logs and upstream services"}).waitFor();
       await p.unroute(recoveryUrl);
       await p.locator("dialog").screenshot({ path: "test-results/recovery-report.png" });
       await p.getByText(/one service per check/).waitFor();
