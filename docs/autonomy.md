@@ -52,7 +52,7 @@ Manual intervention, a restart, missing readings or blocked checks break the pat
 
 ### Checking dependencies
 
-In the v0.2.21 source preview, Harbor follows the `depends_on` links in the active Compose project before restarting an app or confirming a repair. For example, a web app might rely on an API that needs a database. A healthy API can mask a database outage. Harbor checks both services and all their visible replicas. A missing service or an unhealthy replica holds the restart without spending an attempt.
+In v0.2.21, Harbor follows the `depends_on` links in the active Compose project before restarting an app or confirming a repair. For example, a web app might rely on an API that needs a database. A healthy API can mask a database outage. Harbor checks both services and all their visible replicas. A missing service or an unhealthy replica holds the restart without spending an attempt.
 
 Open **Activity → Repairs → Checking dependencies** to see which service is blocking recovery. After an outage, Harbor needs two healthy observations at least a minute apart before it can restart the dependent app. The time shown is the earliest recheck. A failed check, changed project membership, interrupted monitoring, a clock reversal or a gap longer than three minutes starts the check again.
 
