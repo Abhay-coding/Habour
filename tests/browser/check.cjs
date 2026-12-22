@@ -238,6 +238,43 @@ const { chromium } = require("playwright");
         await click("Close");
       }
       await click("Activity");
+      await p.getByText("Harbor is on watch").waitFor();
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({width, height:900});
+        await p.locator("#autonomy").screenshot({path:"test-results/autonomy" + width + ".png"});
+        if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+          throw Error("Autonomy overflow");
+      }
+      await click("Pause all");
+      await p.getByText("Automation is paused").waitFor();
+      await p.locator("#autonomy").screenshot({path:"test-results/autonomy-paused.png"});
+      await click("Resume");
+      await p.getByText("Harbor is on watch").waitFor();
+      for (const name of ["plan", "switches", "updates", "recovery", "reports", "timeline"]) {
+        await p.locator('[data-action="auto:' + name + '"]').click();
+        await p.locator("dialog[open]").waitFor();
+        for (const width of [1440, 768, 360]) {
+          await p.setViewportSize({width, height:900});
+          await p.locator("dialog").screenshot({path:"test-results/auto-" + name + width + ".png"});
+          if (await p.locator("dialog").evaluate((d) => d.scrollWidth > d.clientWidth))
+            throw Error("Autonomy dialog overflow " + name);
+        }
+        if (name === "recovery") {
+          await click("Run a drill now");
+          await p.getByRole("heading", {name:"Recovery readiness"}).waitFor();
+          await p.getByText("Dashboard started from the saved settings").waitFor({timeout:30000});
+          await p.locator("dialog").screenshot({path:"test-results/auto-drill.png"});
+        }
+        await click("Close");
+      }
+      await p.locator('[data-action="auto:switches"]').click();
+      await p.getByLabel(/Recovery drills/).uncheck();
+      await click("Save choices");
+      await p.getByText("4 of 7 on").waitFor();
+      await p.locator('[data-action="auto:switches"]').click();
+      await p.getByLabel(/Recovery drills/).check();
+      await click("Save choices");
+      await p.getByText("5 of 7 on").waitFor();
       await p.locator('[data-action="compute:center"]').click();
       await p.getByText("Usage pattern", {exact:true}).waitFor();
       for (const width of [1440, 768, 360]) {

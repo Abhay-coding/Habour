@@ -299,6 +299,7 @@ async function action(command) {
     a = account.apps?.[+arg];
   if (cmd === "manage" && !demo) return manage(arg);
   if (cmd === "compute" && !demo) return computeAction(arg);
+  if (cmd === "auto" && !demo) return autoAction(arg);
   if (cmd === "pool" && !demo) return poolAction(arg);
   if (cmd === "duplicates") return duplicates();
   if (cmd === "gallery") return gallery();

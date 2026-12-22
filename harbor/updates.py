@@ -412,6 +412,7 @@ class Updater:
                 approved=bool(info and self.state.get("approved") == info.get("sha256")),
                 support=self.support(),
                 stage=self.stage,
+                busy=self.busy(),
                 waiting=self.state.get("waiting", ""),
                 last={
                     k: result.get(k) for k in ("version", "at", "outcome", "detail")

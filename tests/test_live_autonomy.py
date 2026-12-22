@@ -1,0 +1,268 @@
+"""Opt-in drills with disposable containers and a disposable packaged server."""
+
+import http.client
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import psutil
+import pytest
+
+from harbor import autonomy, server, trends, updates, watchdog
+from harbor.engine import docker
+from harbor.scheduler import DEFAULTS
+
+HEADERS = {"X-Harbor": "1", "Content-Type": "application/json"}
+
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    monkeypatch.setenv("HARBOR_DOCKER", "1")
+    app = server.create_app(tmp_path)
+    client = app.test_client()
+    client.environ_base["HTTP_X_HARBOR"] = "1"
+    assert (
+        client.post(
+            "/api/v1/setup",
+            json=dict(
+                name="Drill",
+                password=secrets.token_hex(20),
+                code=app.config["SETUP_CODE"],
+            ),
+        ).status_code
+        == 200
+    )
+    name = "harbor-" + secrets.token_hex(8)
+    folder = app.extensions["engine"].root / "disposable" / name
+    folder.mkdir(parents=True)
+    (folder.parent / "current.json").write_text(json.dumps(name))
+    (folder / "compose.json").write_text(
+        json.dumps({"services": {"app": {"image": "alpine:3.22"}}})
+    )
+    made = []
+
+    def run(*extra, command=("sleep", "300")):
+        cid = docker(
+            "run",
+            "-d",
+            "--network",
+            "none",
+            "--memory",
+            "64m",
+            "--label",
+            "com.docker.compose.project=" + name,
+            "--label",
+            "com.docker.compose.service=app",
+            *extra,
+            "alpine:3.22",
+            *command,
+        )
+        made.append(cid)
+        return cid
+
+    try:
+        yield app, client, run
+    finally:
+        for cid in made:
+            docker("rm", "-f", cid)
+        app.extensions["compute"].db.close()
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
+def test_memory_failures_and_pause_with_real_containers(live):
+    app, client, run = live
+    q, engine = app.extensions["compute"], app.extensions["engine"]
+    cid = run()
+    inventory = engine.overview(False)
+    trends.observe_services(q, inventory, time.time())
+    autonomy.sample_services(q, inventory, time.time())
+    rows = q.db.execute("SELECT id, mem FROM services").fetchall()
+    assert [r[0] for r in rows] == [cid] and rows[0][1] > 0
+
+    # While paused, a crashed app is reported but never restarted.
+    bad = run(command=("sh", "-c", "sleep 1; exit 3"))
+    q.state["rules"][bad] = dict(name="app", attempts=0, due=0)
+    assert (
+        client.post("/api/v1/autonomy", json=dict(action="pause", enabled=True))
+    ).status_code == 200
+    time.sleep(3)
+    started = docker("inspect", "--format", "{{.State.StartedAt}}", bad)
+    for _ in range(3):
+        app.extensions["monitor"]()
+    assert docker("inspect", "--format", "{{.State.StartedAt}}", bad) == started
+    assert any(
+        k.startswith("app-") for k in client.get("/api/v1/manage").json["incidents"]
+    )
+    # Resuming hands the same app back to bounded recovery.
+    client.post("/api/v1/autonomy", json=dict(action="pause", enabled=False))
+    app.extensions["monitor"]()
+    assert q.state["rules"][bad]["status"].startswith("Retry in")
+    q.state["rules"][bad]["due"] = 0  # Skip the deliberate one-minute wait.
+    app.extensions["monitor"]()
+    assert docker("inspect", "--format", "{{.State.StartedAt}}", bad) != started
+    assert trends.observe_services(q, engine.overview(False), time.time()) is not None
+
+
+@pytest.fixture
+def packaged(tmp_path, monkeypatch):
+    source = Path(os.getenv("HARBOR_EXE", "dist/Harbor.exe")).resolve(strict=True)
+    exe = tmp_path / "program" / "Harbor.exe"
+    exe.parent.mkdir()
+    shutil.copyfile(source, exe)
+    home = tmp_path / "data"
+    home.mkdir()
+    for key in list(os.environ):
+        if key.startswith("HARBOR_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("HARBOR_DOCKER", "0")
+    app = server.create_app(home)
+    response = app.test_client().post(
+        "/api/v1/setup",
+        json=dict(
+            name="Drill", password=secrets.token_hex(20), code=app.config["SETUP_CODE"]
+        ),
+        headers={"X-Harbor": "1"},
+    )
+    cookie = response.headers["Set-Cookie"].split(";")[0]
+    app.extensions["compute"].db.close()
+    (home / "Library" / "check.txt").write_bytes(b"preserve me")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+
+    def api(path, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            conn.request(
+                "POST" if body else "GET",
+                "/api/v1/" + path,
+                json.dumps(body) if body else None,
+                dict(HEADERS, Cookie=cookie),
+            )
+            res = conn.getresponse()
+            data = json.loads(res.read())
+            assert res.status == 200, data
+            return data
+        finally:
+            conn.close()
+
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    started = []
+
+    def start():
+        started.append(
+            subprocess.Popen(
+                [str(exe), "--server", "--no-browser"],
+                env=dict(os.environ, HARBOR_HOME=str(home), PORT=str(port)),
+                startupinfo=startup,
+            )
+        )
+        return started[-1]
+
+    def wait(check, limit=170):
+        until = time.monotonic() + limit
+        while time.monotonic() < until:
+            if check():
+                return
+            time.sleep(1)
+        files = {f.name: f.read_text() for f in home.glob("update*.json")}
+        pytest.fail(f"Timed out. {files} {watchdog.history(home)}")
+
+    try:
+        yield exe, home, port, api, start, wait
+    finally:
+        for launcher in started:
+            if launcher.poll() is None:
+                for process in psutil.Process(launcher.pid).children(recursive=True):
+                    process.kill()
+                launcher.kill()
+                launcher.wait(timeout=10)
+
+
+windows = pytest.mark.skipif(
+    sys.platform != "win32" or os.getenv("HARBOR_TEST_EXE") != "1",
+    reason="Requires a Windows release build and HARBOR_TEST_EXE=1",
+)
+
+
+@windows
+def test_packaged_update_replaces_running_server(packaged):
+    exe, home, port, api, start, wait = packaged
+    # Trailing bytes give the same working program a different identity.
+    candidate = home / "updates" / "Harbor.exe"
+    candidate.parent.mkdir()
+    candidate.write_bytes(exe.read_bytes() + b"\0" * 16)
+    sha = updates.checksum(candidate)
+    (home / "updates.json").write_text(
+        json.dumps(
+            dict(
+                policy="scheduled",
+                checked=1,
+                retry=int(time.time()) + 86400,
+                info=dict(version="v9.0.0", sha256=sha, size=candidate.stat().st_size),
+            )
+        )
+    )
+    # Use the owner setting so a busy test computer can still run the drill.
+    settings = dict(
+        prefs=dict(DEFAULTS, ram=99, cpu=99), jobs=[], events=[], rules={}, indexed=0
+    )
+    (home / "compute.json").write_text(json.dumps(settings))
+    start()
+    wait(lambda: watchdog.healthy(port), 90)
+    wait(lambda: api("compute")["samples"] is not None, 20)
+    time.sleep(6)  # The first host reading must be recorded.
+    waiting = api("autonomy")["update"]
+    assert not waiting["blocked"] and not waiting["support"], waiting
+    api("autonomy", dict(action="install", sha256=sha))
+    wait(lambda: updates.read(home / "update-result.json").get("outcome"))
+    result = updates.read(home / "update-result.json")
+    assert result["outcome"] == "Installed", result
+    assert updates.checksum(exe) == sha and watchdog.healthy(port)
+    assert api("autonomy")["point"]["count"] >= 1
+    assert (home / "Library" / "check.txt").read_bytes() == b"preserve me"
+
+
+@windows
+def test_packaged_update_that_cannot_start_is_undone(packaged):
+    import ctypes
+
+    exe, home, port, api, start, wait = packaged
+    original = updates.checksum(exe)
+    candidate = home / "updates" / "Harbor.exe"
+    candidate.parent.mkdir()
+    # A real program that always exits with an error for these arguments.
+    shutil.copyfile(Path(os.environ["WINDIR"]) / "System32" / "where.exe", candidate)
+    launcher = start()
+    wait(lambda: watchdog.healthy(port), 90)
+    request = dict(
+        version="v9.0.0", sha256=updates.checksum(candidate), at=int(time.time())
+    )
+    (home / "update-request.json").write_text(json.dumps(request))
+    child = next(
+        p
+        for p in psutil.Process(launcher.pid).children(recursive=True)
+        if "--desktop-child" in p.cmdline()
+    )
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = ctypes.c_void_p(kernel.OpenProcess(1, False, child.pid))
+    assert kernel.TerminateProcess(handle, updates.RESTART)
+    kernel.CloseHandle(handle)
+    wait(lambda: updates.read(home / "update-result.json").get("outcome"), 60)
+    result = updates.read(home / "update-result.json")
+    assert result["outcome"] == "Rolled back", result
+    wait(lambda: watchdog.healthy(port), 90)
+    assert updates.checksum(exe) == original
+    assert request["sha256"] in [f["sha256"] for f in result["failed"]]
+    assert (home / "Library" / "check.txt").read_bytes() == b"preserve me"

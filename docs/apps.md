@@ -64,6 +64,8 @@ Enable push alerts separately per profile. Harbor checks once a minute while run
 
 ## Quiet operation
 
+Weekly summaries, critical alerts in quiet hours and remote automation controls are described in [Autonomous maintenance](autonomy.md#phone).
+
 In v0.2.15, open a server on a phone with controls and choose **Turn on summary**. The phone displays recent recoveries, jobs that waited, manual service actions and current open alerts. The detailed incidents appear in the same controls. Turn on push alerts separately for a generic morning reminder. Your phone fetches the details directly from Harbor when you open controls.
 
 - Each subscribed phone gets one reminder after 08:00 server time. A failed submission retries after 15 minutes. Accepted submissions are remembered across restarts. If Harbor was offline for several days it sends only the current reminder. A provider timeout after acceptance can still result in a duplicate.

@@ -39,6 +39,9 @@ if [ "${1:-}" != rollback ]; then
     sed "s|/opt/harbor|$stage|g" "deploy/$job.service" > "$stage/$job.service"
     install -m 644 "$stage/$job.service" "deploy/$job.timer" /etc/systemd/system/
   done
+  # Installed but not enabled. The owner decides whether Harbor may update itself.
+  sed "s|/opt/harbor|$stage|g" deploy/harbor-update.service > "$stage/harbor-update.service"
+  install -m 644 "$stage/harbor-update.service" deploy/harbor-update.path /etc/systemd/system/
   systemctl daemon-reload
 fi
 systemctl enable harbor

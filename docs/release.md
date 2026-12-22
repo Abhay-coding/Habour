@@ -95,6 +95,21 @@ The pinned [CasaOS v0.4.15 release](https://github.com/IceWhaleTech/CasaOS/relea
 
 Run `./deploy/windows.ps1` in PowerShell on Windows x64 with Python 3.11 or 3.12 and Tk installed. The script builds in a separate environment, launches the packaged self-test and writes `dist/Harbor.exe` and its SHA-256 file. Publish both assets from the same commit. Verify the public download against the local hash. See [Windows setup](windows.md) for the first-run and pairing checks.
 
+### Linux release package
+
+Run `sh deploy/package-linux.sh` after committing. It writes `dist/harbor-linux.tar.gz` and its checksum from committed files only. Publish both with the Windows files. Without them, Linux servers report that the release has no package for their system.
+
+### Update drills
+
+These use a disposable copy of the EXE and disposable containers. Set `HARBOR_EXE` to test a build outside `dist`.
+
+```powershell
+$env:HARBOR_TEST_EXE = "1"
+$env:HARBOR_TEST_DOCKER = "1"
+python -m pytest -q tests/test_live_autonomy.py
+Remove-Item Env:HARBOR_TEST_EXE, Env:HARBOR_TEST_DOCKER
+```
+
 ### Windows watchdog drill
 
 After building the EXE, run the following in PowerShell from the project root with the test environment active. This starts a temporary owner account on loopback and terminates or suspends only the server processes launched for the drill. The freeze test takes at least 90 seconds. It exercises the sign-in command with a disposable profile when port 8787 is free and falls back to an ephemeral server port otherwise. No real login registration is changed. It checks recovery, file and session continuity, and the recovery opt-out.

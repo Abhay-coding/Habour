@@ -63,6 +63,8 @@ Run `python -m pytest -q tests` followed by `python -m tests.browser`. With FFmp
 
 ## Self-healing center
 
+Scores, the pause button, reports and preventive actions are described in [Autonomous maintenance](autonomy.md).
+
 Open **Activity → Self-healing center** on the owner dashboard. Check the current workload limits, expected idle time, backup checks, service recovery and recent daily reports. These routines run in the server monitor even when the browser is closed.
 
 - **Learn locally.** Harbor groups its five-minute readings by hour on the server clock. It uses up to five recent comparable dates from the last 14 days. Once at least two weekdays or two weekend days have six readings for the hour, it uses that group for the matching day type. Until then it combines all qualifying dates. At least two dates and two thirds of the selected dates must agree. Three playback or focus/protected-app readings in an hour count as a session for that date. Harbor excludes its own running jobs from the high-load count.

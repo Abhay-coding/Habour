@@ -71,6 +71,8 @@ Open **Activity → Self-healing center** to review maintenance windows, service
 
 ## Approved updates
 
+From v0.2.17 a running Harbor can [update itself](autonomy.md#harbor-updates) after you choose a policy. The script below remains the way to update v0.2.15 and v0.2.16, or a closed installation.
+
 The source checkout includes `deploy/update-windows.ps1`. Use this for a Windows installation in a directory only you can write to. Keep a separate verified backup of your data. Close Harbor first. Run the script from the checkout as your normal Windows user. This example installs the published v0.2.15 release into an existing copy at the path you supply.
 
 ```powershell

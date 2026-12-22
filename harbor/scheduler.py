@@ -169,6 +169,7 @@ class Scheduler:
         self.service_sample = 0
         self.commit = None
         self.drilling = False
+        self.beat = lambda: None
         self.me = psutil.Process()
         self.last = 0
         self.metrics = {}

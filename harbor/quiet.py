@@ -46,5 +46,19 @@ def due(phone, now):
     )
 
 
+def week(now):
+    year, number, _ = date.fromtimestamp(now).isocalendar()
+    return f"{year}-{number:02}"
+
+
+def weekly_due(phone, now):
+    return (
+        phone.get("weekly")
+        and time.localtime(now).tm_hour >= 8
+        and phone.get("weeklyWeek", "") < week(now)
+        and now >= phone.get("digestRetry", 0)
+    )
+
+
 def muted(phone, now):
     return phone.get("quiet") and time.localtime(now).tm_hour not in range(7, 22)

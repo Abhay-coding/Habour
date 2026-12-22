@@ -552,6 +552,8 @@ def change(q, pilot, data):
         elif op == "check":
             updater.start(updater.check, time.time())
         elif op == "approve":
+            if updater.state["policy"] == "manual":
+                raise Rejected("Choose the scheduled update policy first")
             updater.approve(data.get("sha256"))
             q.save("Harbor update approved")
         elif op == "install":

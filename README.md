@@ -18,6 +18,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **Harbor v0.2.11** adds [recovery reports](docs/compute.md#recovery-reports) and [automatic rollback during app updates](docs/apps.md#update-verification). These changes require Docker management.
 
+**Source preview · v0.2.17** · [Autonomous maintenance](docs/autonomy.md) puts reliability and autonomy scores, a pause button and an explained timeline at the top of **Activity**. Harbor can check for official releases, install approved ones and return to the previous version if a new one is unhealthy. It saves settings recovery points, rehearses recovery every week and reports on 7, 30 and 90 days. See [what was checked](docs/autonomy.md#what-was-checked-for-v0217-preview) and what still needs real devices.
+
 **Source preview · v0.2.16** · [Approved Windows updates](docs/windows.md#approved-updates) retain the previous EXE and check startup before and after replacement. Linux upgrades check for a stable instance. [Recovery rehearsals](docs/release.md#reliability-checks) test the restored dashboard before a scheduled backup check passes.
 
 **New in v0.2.15** · Turn on a [daily phone summary](docs/apps.md#quiet-operation) to review recoveries, deferred work and open alerts. See seven days of automatic care in **Activity → Self-healing center → Daily reports**.

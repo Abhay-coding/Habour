@@ -11,7 +11,7 @@ import psutil
 from flask import abort, jsonify, request
 from werkzeug.security import check_password_hash
 
-from harbor import health, maintenance, network, quiet
+from harbor import autonomy, health, maintenance, network, quiet, trends
 from harbor.backup import schedule_status
 from harbor.backup import status as backup_status
 from harbor.catalog import require
@@ -34,6 +34,11 @@ def push(destination, incident):
     if incident == "digest":
         payload.pop("categoryId")
         payload["body"] = "Your daily server summary is ready."
+    elif incident == "weekly":
+        payload.pop("categoryId")
+        payload["body"] = "Your weekly server summary is ready."
+    elif autonomy.critical(incident):
+        payload["body"] = "A server problem needs attention soon."
     req = Request(
         "https://exp.host/--/api/v2/push/send",
         data=json.dumps(payload).encode(),
@@ -82,6 +87,10 @@ def register(app, base, state, guard, identity, token, save, library):
         result = engine.overview(owner)
         queue = app.extensions["compute"]
         result["compute"] = queue.view(False)
+        pilot = app.extensions["autonomy"]
+        result["autonomy"] = autonomy.overview(
+            queue, base, engine, pilot.updater, brief=True
+        )
         if not owner:
             with guard:
                 incidents = set(state["incidents"])
@@ -94,12 +103,17 @@ def register(app, base, state, guard, identity, token, save, library):
             if identity() == "phone":
                 phone = state["auth"][token()]
                 result["digestEnabled"] = phone.get("digest", False)
+                result["weeklyEnabled"] = phone.get("weekly", False)
+                result["criticalEnabled"] = phone.get("critical", False)
+                if result["weeklyEnabled"]:
+                    result["weekly"] = trends.report(trends.daily(queue), time.time(), 7)
                 if result["digestEnabled"]:
                     result["digest"] = quiet.summary(
                         queue, state["incidents"], time.time()
                     )
             if limited():
                 result["power"] = False
+                result.pop("autonomy")
             now = time.time()
             for key in list(tickets):
                 if tickets[key][1] < now:
@@ -134,11 +148,17 @@ def register(app, base, state, guard, identity, token, save, library):
                 "job",
                 "alerts",
                 "digest",
+                "weekly",
+                "critical",
             ):
                 abort(403, "This role cannot perform that action.")
-            if op == "digest" and identity() == "phone":
+            if op in ("digest", "weekly", "critical") and identity() == "phone":
                 require(type(d.get("enabled")) is bool)
-                state["auth"][token()]["digest"] = d["enabled"]
+                phone = state["auth"][token()]
+                phone[op] = d["enabled"]
+                if op == "weekly":
+                    # The first summary arrives after a full week, not right away.
+                    phone["weeklyWeek"] = quiet.week(time.time())
                 save()
                 return jsonify(ok=True)
             if op == "alerts" and identity() == "phone":
@@ -181,12 +201,18 @@ def register(app, base, state, guard, identity, token, save, library):
                 "job",
                 "reboot",
                 "hold",
+                "autonomy",
             ):
                 abort(403)
             if op not in ("logs", "export"):
                 user, until = tickets.pop(d.get("ticket"), (None, 0))
                 if user != token() or until < time.time():
                     abort(409, "Confirmation expired. Refresh the app list.")
+            if op == "autonomy":
+                autonomy.change(
+                    app.extensions["compute"], app.extensions["autonomy"], d
+                )
+                return jsonify(ok=True)
             if op == "hold":
                 enabled = d.get("enabled")
                 require(type(enabled) is bool)
@@ -285,8 +311,11 @@ def register(app, base, state, guard, identity, token, save, library):
         if protection not in ("Not configured", "Verified"):
             problems["backup"] = protection
         queue = app.extensions["compute"]
+        pilot = app.extensions["autonomy"]
+        live = app.config["MONITOR"] and bool(state["name"])
         now = time.time()
         with queue.lock:
+            paused = bool(queue.state.get("paused"))
             row = quiet.bump(queue.state, now)
             overdue = protection == "Backup overdue"
             if not row.get("observed") or overdue and not row.get("overdue"):
@@ -299,6 +328,17 @@ def register(app, base, state, guard, identity, token, save, library):
                 problems["cache"] = "Storage maintenance deferred"
         window = {"at": int(now)}
         problems.update(maintenance.alerts(queue, now, window))
+        if paused:
+            window["ready"] = False
+        if live:
+            queue.beat()
+            try:
+                pilot.before(now, window["ready"], problems)
+            except Exception as error:
+                # Automation must never silence the alerts below.
+                app.logger.warning("Automation check failed: %s", type(error).__name__)
+            if queue.drilling or queue.draining > now:
+                window["ready"] = False
         if app.config["MONITOR"] and state["name"] and window["ready"]:
             checking = schedule_status(base, now)["status"] == "Checking"
             with queue.lock:
@@ -330,15 +370,16 @@ def register(app, base, state, guard, identity, token, save, library):
         try:
             inventory = engine.overview(False)
             queue = app.extensions["compute"]
-            if not inventory["online"] and queue.state["rules"]:
+            if queue.state["rules"] and (paused or not inventory["online"]):
+                held = "Automation is paused" if paused else "Waiting for Docker"
                 with queue.lock:
                     if any(
-                        rule.get("status") != "Waiting for Docker"
+                        rule.get("status") != held
                         for rule in queue.state["rules"].values()
                     ):
                         for rule in queue.state["rules"].values():
                             interrupt(rule)
-                            rule["status"] = "Waiting for Docker"
+                            rule["status"] = held
                         queue.save()
             elif queue.state["rules"]:
                 # The engine lock serializes rule edits. Don't block job controls during Docker calls.
@@ -376,6 +417,11 @@ def register(app, base, state, guard, identity, token, save, library):
                     )
         finally:
             engine.lock.release()
+        if live:
+            try:
+                pilot.after(inventory, now, window["ready"])
+            except Exception as error:
+                app.logger.warning("Automation check failed: %s", type(error).__name__)
         if engine.enabled and not inventory["online"]:
             problems["docker"] = "Docker unavailable"
         for p in inventory["projects"]:
@@ -385,35 +431,61 @@ def register(app, base, state, guard, identity, token, save, library):
                     for c in p["containers"]
                     if c.get("state") != "running" or "unhealthy" in c.get("status", "")
                 ]
-                if not failing or any(c["id"] not in rules for c in failing):
+                if (
+                    paused
+                    or not failing
+                    or any(c["id"] not in rules for c in failing)
+                ):
                     problems["app-" + p["name"]] = p["name"] + " needs attention"
         with guard:
             current = state["incidents"]
             if {key: item["text"] for key, item in current.items()} != problems:
-                state["incidents"] = {
-                    key: dict(current.get(key, dict(ack=False, sent=[])), text=value)
-                    for key, value in problems.items()
+                # A problem that flickers within an hour is still the same problem.
+                recent = {
+                    key: item
+                    for key, item in state.get("recentIncidents", {}).items()
+                    if 0 <= now - item["at"] < 3600
                 }
+                for key in current.keys() - problems.keys():
+                    item = current[key]
+                    recent[key] = dict(at=now, ack=item["ack"], sent=item["sent"])
+                fresh = {}
+                for key, value in problems.items():
+                    known = current.get(key) or recent.pop(key, {})
+                    fresh[key] = dict(
+                        ack=known.get("ack", False),
+                        sent=known.get("sent", []),
+                        text=value,
+                    )
+                state.update(incidents=fresh, recentIncidents=recent)
                 save("Server alerts updated")
             issues = list(state["incidents"].items())
         for k, phone in phones:
-            for key, issue in issues + [("digest", None)]:
+            for key, issue in issues + [("weekly", None), ("digest", None)]:
                 with guard:
                     if (
                         state["auth"].get(k) is not phone
                         or not phone.get("control")
                         or not phone.get("push")
                         or phone["until"] <= time.time()
-                        or quiet.muted(phone, now)
                     ):
                         break
+                    if quiet.muted(phone, now) and not (
+                        phone.get("critical") and autonomy.critical(key)
+                    ):
+                        continue
                     if issue is None:
-                        if not quiet.due(phone, now):
+                        if not (quiet.weekly_due if key == "weekly" else quiet.due)(
+                            phone, now
+                        ):
                             continue
                     elif (
                         issue["ack"]
                         or phone["id"] in issue["sent"]
-                        or (phone.get("digest") and key == "predicted-load")
+                        or (
+                            (phone.get("digest") or phone.get("weekly"))
+                            and autonomy.soft(key)
+                        )
                     ):
                         continue
                     destination = phone.copy()
@@ -426,7 +498,10 @@ def register(app, base, state, guard, identity, token, save, library):
                         break
                     if issue is None:
                         if accepted:
+                            # One summary a day: Monday's weekly one replaces the daily.
                             phone["digestDay"] = quiet.day(now)
+                            if key == "weekly":
+                                phone["weeklyWeek"] = quiet.week(now)
                             phone.pop("digestRetry", None)
                         else:
                             phone["digestRetry"] = now + 900
@@ -439,6 +514,8 @@ def register(app, base, state, guard, identity, token, save, library):
 
     def cleanup():
         with guard:
+            if app.extensions["compute"].state.get("paused"):
+                return 0
             count = library.expire_trash()
             if count:
                 save(f"Recycle bin · permanently deleted {count} expired item(s)")

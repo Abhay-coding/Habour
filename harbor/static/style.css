@@ -913,3 +913,69 @@ video {
 }
 dialog .daily-report .between { margin-bottom: 6px; }
 dialog .daily-report p { margin: 4px 0; }
+
+.autopilot { padding: 24px; }
+.autopilot.held { border-color: #f4b562; }
+.autopilot > .between > div { min-width: 0; }
+.scores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin: 22px 0;
+}
+.score strong {
+  display: block;
+  font-size: 34px;
+  letter-spacing: -1px;
+  font-variant-numeric: tabular-nums;
+}
+.score strong span { font-size: 14px; letter-spacing: 0; color: var(--mute); }
+.score meter { width: 100%; height: 10px; margin: 6px 0; }
+.score meter::-webkit-meter-bar { background: var(--line); border: 0; }
+.score meter::-webkit-meter-optimum-value { background: var(--accent); }
+.score small { display: block; overflow-wrap: anywhere; }
+.facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  margin: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.facts > div { display: flex; flex-direction: column; justify-content: space-between; }
+.health-summary + .list { margin-top: 14px; }
+.facts dt { color: var(--mute); font-size: 13px; }
+.facts dd {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.attention {
+  margin: 18px 0 0;
+  padding: 16px 0 0 18px;
+  border-top: 1px solid var(--line);
+  line-height: 1.7;
+}
+#autonomy > .list { margin-top: 14px; }
+#autonomy { margin-bottom: 24px; }
+.decision { align-items: start; }
+.decision > svg { margin-top: 2px; }
+.decision > small { flex: none; }
+.choice {
+  display: flex;
+  align-items: start;
+  gap: 14px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.choice + .choice { border-top: 1px solid var(--line); }
+.choice input { flex: none; margin-top: 2px; }
+.choice small { display: block; margin-top: 3px; }
+@media (max-width: 680px) {
+  .autopilot { padding: 18px; }
+  .scores, .facts { gap: 14px; }
+  .decision { flex-wrap: wrap; }
+  .decision > b { flex-basis: calc(100% - 40px); }
+  .decision > small { margin-left: 31px; }
+}

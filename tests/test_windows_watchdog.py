@@ -22,7 +22,7 @@ from harbor import server, watchdog
 )
 @pytest.mark.parametrize("freeze", [False, True], ids=["crash", "freeze"])
 def test_packaged_recovery(tmp_path, monkeypatch, freeze):
-    exe = Path("dist/Harbor.exe").resolve(strict=True)
+    exe = Path(os.getenv("HARBOR_EXE", "dist/Harbor.exe")).resolve(strict=True)
     for key in list(os.environ):
         if key.startswith("HARBOR_"):
             monkeypatch.delenv(key)

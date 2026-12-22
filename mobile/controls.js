@@ -46,6 +46,79 @@ const input = {
   padding: 12,
   minHeight: 46,
 };
+const panel = {
+  padding: 12,
+  backgroundColor: "#152b28",
+  borderRadius: 14,
+  marginVertical: 8,
+};
+const heading = { color: "#85f4c7", fontWeight: "600", fontSize: 17 };
+function Autonomy({ data: a, server, send }) {
+  const [open, show] = useState(false);
+  const ask = (title, body, extra) =>
+    Alert.alert(title, body, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Confirm", onPress: () => send(extra) },
+    ]);
+  const score = (value) => (value == null ? "Learning" : value + "/100");
+  const next = a.schedule.find((item) => item.on);
+  const update = a.update.available && !a.update.blocked && a.update.available;
+  return (
+    <View style={panel}>
+      <Text style={heading}>
+        {a.paused ? "Automation is paused" : "Harbor is on watch"}
+      </Text>
+      <Text style={text}>
+        Reliability · {score(a.reliability.score)}
+        {"\n"}Autonomy · {score(a.autonomy.score)}
+        {"\n"}Problems avoided · {a.prevented} · Fixed for you · {a.resolved}
+        {next ? "\nNext · " + next.name + " · " + next.status : ""}
+      </Text>
+      <Button
+        label={a.paused ? "Resume automation" : "Pause all automation"}
+        action={() =>
+          a.paused
+            ? ask("Resume automation?", server, { action: "pause", enabled: false })
+            : send({ action: "pause", enabled: true })
+        }
+      />
+      {update && !a.update.support && (
+        <Button
+          label={"Install Harbor " + update.version + " when idle"}
+          action={() =>
+            ask("Install " + update.version + "?", server + "\nNeeds the scheduled or automatic policy.", {
+              action: "approve",
+              sha256: update.sha256,
+            })
+          }
+        />
+      )}
+      <Button
+        label={open ? "Hide choices" : "Automation choices"}
+        action={() => show(!open)}
+      />
+      {open &&
+        a.switches.map((item) => (
+          <Button
+            key={item.key}
+            label={item.label + " · " + (item.on ? "On" : "Off")}
+            action={() =>
+              ask((item.on ? "Turn off " : "Turn on ") + item.label + "?", item.text, {
+                action: "switch",
+                key: item.key,
+                enabled: !item.on,
+              })
+            }
+          />
+        ))}
+      {a.timeline.slice(0, 3).map((item, index) => (
+        <Text key={index} style={text}>
+          {item.title}
+        </Text>
+      ))}
+    </View>
+  );
+}
 export function Lock({ children }) {
   const [open, set] = useState(false);
   async function unlock() {
@@ -308,6 +381,13 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                   }
                 }}
               />
+              {status.autonomy && (
+                <Autonomy
+                  data={status.autonomy}
+                  server={(p.name || m.host) + " · " + p.url}
+                  send={(extra) => submit("autonomy", null, extra)}
+                />
+              )}
               {typeof status.digestEnabled === "boolean" && (
                 <View style={{ padding: 12, backgroundColor: "#152b28", borderRadius: 14, marginVertical: 8 }}>
                   <Text style={{ color: "#85f4c7", fontWeight: "600", fontSize: 17 }}>Daily summary</Text>
@@ -329,6 +409,37 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                   <Button label={status.digestEnabled ? "Turn off summary" : "Turn on summary"}
                     action={() => submit("digest", null, { enabled: !status.digestEnabled })} />
                 </View>
+              )}
+              {typeof status.weeklyEnabled === "boolean" && (
+                <View style={panel}>
+                  <Text style={heading}>Weekly summary</Text>
+                  {status.weekly && (
+                    <Text style={text}>
+                      Online · {status.weekly.online == null ? "Not enough data" : status.weekly.online + "%"}
+                      {"\n"}Handled automatically · {status.weekly.auto}
+                      {"\n"}App failures · {status.weekly.failures} · Recovered · {status.weekly.recovered}
+                    </Text>
+                  )}
+                  <Text style={text}>
+                    {p.alerts
+                      ? "Arrives Monday after 08:00 server time and replaces that day’s daily reminder."
+                      : "Enable push alerts for a Monday reminder."}
+                  </Text>
+                  <Button
+                    label={status.weeklyEnabled ? "Turn off weekly summary" : "Turn on weekly summary"}
+                    action={() => submit("weekly", null, { enabled: !status.weeklyEnabled })}
+                  />
+                </View>
+              )}
+              {p.alerts && p.quiet && typeof status.criticalEnabled === "boolean" && (
+                <Button
+                  label={
+                    status.criticalEnabled
+                      ? "Keep quiet hours silent"
+                      : "Allow critical alerts in quiet hours"
+                  }
+                  action={() => submit("critical", null, { enabled: !status.criticalEnabled })}
+                />
               )}
               {p.alerts && (
                 <Button

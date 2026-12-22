@@ -238,7 +238,7 @@ def drill(base, library, engine, now, budget=4 * 1024**3):
     def files():
         library.check()
         count = read_sample(library)
-        return True, f"{count} sample files opened" if count else "Library is empty"
+        return True, f"{count} sample file{'s' * (count != 1)} opened" if count else "Library is empty"
 
     def apps():
         rows = [a for a in app_points(engine) if a["path"]]

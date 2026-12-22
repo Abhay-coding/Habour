@@ -17,11 +17,11 @@ from tkinter import messagebox
 
 from waitress import create_server
 
-from harbor import network, startup, watchdog
+from harbor import VERSION, network, startup, watchdog
 from harbor.server import create_app
+from harbor.updates import RESTART
 from harbor.worker import Denied, Worker
 
-VERSION = "0.2.16-preview"
 BG = "#101516"
 PANEL = "#20292b"
 TEXT = "#f2f8f6"
@@ -92,6 +92,8 @@ class Desktop:
         self.login = "--login" in sys.argv
         self.marker = marker
         self.restarting = marker is not None and marker.name != "0"
+        self.updated = marker is not None and marker.name.startswith("update-")
+        self.code = 0
         self.root = root
         self.app = None
         self.proxy = None
@@ -223,11 +225,20 @@ class Desktop:
                 stream.write(str(self.port))
             self.root.after(5000, self.heartbeat)
             self.app.config["WATCHDOG"] = True
+            if getattr(sys, "frozen", False):
+                self.app.config["RESTART"] = lambda: self.root.after(0, self.update)
             if self.restarting:
                 watchdog.record(
-                    self.home, "Server restarted · local dashboard verified"
+                    self.home,
+                    "Server reopened after an update attempt"
+                    if self.updated
+                    else "Server restarted · local dashboard verified",
                 )
-        self.title("Server recovered" if self.restarting else "Server running")
+        self.title(
+            "Server running"
+            if self.updated or not self.restarting
+            else "Server recovered"
+        )
         self.label(f"Local dashboard  ·  127.0.0.1:{self.port}", 11, MINT)
         self.button("Open dashboard", self.open_dashboard, True)
         self.button("Open data folder", lambda: os.startfile(self.home))
@@ -244,6 +255,13 @@ class Desktop:
             self.root.iconify()
         elif "--no-browser" not in sys.argv and "--self-test" not in sys.argv:
             self.open_dashboard()
+
+    def update(self):
+        """Hand over to the launcher, which replaces the package and starts it."""
+        self.code = RESTART
+        self.stop_proxy()
+        self.http.close()
+        self.root.destroy()
 
     def heartbeat(self):
         try:
@@ -375,6 +393,7 @@ class Desktop:
         def finished():
             if self.proxy is link:
                 self.proxy = None
+                self.app.config["PRIVATE_SESSION"] = False
                 self.connect.config(text="Enable private pairing")
 
         def run():
@@ -392,6 +411,7 @@ class Desktop:
             preflight,
         )
         self.proxy = link
+        self.app.config["PRIVATE_SESSION"] = True
         self.connect.config(text="Disable private access", state="normal")
         threading.Thread(target=run, daemon=True).start()
 
@@ -399,6 +419,7 @@ class Desktop:
         if self.proxy:
             self.proxy.close()
             self.proxy = None
+            self.app.config["PRIVATE_SESSION"] = False
             self.connect.config(text="Enable private pairing")
             self.info.config(text="Local access only. Remote connections are disabled.")
 
@@ -581,6 +602,7 @@ def main():
     if "--server" in sys.argv or desktop.login:
         desktop.start()
     root.mainloop()
+    raise SystemExit(desktop.code)
 
 
 if __name__ == "__main__":

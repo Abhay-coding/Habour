@@ -1,0 +1,14 @@
+[Unit]
+Description=Install a verified Harbor release
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/harbor
+Environment=HARBOR_HOME=/var/lib/harbor
+EnvironmentFile=-/etc/harbor.env
+ExecStart=/opt/harbor/venv/bin/python -m harbor.updates apply
+TimeoutStartSec=45min
+UMask=0022
+PrivateTmp=true
+ProtectHome=true

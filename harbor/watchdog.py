@@ -8,9 +8,13 @@ import tempfile
 import time
 from pathlib import Path
 
+import psutil
+
 from harbor.engine import write
+from harbor.updates import RESTART, Swap, fresh_environment
 
 DELAYS = (5, 15, 60)
+UNHEALTHY = 76  # Internal result: the updated server did not prove healthy.
 
 
 def healthy(port):
@@ -63,11 +67,13 @@ def record(home, text):
     write(home / "watchdog.json", [entry, *history(home)[:19]])
 
 
-def supervise(home, launch, sleep=time.sleep):
+def supervise(home, launch, sleep=time.sleep, updater=None):
     # Each child can arm only its own attempt, after the real HTTP check.
     with tempfile.TemporaryDirectory(prefix="harbor-watch-") as folder:
-        for attempt in range(len(DELAYS) + 1):
-            marker = Path(folder) / str(attempt)
+        attempt = changes = 0
+        name = "0"
+        while True:
+            marker = Path(folder) / name
             try:
                 code = launch(attempt, marker)
             except OSError:
@@ -76,6 +82,23 @@ def supervise(home, launch, sleep=time.sleep):
                 return 1
             if code == 0:
                 return 0
+            replaced = False
+            if updater and code == RESTART:
+                # A rejected package also restarts the server that made room for it.
+                updater.begin()
+                replaced = True
+            elif updater and code == UNHEALTHY:
+                if not updater.rollback("The new version did not start correctly"):
+                    record(home, "Update needs review · open Harbor to check startup")
+                    return code
+                replaced = True
+            elif updater and attempt == len(DELAYS):
+                replaced = updater.undo_recent("The new version kept stopping")
+            if replaced:
+                changes += 1
+                attempt = 1
+                name = f"update-{changes}"
+                continue
             if not marker.exists():
                 if attempt:
                     record(home, "Restart failed · check storage and port availability")
@@ -95,6 +118,47 @@ def supervise(home, launch, sleep=time.sleep):
             sleep(delay)
             if not enabled(home):
                 return code
+            attempt += 1
+            name = f"{changes}-{attempt}" if changes else str(attempt)
+
+
+def stop(child):
+    """End one owned server, including the helper processes it started."""
+    try:
+        family = psutil.Process(child.pid).children(recursive=True)
+    except (psutil.Error, TypeError):
+        family = []
+    child.kill()
+    for process in family:
+        try:
+            process.kill()
+        except psutil.Error:
+            pass
+
+
+def settle(child, marker, limit=180, steady=60, pause=2):
+    """Return None once a new version stays healthy, or how it ended."""
+    began = time.monotonic()
+    since = None
+    while True:
+        try:
+            code = child.wait(timeout=pause)
+            # Closing the window is the owner's choice, not a failed update.
+            return 0 if code == 0 else UNHEALTHY
+        except subprocess.TimeoutExpired:
+            pass
+        now = time.monotonic()
+        try:
+            good = healthy(int(marker.read_text("ascii")))
+        except (OSError, ValueError):
+            good = False
+        since = (since or now) if good else None
+        if since and now - since >= steady:
+            return None
+        if now - began >= limit + steady:
+            stop(child)
+            child.wait()
+            return UNHEALTHY
 
 
 class FreezeCheck:
@@ -152,7 +216,7 @@ def monitor(home, child, marker, attempt):
                 continue
             record(home, "Dashboard and desktop unresponsive for 90 seconds")
             if marker.stat().st_mtime_ns == beat and enabled(home):
-                child.kill()
+                stop(child)
                 return child.wait()
         except OSError:
             # A missing marker means shutdown. Never guess if the check failed.
@@ -161,12 +225,23 @@ def monitor(home, child, marker, attempt):
 
 def run(home):
     command = [sys.executable]
-    if not getattr(sys, "frozen", False):
+    packaged = getattr(sys, "frozen", False)
+    if not packaged:
         command.extend(["-m", "harbor.desktop"])
+    swap = Swap(home, Path(sys.executable)) if packaged else None
 
     def launch(attempt, marker):
-        options = ["--server", "--no-browser"] if attempt else sys.argv[1:]
-        child = subprocess.Popen([*command, *options, "--desktop-child", str(marker)])
+        trial = swap.trial if swap else None
+        options = ["--server", "--no-browser"] if attempt or trial else sys.argv[1:]
+        child = subprocess.Popen(
+            [*command, *options, "--desktop-child", str(marker)],
+            env=fresh_environment() if swap and swap.fresh else None,
+        )
+        if trial:
+            code = settle(child, marker)
+            if code is not None:
+                return code
+            swap.commit()
         return monitor(home, child, marker, attempt)
 
-    return supervise(home, launch)
+    return supervise(home, launch, updater=swap)
