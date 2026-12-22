@@ -482,10 +482,14 @@ class Autopilot:
     def start_drill(self, now):
         if self.thread and self.thread.is_alive():
             return False
-        slot = coordination.Slot(self.base)
-        if not slot.acquire():
-            return False
-        self.q.drilling = True
+        # An update restarts the server, so the two never run together.
+        with self.q.lock:
+            if self.q.drilling or self.q.updating > now:
+                return False
+            slot = coordination.Slot(self.base)
+            if not slot.acquire():
+                return False
+            self.q.drilling = True
 
         def run():
             try:

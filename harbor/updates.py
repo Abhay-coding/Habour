@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -11,11 +12,12 @@ import tarfile
 import tempfile
 import threading
 import time
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from harbor import VERSION, points
+from harbor import VERSION, points, probe
 from harbor.engine import checksum, write
 
 REPO = "Abhay-coding/Habour"
@@ -27,6 +29,9 @@ RESTART = 75  # The launcher installs a verified update after this exit code.
 TAG = re.compile(r"v(\d{1,4})\.(\d{1,4})\.(\d{1,4})")
 SHA = re.compile("[0-9a-f]{64}")
 SYSTEM = Path("/var/lib/harbor-update")
+JOBS = "Waiting for current jobs, including other computers"
+DRAIN = 900  # New jobs wait this long at most, then get at least an hour to run.
+REST = 3600
 
 
 class Rejected(ValueError):
@@ -348,6 +353,10 @@ class Updater:
         self.file = base / "updates.json"
         self.state = dict(policy="manual", checked=0, retry=0)
         self.state.update(read(self.file))
+        # Permission to interrupt private access lasts for one install only.
+        self.state.pop("attended", None)
+        self.attended = None
+        self.rest = 0
         if self.state["policy"] not in POLICIES:
             self.state["policy"] = "manual"
         self.stage = ""
@@ -427,8 +436,13 @@ class Updater:
         with self.lock:
             self.state["policy"] = value
             self.state["retry"] = self.state["pauseUntil"] = 0
+            self.attended = None
             if value == "manual":
                 self.state.pop("approved", None)
+                self.state.pop("waiting", None)
+                self.q.draining = 0
+                # Withdraw a request the installer has not picked up yet.
+                (self.base / "update-request.json").unlink(missing_ok=True)
             self.save()
 
     def check(self, now):
@@ -458,26 +472,48 @@ class Updater:
             self.save()
         return not error
 
+    def chosen(self, sha256):
+        info = self.state.get("info")
+        if not info or info.get("sha256") != sha256:
+            raise Rejected("Check for updates again before approving")
+        if reason := self.blocked(info) or self.support():
+            raise Rejected(reason)
+
     def approve(self, sha256):
         with self.lock:
-            info = self.state.get("info")
-            if not info or info.get("sha256") != sha256:
-                raise Rejected("Check for updates again before approving")
-            if reason := self.blocked(info) or self.support():
-                raise Rejected(reason)
+            self.chosen(sha256)
             self.state["approved"] = sha256
             self.state.pop("waiting", None)
             self.save()
 
     def install_now(self, sha256):
         """An attended install skips the idle wait but keeps every safety check."""
-        self.approve(sha256)
-        if reason := self.obstacle(time.time(), True):
-            raise Rejected(reason)
         with self.lock:
-            self.state["attended"] = True
-            self.save()
-        self.start(self.install, time.time())
+            self.chosen(sha256)
+            if self.busy():
+                raise Rejected("An update check is already running")
+            if reason := self.reserve(time.time(), True):
+                raise Rejected(reason)
+            self.attended = sha256
+            self.start(self.install, time.time())
+
+    def permitted(self, info):
+        """The owner's latest choice decides, also after a long download."""
+        policy = self.state["policy"]
+        return (
+            self.attended == info["sha256"]
+            or policy == "automatic"
+            or policy == "scheduled"
+            and self.state.get("approved") == info["sha256"]
+        )
+
+    def reserve(self, now, attended=False):
+        """Claim the server for one install, or explain what comes first."""
+        with self.q.lock:
+            reason = self.obstacle(now, attended)
+            if not reason:
+                self.q.updating = math.inf
+            return reason
 
     def obstacle(self, now, attended=False):
         """Return the safety reason that keeps an update waiting."""
@@ -494,7 +530,9 @@ class Updater:
             if q.playing > now:
                 return "Waiting for playback to finish"
             if any(j["state"] in ("Running", "Remote", "Assigned") for j in q.jobs):
-                return "Waiting for current jobs, including other computers"
+                return JOBS
+            if q.drilling:
+                return "Waiting for the recovery drill to finish"
         if self.app.config.get("PRIVATE_SESSION") and not attended:
             return "Waiting. A restart would end the private access session"
         return ""
@@ -508,12 +546,11 @@ class Updater:
             policy = self.state["policy"]
             due = policy != "manual" and now >= self.state["retry"]
             info = self.state.get("info")
-            approved = info and (
-                policy == "automatic" or self.state.get("approved") == info.get("sha256")
-            )
             install = (
-                approved
+                info
+                and info.get("sha256")
                 and policy != "manual"
+                and self.permitted(info)
                 and not self.blocked(info)
                 and not self.support()
                 and now >= self.state.get("pauseUntil", 0)
@@ -522,16 +559,31 @@ class Updater:
             self.start(self.check, now)
         elif install:
             reason = self.obstacle(now)
-            # Drain first so other computers finish instead of losing their work.
-            self.q.draining = now + 900 if ready or self.q.draining > now else 0
             if not reason and not ready:
                 reason = "Waiting for an idle window"
+            self.drain(now, ready, reason)
             if reason:
                 self.wait(reason)
-            else:
-                self.start(self.install, now)
+                return
+            with self.lock:
+                # An owner's check or install may have started in the meantime.
+                if self.busy():
+                    return
+                if reason := self.reserve(now):
+                    self.wait(reason)
+                else:
+                    self.start(self.install, now)
         else:
+            self.q.draining = 0
             self.wait("")
+
+    def drain(self, now, ready, reason):
+        """Hold new jobs only when finishing the current ones allows the update."""
+        if reason != JOBS:
+            self.q.draining = 0
+        elif ready and now >= self.rest:
+            self.q.draining = now + DRAIN
+            self.rest = now + DRAIN + REST
 
     def wait(self, reason):
         with self.lock:
@@ -556,6 +608,18 @@ class Updater:
             self.stage = ""
 
     def install(self, now):
+        handed = False
+        try:
+            handed = self.prepare(now)
+        finally:
+            with self.lock:
+                self.attended = None
+            self.q.draining = 0
+            # After the handover, leave room for the restart before other work.
+            self.q.updating = time.time() + 1800 if handed else 0
+
+    def prepare(self, now):
+        """Return True once the verified package is handed to the installer."""
         info = self.state["info"]
         folder = self.base / "updates"
         try:
@@ -577,8 +641,7 @@ class Updater:
                 "Failed",
                 f"{error}. Nothing was changed.",
             )
-            self.q.draining = 0
-            return
+            return False
         except (OSError, ValueError) as error:
             text = (
                 str(error)
@@ -595,28 +658,41 @@ class Updater:
                 self.save()
             if tries >= 8:
                 conclude(self.base / "update-result.json", info, "Failed", text)
-            self.q.draining = 0
-            return
-        # Conditions can change during a download. Check again before stopping.
-        if reason := self.obstacle(time.time(), self.state.get("attended", False)):
-            self.wait(reason)
-            return
+            return False
+        # Conditions and the owner's choice can change during a download. The lock
+        # keeps a policy change from slipping between this check and the request.
         with self.lock:
+            if self.permitted(info):
+                reason = self.obstacle(time.time(), self.attended == info["sha256"])
+            else:
+                reason = "You changed the update policy"
+            if reason:
+                self.wait(reason if self.permitted(info) else "")
+                self.q.explain(
+                    "Updates",
+                    f"Stopped installing Harbor {info['version']}",
+                    reason + ". Nothing was changed.",
+                    "Waiting",
+                )
+                return False
             self.state["pauseUntil"] = int(time.time() + 1800)
             self.save()
-        self.stage = "Restarting"
-        self.q.explain(
-            "Updates",
-            f"Installing Harbor {info['version']}",
-            "Package verified and a recovery point saved.",
-            "Info",
-        )
-        write(
-            self.base / "update-request.json",
-            dict(version=info["version"], sha256=info["sha256"], at=int(time.time())),
-        )
-        if restart := self.app.config.get("RESTART"):
-            restart()
+            self.stage = "Restarting"
+            self.q.explain(
+                "Updates",
+                f"Installing Harbor {info['version']}",
+                "Package verified and a recovery point saved.",
+                "Info",
+            )
+            write(
+                self.base / "update-request.json",
+                dict(
+                    version=info["version"], sha256=info["sha256"], at=int(time.time())
+                ),
+            )
+            if restart := self.app.config.get("RESTART"):
+                restart()
+            return True
 
     test = staticmethod(self_test)
 
@@ -627,11 +703,12 @@ class Updater:
             if not result.get("at") or self.state.get("seen") == result["at"]:
                 return
             self.state["seen"] = result["at"]
-            for key in ("approved", "waiting", "attended"):
+            for key in ("approved", "waiting"):
                 self.state.pop(key, None)
             self.save()
         good = result["outcome"] == "Installed"
-        self.q.draining = 0
+        if not self.busy():
+            self.q.draining = self.q.updating = 0
         self.q.explain(
             "Updates",
             f"Harbor {result['version']} "
@@ -653,7 +730,53 @@ class Updater:
         return ""
 
 
-def apply_linux(home, root=SYSTEM, run=subprocess.run):
+class Service:
+    """Check for ourselves which service runs after the installer reports a problem."""
+
+    def __init__(
+        self, port, unit=Path("/etc/systemd/system/harbor.service"), run=subprocess.run
+    ):
+        self.port, self.unit, self.run = port, unit, run
+        self.before = self.definition()
+        self.instance = self.answer()
+
+    def definition(self):
+        try:
+            return self.unit.read_bytes()
+        except OSError:
+            return None
+
+    def answer(self):
+        try:
+            return probe.sample(self.port)
+        except (OSError, ValueError, HTTPException):
+            return None
+
+    def kept(self):
+        """Return "unchanged" or "restored" once proven, otherwise an empty string."""
+        if not self.before or self.definition() != self.before:
+            return ""
+        try:
+            active = self.run(
+                ["systemctl", "is-active", "--quiet", "harbor"], timeout=10
+            ).returncode
+            if active != 0:
+                return ""
+            probe.observe(self.port, 4, 2, retries=10)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            return ""
+        current = self.answer()
+        if not current:
+            return ""
+        if self.instance == current:
+            return "unchanged"
+        # A server that lost its owner account has not been restored.
+        if current[1] and not (self.instance and self.instance[1]):
+            return ""
+        return "restored"
+
+
+def apply_linux(home, root=SYSTEM, run=subprocess.run, service=None):
     """Privileged half. Trust only the release site, never the requesting account."""
     now = time.time()
     descriptor = os.open(
@@ -694,14 +817,34 @@ def apply_linux(home, root=SYSTEM, run=subprocess.run):
         except (Rejected, tarfile.TarError) as error:
             finish("Failed", f"{error}. Nothing was changed.")
             return
-        # The installer checks the new service and restores the old one itself.
-        code = run(["sh", "deploy/install.sh"], cwd=source, timeout=1800).returncode
+        # The installer checks the new service and tries to restore the old one. Its
+        # exit code is the same whether or not that worked, so look at the result.
+        service = service or Service(int(os.getenv("PORT") or 8787))
+        try:
+            code = run(
+                ["sh", "deploy/install.sh"], cwd=source, timeout=1800
+            ).returncode
+        except (OSError, subprocess.SubprocessError):
+            code = None
     if code == 0:
         finish("Installed", f"Replaced {VERSION} and passed the startup check.")
-    else:
+        return
+    state = service.kept()
+    if state == "restored":
         finish(
             "Rolled back",
-            "The installer reported a problem. The previous service was kept.",
+            "The new version was not healthy. The previous service is back and answering.",
+        )
+    elif state == "unchanged":
+        finish(
+            "Failed",
+            "The installer stopped early. The previous service never stopped.",
+        )
+    else:
+        finish(
+            "Review required",
+            "The update failed and Harbor could not confirm a working previous version. "
+            "Run sudo journalctl -u harbor, then sudo sh deploy/install.sh rollback.",
         )
 
 

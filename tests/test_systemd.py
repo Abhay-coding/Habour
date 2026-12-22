@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from harbor import updates
+
 
 @pytest.mark.skipif(
     os.getenv("HARBOR_TEST_SYSTEMD") != "1" or sys.platform != "linux",
@@ -78,6 +80,17 @@ healthy
             check=True,
             timeout=150,
         )
+
+        def user(args, **options):
+            return subprocess.run(["systemctl", "--user", *args[1:-1], unit.name], **options)
+
+        # The update helper must judge the running service, not an exit code.
+        service = updates.Service(port, unit, user)
+        assert service.kept() == "unchanged"
+        user(["systemctl", "restart", "harbor"], check=True)
+        assert service.kept() == "restored"
+        user(["systemctl", "stop", "harbor"], check=True)
+        assert service.kept() == ""
     finally:
         subprocess.run(["systemctl", "--user", "stop", unit.name], check=False)
         unit.unlink(missing_ok=True)
