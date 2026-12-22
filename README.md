@@ -4,13 +4,13 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.19/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.19)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.20/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.20)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
-**New in v0.2.19** · [Adaptive repair verification](docs/autonomy.md#adaptive-repair-verification) watches recurring failures for longer. Open **Activity → Repairs** to see how long each app has stayed healthy and why Harbor is still checking it. Physical-device testing remains pending.
+**v0.2.19** · [Adaptive repair verification](docs/autonomy.md#adaptive-repair-verification) watches recurring failures for longer. Open **Activity → Repairs** to see how long each app has stayed healthy and why Harbor is still checking it. Physical-device testing remains pending.
 
-**Source preview · v0.2.20** · Harbor [waits before restarting](docs/autonomy.md#waiting-before-a-restart) a running app that has repeatedly recovered on its own. **Activity → Repairs** shows the reason and earliest restart time.
+**New in v0.2.20** · Harbor [waits before restarting](docs/autonomy.md#waiting-before-a-restart) a running app that has repeatedly recovered on its own. **Activity → Repairs** shows the reason and earliest restart time.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
