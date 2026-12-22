@@ -179,7 +179,9 @@ function detailRows(s) {
       "auto:repairs",
       "wrench",
       "Repairs",
-      s.repairs.waiting?.length
+      s.repairs.dependencies?.length
+        ? plural(s.repairs.dependencies.length, "app") + " waiting on dependencies"
+        : s.repairs.waiting?.length
         ? "Giving " + plural(s.repairs.waiting.length, "app") + " time to recover"
         : s.repairs.watching?.length
         ? s.repairs.watching.length + " awaiting verification"
@@ -531,6 +533,15 @@ function repairsDialog() {
   const fact = (name, value) => "<dt>" + name + "</dt><dd>" + (value == null ? "Not enough data" : esc(value)) + "</dd>";
   dialog(
     "Repairs",
+    (r.dependencies?.length
+      ? part("Checking dependencies", lines(r.dependencies.map((hold) =>
+          "<strong>" + esc(hold.name) + "</strong> · Needs " + esc(hold.service) +
+          "<small>" + (hold.recheck
+            ? "First check passed. Harbor will check again at or after " + esc(date(hold.recheck)) + "."
+            : esc(hold.status)) +
+          " No restart attempts used while waiting.</small>"
+        )))
+      : "") +
     (r.waiting?.length
       ? part("Before restarting", lines(r.waiting.map((wait) =>
           "<strong>" + esc(wait.name) + "</strong> · Waiting for recovery" +

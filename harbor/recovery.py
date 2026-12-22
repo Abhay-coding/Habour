@@ -79,13 +79,23 @@ def needed(engine, project, container):
     """Services this one needs, directly or through others."""
     folder = engine.active(project)
     services = json.loads((folder / "compose.json").read_text("utf8"))["services"]
-    found, left = set(), [container["service"]]
-    while left:
-        for name in (services.get(left.pop()) or {}).get("depends_on", []):
-            if name not in found:
-                found.add(name)
-                left.append(name)
-    return found
+    return upstream(services, container["service"])
+
+
+def upstream(services, service):
+    """Check prerequisites before their consumers, visiting each service once."""
+    seen, ordered, stack = set(), [], [(service, False)]
+    while stack:
+        name, visited = stack.pop()
+        if visited:
+            if name != service:
+                ordered.append(name)
+        elif name not in seen:
+            seen.add(name)
+            stack.append((name, True))
+            for dep in (services.get(name) or {}).get("depends_on", []):
+                stack.append((dep, False))
+    return ordered
 
 
 def check_dependencies(engine, library, project, container, instances, mounts):
@@ -100,9 +110,13 @@ def check_dependencies(engine, library, project, container, instances, mounts):
     spec = doc["services"].get(container["service"])
     if not spec:
         return "Service missing from configuration"
-    for dep in spec.get("depends_on", []):
-        item = next((i for i in instances if i["service"] == dep), None)
-        if not item or classification(item["id"])[0] != "healthy":
+    for dep in upstream(doc["services"], container["service"]):
+        items = [i for i in instances if i["service"] == dep]
+        if (
+            dep not in doc["services"]
+            or not items
+            or any(classification(item["id"])[0] != "healthy" for item in items)
+        ):
             return f"Dependency {dep} is missing or unhealthy"
     actual = {m["Name"] for m in mounts if m["Type"] == "volume"}
     expected = {current.name + "_" + s.split(":")[0] for s in spec.get("volumes", [])}
@@ -114,6 +128,7 @@ def check_dependencies(engine, library, project, container, instances, mounts):
 
 
 def interrupt(rule):
+    rule.pop("dependencyCheck", None)
     report = rule.get("report")
     if report and not report.get("resolved"):
         report["interrupted"] = True
@@ -263,7 +278,59 @@ def verification(rule, now):
     )
 
 
+def hold_dependency(rule, service):
+    rule["waited"] = True
+    rule["dependencyName"] = service
+    rule.pop("dependencyCheck", None)
+
+
+def dependency_sample(rule, now):
+    """Ignore damaged or stale observations after loading a saved rule."""
+    sample = rule.get("dependencyCheck")
+    if not isinstance(sample, dict):
+        return None
+    since = sample.get("since")
+    if type(since) in (int, float) and 0 <= now - since <= MAX_CHECK_GAP:
+        return sample
+    return None
+
+
+def dependency_ready(rule, instances, now):
+    """Require two clean observations of the same stack after an outage."""
+    if not rule.get("waited"):
+        return True
+    members = sorted(item["id"] for item in instances)
+    sample = dependency_sample(rule, now)
+    if not sample or sample.get("members") != members:
+        sample = rule["dependencyCheck"] = {"members": members, "since": now}
+    if now - sample["since"] < BACKOFF[0]:
+        rule["status"] = "Dependency is back · checking the app again"
+        return False
+    clear_dependency(rule)
+    return True
+
+
+def clear_dependency(rule):
+    for key in ("waited", "dependencyName", "dependencyCheck"):
+        rule.pop(key, None)
+
+
+def dependency_status(rule, now):
+    if not rule.get("waited"):
+        return None
+    sample = dependency_sample(rule, now)
+    return {
+        "name": rule.get("name", "App"),
+        "service": rule.get("dependencyName", "Upstream service"),
+        "recheck": int(sample["since"] + BACKOFF[0]) if sample else None,
+        "status": rule.get("status", "Waiting for dependencies"),
+    }
+
+
 def blocked(rule, message, now):
+    rule.pop("dependencyCheck", None)
+    if message.startswith("Dependency "):
+        hold_dependency(rule, message.split()[1])
     rule["status"] = "Waiting · " + message
     report = rule.get("report")
     if report and not report.get("resolved"):
@@ -278,6 +345,7 @@ def stable(rule, report, now, record, name, observe=STABLE):
     if now - rule["healthy_since"] < observe:
         return "Verifying stability"
     report["resolved"] = int(now)
+    clear_dependency(rule)
     entry = {k: report[k] for k in ("diagnosis", "attempts", "resolved")}
     if not any(
         report.get(k)
@@ -340,7 +408,7 @@ def recover(
         project, container = active[target]
         name = container["name"]
 
-        def prerequisites(mounts):
+        def prerequisites(mounts, project=project, container=container):
             return check_dependencies(
                 engine,
                 library,
@@ -373,6 +441,9 @@ def recover(
                     interrupt(rule)
                     blocked(rule, blocker, clock())
                     continue
+                # Even a brief return of the app must not cancel the second
+                # dependency check if the app fails again on the next poll.
+                dependency_ready(rule, project["containers"], clock())
             lesson = advise(name, diagnosis) if advise and flag == "failure" else {}
             if flag == "failure" and report and not report.get("learningOff"):
                 plan_wait(rule, report, clock(), learned_since)
@@ -393,18 +464,14 @@ def recover(
                         and restarted[0] == project["name"]
                         and restarted[1] in needed(engine, project["name"], container)
                     ):
-                        rule["waited"] = True
+                        hold_dependency(rule, restarted[1])
                     rule["status"] = "Waiting for the next recovery check"
                     continue
                 blocker = prerequisites(mounts)
                 if blocker:
-                    rule["waited"] = blocker.startswith("Dependency")
                     blocked(rule, blocker, clock())
                     continue
-                if rule.pop("waited", False):
-                    # The app often recovers by itself once its dependency is back.
-                    rule["due"] = clock() + BACKOFF[0]
-                    rule["status"] = "Dependency is back · checking the app again"
+                if not dependency_ready(rule, project["containers"], clock()):
                     continue
                 latest, _, reason = classification(target)
                 if latest != "failure" or reason != diagnosis:

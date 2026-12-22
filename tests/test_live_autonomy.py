@@ -177,6 +177,46 @@ def test_failed_database_is_fixed_before_the_app_that_needs_it(live):
 @pytest.mark.skipif(
     os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
 )
+def test_indirect_database_outage_keeps_web_running(live):
+    app, client, run = live
+    q, engine = app.extensions["compute"], app.extensions["engine"]
+    folder = engine.active("disposable")
+    services = {
+        "db": {"image": "alpine:3.22"},
+        "api": {"image": "alpine:3.22", "depends_on": ["db"]},
+        "web": {"image": "alpine:3.22", "depends_on": ["api"]},
+    }
+    (folder / "compose.json").write_text(json.dumps({"services": services}))
+    label = "com.docker.compose.service="
+    db = run("--label", label + "db", command=("true",))
+    run("--label", label + "api")
+    web = run(
+        "--label",
+        label + "web",
+        "--health-cmd",
+        "false",
+        "--health-interval",
+        "1s",
+        "--health-retries",
+        "1",
+    )
+    until = time.monotonic() + 30
+    while docker("inspect", "--format", "{{.State.Health.Status}}", web) != "unhealthy":
+        assert time.monotonic() < until
+        time.sleep(0.5)
+    started = docker("inspect", "--format", "{{.State.StartedAt}}", web)
+    q.state["rules"][web] = {"name": "web", "attempts": 0, "due": 0}
+    app.extensions["monitor"]()
+    dashboard = client.get("/api/v1/autonomy").json
+    assert dashboard["repairs"]["dependencies"][0]["service"] == "db"
+    assert q.state["rules"][web]["attempts"] == 0
+    assert docker("inspect", "--format", "{{.State.StartedAt}}", web) == started
+    assert docker("inspect", "--format", "{{.State.Running}}", db) == "false"
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
 def test_background_app_gives_way_and_returns(live):
     app, client, run = live
     q, engine = app.extensions["compute"], app.extensions["engine"]

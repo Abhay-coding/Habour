@@ -180,6 +180,14 @@ def fill(app, base):
     )
     q.state.update(
         rules={
+            "e" * 64: {
+                "name": "Immich",
+                "attempts": 0,
+                "waited": True,
+                "dependencyName": "postgres",
+                "dependencyCheck": {"since": now - 20, "members": ["db", "web"]},
+                "status": "Dependency is back · checking the app again",
+            },
             "d" * 64: {
                 "name": "Paperless",
                 "attempts": 0,

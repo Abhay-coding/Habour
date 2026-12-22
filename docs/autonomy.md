@@ -50,6 +50,14 @@ Harbor checks the last three matching incidents for that container in the past s
 
 Manual intervention, a restart, missing readings or blocked checks break the pattern. Another container with the same name starts fresh. Pausing learning prevents new extensions. Resetting learning excludes earlier samples. Existing restart permissions, safety checks and retry limits still apply. A stopped app never qualifies for this delay.
 
+### Checking dependencies
+
+In the v0.2.21 source preview, Harbor follows the `depends_on` links in the active Compose project before restarting an app or confirming a repair. For example, a web app might rely on an API that needs a database. A healthy API can mask a database outage. Harbor checks both services and all their visible replicas. A missing service or an unhealthy replica holds the restart without spending an attempt.
+
+Open **Activity → Repairs → Checking dependencies** to see which service is blocking recovery. After an outage, Harbor needs two healthy observations at least a minute apart before it can restart the dependent app. The time shown is the earliest recheck. A failed check, changed project membership, interrupted monitoring, a clock reversal or a gap longer than three minutes starts the check again.
+
+If the app recovers on its own, Harbor verifies it without restarting it. Otherwise, Harbor rechecks the failure and applies the existing permissions and retry limits. A dependency can only be restarted under its own approved rule. A deliberately stopped database stays stopped. Harbor cannot infer dependencies that the project does not declare.
+
 ## Laptop health
 
 **Laptop health** compares idle temperature, heat, battery capacity, storage growth, drive wear and workload with earlier weeks. These are observations, not a diagnosis. Harbor never changes firmware, charging limits or power settings. If the maker already exposes a charge limit on Linux, Harbor reads it and shows it.

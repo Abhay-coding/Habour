@@ -13,7 +13,9 @@ def dependencies(engine, inventory):
     """Map each managed container to the containers it needs, from Compose files."""
     needs = {}
     for project in inventory["projects"]:
-        by_service = {c["service"]: c["id"] for c in project["containers"]}
+        by_service = {}
+        for c in project["containers"]:
+            by_service.setdefault(c["service"], []).append(c["id"])
         try:
             folder = engine.active(project["name"])
             services = json.loads((folder / "compose.json").read_text("utf8"))[
@@ -23,16 +25,31 @@ def dependencies(engine, inventory):
             continue
         for c in project["containers"]:
             wanted = (services.get(c["service"]) or {}).get("depends_on") or []
-            needs[c["id"]] = [by_service[s] for s in wanted if s in by_service]
+            needs[c["id"]] = [i for s in wanted for i in by_service.get(s, [])]
     return needs
 
 
-def roots(target, bad, needs, seen=()):
-    """Follow failing dependencies down to the ones with nothing failing below."""
-    below = [d for d in needs.get(target, []) if d in bad and d not in seen]
-    if not below:
-        return {target}
-    return set().union(*(roots(d, bad, needs, (*seen, target)) for d in below))
+def roots(target, bad, needs):
+    """Trace through healthy intermediaries without revisiting shared subtrees."""
+    pending, seen, downstream = [target], set(), {}
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        for dep in needs.get(node, ()):
+            downstream.setdefault(dep, set()).add(node)
+            pending.append(dep)
+    # A failing app with a failed prerequisite is a symptom, not a root.
+    failed = seen & bad
+    pending = list(failed)
+    symptoms = set()
+    while pending:
+        for app in downstream.get(pending.pop(), ()):
+            if app not in symptoms:
+                symptoms.add(app)
+                pending.append(app)
+    return failed - symptoms or {target}
 
 
 def finding(key, title, level, why, symptoms, action, alternatives=()):
@@ -67,12 +84,7 @@ def trace(
     containers = {c["id"]: c for p in inventory["projects"] for c in p["containers"]}
     failing = {i for i, c in containers.items() if trends.failing(c)}
     # A dependency that was stopped is a cause, although it is not itself a failure.
-    stopped = {
-        d
-        for i in failing
-        for d in needs.get(i, [])
-        if containers[d].get("state") != "running"
-    }
+    stopped = {i for i, c in containers.items() if c.get("state") != "running"}
     bad = failing | stopped
     names = {i: c["name"] for i, c in containers.items()}
     affected = {names[i] for i in failing}

@@ -64,6 +64,23 @@ def test_dependency_cycles_end():
     assert trace(inventory, dict(a=["b"], b=["a"]))
 
 
+def test_reachable_stopped_replica_explains_failure_through_healthy_api(tmp_path):
+    services = {"web": {"depends_on": ["api"]}, "api": {"depends_on": ["db"]}, "db": {}}
+    (tmp_path / "compose.json").write_text(json.dumps({"services": services}))
+    inventory = stack(
+        app("web", status="Up (unhealthy)"),
+        app("api"),
+        {**app("db-1", "exited", "Exited (0)"), "service": "db"},
+        {**app("db-2"), "service": "db"},
+        app("unrelated", "exited", "Exited (0)"),
+    )
+    needs = causes.dependencies(SimpleNamespace(active=lambda _: tmp_path), inventory)
+    assert needs["api"] == ["db-1", "db-2"]
+    (cause,) = trace(inventory, needs)
+    assert cause["title"] == "db-1 is stopped"
+    assert cause["symptoms"] == ["web"]
+
+
 def test_host_pressure_groups_unrelated_failures():
     inventory = stack(
         app("a", status="Up (unhealthy)"), app("b", "exited", "Exited (1)")
