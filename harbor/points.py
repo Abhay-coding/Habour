@@ -1,0 +1,289 @@
+"""Configuration recovery points and isolated drills. Live files are only read."""
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import tempfile
+import time
+from pathlib import Path
+
+from werkzeug.exceptions import HTTPException
+
+from harbor import VERSION
+from harbor.backup import rehearse
+from harbor.engine import write
+
+DAY = 86400
+KEEP = 8
+OUTDATED = 30 * DAY
+NAME = re.compile(r"\d{10,12}-[0-9a-f]{8}")
+# Sessions, links, workers, jobs and learned readings are deliberately left out.
+FIELDS = {
+    "state.json": (
+        "name",
+        "password",
+        "recovery",
+        "members",
+        "prefs",
+        "apps",
+        "shares",
+        "server_id",
+    ),
+    "compute.json": (
+        "prefs",
+        "care",
+        "predictive",
+        "dailyIndex",
+        "cleanCache",
+        "energy",
+        "prevent",
+        "drills",
+        "paused",
+    ),
+}
+
+
+def digest(content):
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
+
+def settings(base):
+    """Select durable owner settings from files that still parse."""
+    content = {}
+    for name, keys in FIELDS.items():
+        try:
+            data = json.loads((base / name).read_text("utf8"))
+        except FileNotFoundError:
+            data = {}
+        content[name] = {k: data[k] for k in keys if k in data}
+    if not content["state.json"].get("name") or not content["state.json"].get(
+        "password"
+    ):
+        raise ValueError("Finish owner setup first")
+    return content
+
+
+def points(base):
+    """Return intact points, newest first. Damaged ones are never offered."""
+    found = []
+    for path in (base / "recovery-points").glob("*.json"):
+        if not NAME.fullmatch(path.stem):
+            continue
+        try:
+            item = json.loads(path.read_text("utf8"))
+            if item["digest"] == digest(item["content"]) and type(item["at"]) is int:
+                found.append(dict(item, id=path.stem))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return sorted(found, key=lambda p: (p["at"], p["id"]), reverse=True)
+
+
+def capture(base, reason, now, force=False):
+    content = settings(base)
+    existing = points(base)
+    if existing and not force and existing[0]["digest"] == digest(content):
+        return None
+    folder = base / "recovery-points"
+    folder.mkdir(exist_ok=True, mode=0o700)
+    name = f"{int(now)}-{secrets.token_hex(4)}"
+    write(
+        folder / (name + ".json"),
+        dict(
+            at=int(now),
+            reason=reason,
+            version=VERSION,
+            digest=digest(content),
+            content=content,
+        ),
+    )
+    saved = points(base)
+    if not saved or name not in [p["id"] for p in saved]:
+        raise ValueError("Recovery point could not be read back")
+    for old in saved[KEEP:]:
+        (folder / (old["id"] + ".json")).unlink(missing_ok=True)
+    return name
+
+
+def load(base, name, default):
+    """Read a settings file. Fall back to the last good copy if it is damaged."""
+    path = base / name
+    if not path.exists():
+        return default()
+    try:
+        data = json.loads(path.read_text("utf8"))
+        if not isinstance(data, dict):
+            raise ValueError("Settings are not readable")
+        return data
+    except ValueError:
+        saved = next(iter(points(base)), None)
+        if not saved:
+            raise  # Never fall back to an unprotected first-run setup.
+    content = saved["content"][name]
+    now = int(time.time())
+    damaged = path.with_name(f"{path.stem}.damaged-{now}-{secrets.token_hex(3)}.json")
+    path.replace(damaged)
+    data = default()
+    data.update(content)
+    data["events"] = [
+        dict(at=now, text="Settings recovered from the last good recovery point")
+    ]
+    data["recovered"] = dict(at=now, file=name, point=saved["at"], kept=damaged.name)
+    write(path, data)
+    return data
+
+
+def read_sample(library, limit=12):
+    """Open a small random sample of originals, read-only."""
+    chosen = []
+    for seen, path in enumerate(library.items(library.root, True)):
+        if seen >= 20000:
+            break
+        if not path.is_file():
+            continue
+        if len(chosen) < limit:
+            chosen.append(path)
+        elif (slot := secrets.randbelow(seen + 1)) < limit:
+            chosen[slot] = path
+    for path in chosen:
+        with path.open("rb") as stream:
+            stream.read(65536)
+            stream.seek(max(0, path.stat().st_size - 65536))
+            stream.read(65536)
+    return len(chosen)
+
+
+def app_points(engine):
+    """Describe the newest backup of each installed app without opening it."""
+    rows = []
+    for folder in sorted(engine.root.iterdir()):
+        try:
+            if not folder.is_dir() or not engine.active(folder.name):
+                continue
+            latest = max(
+                folder.glob("snap-*/manifest.json"),
+                key=lambda f: f.stat().st_mtime_ns,
+                default=None,
+            )
+            rows.append(
+                dict(
+                    name=folder.name,
+                    at=int(latest.stat().st_mtime) if latest else None,
+                    path=latest.parent if latest else None,
+                )
+            )
+        except (OSError, ValueError, HTTPException):
+            rows.append(dict(name=folder.name, at=None, path=None))
+    return rows
+
+
+def gaps(base, engine, report, now):
+    """List missing or outdated recovery points in plain language."""
+    found = []
+    if not points(base):
+        found.append("No settings recovery point yet")
+    if report["status"] == "Not configured":
+        found.append("No independent backup of your files")
+    elif report["status"] != "Verified":
+        found.append("Files · " + report["status"].lower())
+    for item in app_points(engine):
+        if item["at"] is None:
+            found.append(f"{item['name']} has no backup")
+        elif now - item["at"] > OUTDATED:
+            found.append(
+                f"{item['name']} was last backed up {int((now - item['at']) // DAY)} days ago"
+            )
+    return found
+
+
+def drill(base, library, engine, now, budget=4 * 1024**3):
+    """Rehearse recovery in a temporary folder. The live server keeps running."""
+    steps = []
+
+    def step(name, check):
+        try:
+            ok, text = check()
+        except (OSError, ValueError, KeyError, HTTPException, RuntimeError) as error:
+            ok, text = (
+                False,
+                getattr(error, "description", None)
+                or str(error)
+                or type(error).__name__,
+            )
+        steps.append(dict(name=name, ok=ok, text=text))
+
+    def startup():
+        saved = next(iter(points(base)), None)
+        if not saved:
+            return False, "No recovery point to test"
+        if os.getenv("HARBOR_MOUNT"):
+            # A rehearsal would open the mounted library. Check only the saved copy.
+            return None, "Settings copy intact. Startup test needs an internal library"
+        with tempfile.TemporaryDirectory(prefix="harbor-drill-") as folder:
+            stage = Path(folder) / "data"
+            (stage / "Library").mkdir(parents=True)
+            (stage / "Library" / "drill.txt").write_text("drill", "utf8")
+            state = dict(
+                saved["content"]["state.json"], auth={}, events=[], incidents={}
+            )
+            for key, empty in (("prefs", {}), ("apps", []), ("shares", [])):
+                state.setdefault(key, empty)
+            write(stage / "state.json", state)
+            rehearse(stage)
+            if (stage / "Library" / "drill.txt").read_text("utf8") != "drill":
+                raise ValueError("Test file changed during the rehearsal")
+        return True, "Dashboard started from the saved settings"
+
+    def files():
+        library.check()
+        count = read_sample(library)
+        return True, f"{count} sample files opened" if count else "Library is empty"
+
+    def apps():
+        rows = [a for a in app_points(engine) if a["path"]]
+        if not rows:
+            return None, "No app backups to check"
+        spent = checked = 0
+        for item in rows:
+            total = sum(f.stat().st_size for f in item["path"].iterdir())
+            if spent + total > budget:
+                continue
+            engine.verify(item["path"])
+            spent += total
+            checked += 1
+        skipped = len(rows) - checked
+        return True, f"{checked} app backups intact" + (
+            f" · {skipped} large backups skipped" if skipped else ""
+        )
+
+    step("Startup", startup)
+    step("Files", files)
+    step("Apps", apps)
+    passed = all(s["ok"] is not False for s in steps)
+    report = dict(at=int(now), result="Passed" if passed else "Failed", steps=steps)
+    write(base / "drill.json", report)
+    return report
+
+
+def last_drill(base):
+    try:
+        report = json.loads((base / "drill.json").read_text("utf8"))
+        if (
+            type(report["at"]) is int
+            and report["result"] in ("Passed", "Failed")
+            and isinstance(report["steps"], list)
+        ):
+            return report
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def drill_due(base, now):
+    report = last_drill(base)
+    if not report or report["at"] > now:
+        return 0
+    return report["at"] + (7 * DAY if report["result"] == "Passed" else DAY)
+
+

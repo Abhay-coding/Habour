@@ -1,0 +1,573 @@
+"""One place to see, steer and pause everything Harbor does on its own."""
+
+import json
+import threading
+import time
+
+from flask import abort, jsonify, request
+
+from harbor import backup, coordination, points, prevention, quiet, trends, watchdog
+from harbor.engine import docker
+from harbor.updates import Rejected, Updater
+
+DAY = 86400
+# Key, saved field, default, label and description for each switch.
+SWITCHES = (
+    (
+        "care",
+        "care",
+        True,
+        "Self-healing",
+        "Retry stalled work and restart Harbor after a crash.",
+    ),
+    (
+        "predictive",
+        "predictive",
+        True,
+        "Smart scheduling",
+        "Learn quiet hours and keep heavy work out of busy ones.",
+    ),
+    (
+        "index",
+        "dailyIndex",
+        False,
+        "Daily search refresh",
+        "Update the file index once a day while idle.",
+    ),
+    (
+        "cleanup",
+        "cleanCache",
+        True,
+        "Playback cleanup",
+        "Remove unused converted copies. Originals are never touched.",
+    ),
+    (
+        "drills",
+        "drills",
+        True,
+        "Recovery drills",
+        "Rehearse a restore every week in a temporary folder.",
+    ),
+    (
+        "prevent",
+        "prevent",
+        False,
+        "Prevent failures",
+        "Hold Harbor’s own work before a known problem repeats. Restart approved apps that leak memory.",
+    ),
+    (
+        "energy",
+        "energy",
+        True,
+        "Energy saving",
+        "Prefer lower-power computers for video work.",
+    ),
+)
+# Low-urgency findings wait for a summary when the phone has one.
+SOFT = ("predicted-load", "unusual-", "slow-", "leak-", "unstable-")
+CRITICAL = (
+    "care-storage",
+    "care-heat",
+    "care-low",
+    "disk-health",
+    "disk",
+    "backup-recheck",
+    "update",
+    "drill",
+)
+
+
+def critical(key):
+    return key in CRITICAL
+
+
+def soft(key):
+    return key.startswith(SOFT)
+
+
+def switches(q):
+    return [
+        dict(key=key, label=label, text=text, on=bool(q.state.get(field, default)))
+        for key, field, default, label, text in SWITCHES
+    ]
+
+
+def switch(q, key, enabled):
+    """Apply one automation choice with the same effects from every screen."""
+    row = next((s for s in SWITCHES if s[0] == key), None)
+    if not row or type(enabled) is not bool:
+        abort(400, "Unknown automation.")
+    with q.lock:
+        q.state[row[1]] = enabled
+        if key == "predictive":
+            q.plan_at = q.idle_at = q.window_end = None
+            if not enabled:
+                q.state.get("learning", {}).pop("pending", None)
+                q.reserve_until = 0
+            q.cleanup_wait = None
+        if key == "index" and not enabled:
+            for job in q.jobs:
+                if job.get("routine") and job["state"] in (
+                    "Running",
+                    "Queued",
+                    "Waiting",
+                ):
+                    q.control(job["id"], "cancel")
+        if key == "prevent" and not enabled:
+            q.hold_until = 0
+        q.save(row[3] + (" turned on" if enabled else " turned off"))
+
+
+def pause(q, enabled):
+    if type(enabled) is not bool:
+        abort(400)
+    with q.lock:
+        if bool(q.state.get("paused")) == enabled:
+            return
+        if enabled:
+            q.state["paused"] = int(time.time())
+            q.reserve_until = q.hold_until = q.draining = 0
+            q.pool.expire(time.time())
+        else:
+            q.state["paused"] = None
+        text = "Automation paused" if enabled else "Automation resumed"
+        q.save(text)
+        q.explain(
+            "Owner",
+            text,
+            "Harbor will watch and warn, but not act."
+            if enabled
+            else "Live safety checks run before any waiting work starts.",
+            "Info",
+        )
+
+
+def timeline(q, base, limit=60, now=None):
+    now = time.time() if now is None else now
+    with q.lock:
+        rows = [
+            dict(zip(("at", "area", "title", "why", "result"), row))
+            for row in q.db.execute(
+                "SELECT at,area,title,why,result FROM journal ORDER BY at DESC, id DESC LIMIT ?",
+                (limit,),
+            )
+        ]
+    for item in watchdog.history(base):
+        title = item["text"].removeprefix("Watchdog · ")
+        rows.append(
+            dict(
+                at=item["at"],
+                area="Watchdog",
+                title=title[:1].upper() + title[1:],
+                why="The Windows launcher checks the dashboard every ten seconds.",
+                result="Failed" if "limit" in title or "failed" in title else "Done",
+            )
+        )
+    return sorted(rows, key=lambda r: -r["at"])[:limit]
+
+
+def crashes_recovered(base, now, days):
+    return sum(
+        "dashboard verified" in item["text"] and now - item["at"] < days * DAY
+        for item in watchdog.history(base)
+    )
+
+
+def reliability(month, view):
+    """Start at 100 and subtract observed problems. Unknowns never cost points."""
+    if month["online"] is None:
+        return dict(score=None, reasons=["Needs about an hour of readings"])
+    losses = []
+
+    def lose(points_lost, text):
+        if points_lost >= 1:
+            losses.append((round(points_lost), text))
+
+    lose(min(25, (100 - month["online"]) / 2), f"Online {month['online']}% of the time")
+    lose(min(20, month["crashes"] * 5), f"Harbor crashed {month['crashes']} times")
+    lose(
+        min(15, month["interruptions"] * 2),
+        f"Power or sleep interrupted Harbor {month['interruptions']} times",
+    )
+    open_failures = max(0, month["failures"] - month["recovered"])
+    lose(
+        min(10, open_failures * 2),
+        f"{open_failures} app failures without a verified automatic recovery",
+    )
+    lose(min(20, 10 * len(view["services"])), "An app is becoming less stable")
+    lose(min(10, 5 * len(view["signals"])), "Resource use is outside its usual range")
+    lose(min(20, 5 * len(view["gaps"])), "Some recovery points are missing or old")
+    if view["drill"] and view["drill"]["result"] == "Failed":
+        lose(15, "The last recovery drill failed")
+    losses.sort(reverse=True)
+    return dict(
+        score=max(0, 100 - sum(v for v, _ in losses)),
+        reasons=[f"{text} · −{value}" for value, text in losses],
+    )
+
+
+def autonomy(month):
+    handled = month["auto"] + month["manual"]
+    if handled < 5:
+        return dict(
+            score=None, reasons=[f"Learning · {handled} of 5 recorded actions so far"]
+        )
+    return dict(
+        score=round(100 * month["auto"] / handled),
+        reasons=[
+            f"{month['auto']} handled automatically · {month['manual']} by you, in 30 days"
+        ],
+    )
+
+
+def schedule(q, base, updater, now):
+    """List recurring care with its next time and the reason it waits."""
+    with q.lock:
+        state = q.state
+        paused = bool(state.get("paused"))
+        plan = q.maintenance_plan(now)
+        window = plan.get("window")
+        index = state.get("dailyIndex", False)
+        latest = max(state["indexed"], state.get("lastDailyIndex", 0))
+        rows = [
+            dict(
+                key="index",
+                name="Search refresh",
+                on=index,
+                due=latest + DAY if index else None,
+                status=q.index_status if index else "Off",
+                seconds=coordination.estimate(state.get("durations", {}), "index"),
+            ),
+            dict(
+                key="cleanup",
+                name="Playback cleanup",
+                on=state.get("cleanCache", True),
+                due=q.next_cleanup or None,
+                status=plan["status"] if state.get("cleanCache", True) else "Off",
+            ),
+        ]
+        drills = state.get("drills", True)
+        drilling = q.drilling
+    report = points.last_drill(base)
+    rows.append(
+        dict(
+            key="drills",
+            name="Recovery drill",
+            on=drills,
+            due=points.drill_due(base, now) or None,
+            status="Running"
+            if drilling
+            else "Off"
+            if not drills
+            else "Last " + report["result"].lower()
+            if report
+            else "Waiting for the first idle window",
+        )
+    )
+    check = backup.schedule_status(base, now)
+    configured = backup.status(base)["status"] != "Not configured"
+    rows.append(
+        dict(
+            key="backup",
+            name="Backup check",
+            on=configured,
+            due=check.get("due") or None,
+            status=check["status"] if configured else "Backup not set up",
+        )
+    )
+    update = updater.view()
+    rows.append(
+        dict(
+            key="update",
+            name="Harbor update",
+            on=update["policy"] != "manual",
+            due=None,
+            status=update["stage"]
+            or update["waiting"]
+            or (update["available"] or {}).get("version")
+            or ("Up to date" if update["checked"] else "Not checked"),
+        )
+    )
+    for row in rows:
+        if paused and row["on"]:
+            row["status"] = "Paused"
+            row["due"] = None
+        elif row["due"] and row["due"] <= now:
+            # Overdue work starts in the next idle window rather than at once.
+            row["due"] = int(window) if window and window > now else None
+            row["soon"] = True
+    return rows
+
+
+def overview(q, base, engine, updater, now=None, brief=False):
+    now = time.time() if now is None else now
+    history = q.history()
+    rows = trends.daily(q)
+    month = trends.report(rows, now, 30)
+    month["auto"] += crashes_recovered(base, now, 30)
+    with q.lock:
+        failures = list(q.state.get("failures", []))
+        prefs = q.state["prefs"]
+        paused = q.state.get("paused")
+        jobs = {f["name"]: f for f in q.state.get("fixes", {}).values() if "name" in f}
+        gave_up = sorted(
+            name for name, f in jobs.items() if f.get("strikes", 0) >= prevention.STRIKES
+        )
+    unstable = trends.unstable(failures, now)
+    leaks = trends.service_leaks(q, now)
+    services = [
+        dict(
+            name=name,
+            text=f"Failed {row['week']} times this week. Usually {row['usual']:g} per week.",
+        )
+        for name, row in unstable.items()
+    ] + [
+        dict(
+            name=leak["name"],
+            text=f"Memory grew steadily from {leak['start'] // trends.MB} MB to {leak['end'] // trends.MB} MB.",
+        )
+        for leak in leaks.values()
+    ]
+    signals = findings(history, now)
+    drill = points.last_drill(base)
+    gaps = points.gaps(base, engine, backup.status(base), now)
+    context = dict(services=services, signals=signals, gaps=gaps, drill=drill)
+    result = dict(
+        at=int(now),
+        paused=paused,
+        reliability=reliability(month, context),
+        autonomy=autonomy(month),
+        prevented=month["prevented"],
+        resolved=month["recovered"] + crashes_recovered(base, now, 30),
+        savedWh=month["savedWh"],
+        switches=switches(q),
+        schedule=schedule(q, base, updater, now),
+        timeline=timeline(q, base, 5 if brief else 60, now),
+    )
+    if brief:
+        result["update"] = {
+            k: v
+            for k, v in updater.view().items()
+            if k in ("version", "policy", "available", "blocked", "support", "waiting")
+        }
+        return result
+    saved = points.points(base)
+    result.update(
+        reports=[trends.report(rows, now, d) for d in (7, 30, 90)],
+        services=services,
+        signals=signals,
+        patterns=[x["text"] for x in trends.links(failures, history, prefs)],
+        gaveUp=gave_up,
+        gaps=gaps,
+        drill=drill,
+        point=dict(at=saved[0]["at"], count=len(saved)) if saved else None,
+        recovered=q.recovered,
+        update=updater.view(),
+    )
+    return result
+
+
+def findings(history, now):
+    signals = list(trends.unusual(history, now))
+    if slow := trends.slower(history, now):
+        signals.append(
+            f"Saving data takes {slow['after']} ms. It used to take {slow['before']} ms. Check the drive."
+        )
+    if leak := trends.own_leak(history, now):
+        signals.append(
+            f"Harbor’s own memory grew from {leak['start'] // trends.MB} MB to {leak['end'] // trends.MB} MB. Restart it when convenient."
+        )
+    return signals
+
+
+def sample_services(q, inventory, now):
+    """Read memory for managed apps only, at most every five minutes."""
+    managed = {
+        c["id"]: c["name"]
+        for p in inventory["projects"]
+        for c in p["containers"]
+        if c.get("state") == "running"
+    }
+    if not managed or now - q.service_sample < 300:
+        return
+    q.service_sample = now
+    units = dict(B=1, kB=1000, KiB=1024, MB=1e6, MiB=1024**2, GB=1e9, GiB=1024**3)
+    rows = []
+    for line in docker(
+        "stats",
+        "--no-stream",
+        "--no-trunc",
+        "--format",
+        "{{json .}}",
+        *managed,
+        timeout=20,
+    ).splitlines():
+        item = json.loads(line)
+        text = item["MemUsage"].split("/")[0].strip()
+        value = text.rstrip("BKMGTibkg")
+        unit = text[len(value) :]
+        if item["ID"] in managed and unit in units:
+            rows.append(
+                (
+                    int(now),
+                    item["ID"],
+                    managed[item["ID"]],
+                    int(float(value) * units[unit]),
+                    float(item["CPUPerc"].rstrip("%")),
+                )
+            )
+    with q.lock, q.db:
+        q.db.executemany("INSERT OR REPLACE INTO services VALUES (?,?,?,?,?)", rows)
+        q.db.execute("DELETE FROM services WHERE at < ?", (now - 14 * DAY,))
+
+
+class Autopilot:
+    """Runs from the server monitor. A closed dashboard changes nothing."""
+
+    def __init__(self, app, q, base, engine, library):
+        self.app, self.q, self.base = app, q, base
+        self.engine, self.library = engine, library
+        self.updater = Updater(base, q, app)
+        self.thread = None
+        self.leaks = {}
+        self.rolled = 0
+        self.signals = []
+
+    def before(self, now, ready, problems):
+        """Work that does not need Docker."""
+        q = self.q
+        if now - self.rolled >= 300 or self.rolled > now:
+            history = q.history()
+            trends.roll(q, history, now)
+            self.signals = findings(history, now)
+            self.leaks = trends.service_leaks(q, now)
+            self.rolled = now
+        for index, text in enumerate(self.signals):
+            problems[f"unusual-{index}"] = text
+        with q.lock:
+            for name, row in trends.unstable(q.state.get("failures", []), now).items():
+                problems["unstable-" + name] = (
+                    f"{name} is becoming less stable · {row['week']} failures this week"
+                )
+        for target, leak in self.leaks.items():
+            problems["leak-" + target] = f"{leak['name']} memory keeps growing"
+        report = points.last_drill(self.base)
+        if report and report["result"] == "Failed":
+            failed = next(s for s in report["steps"] if s["ok"] is False)
+            problems["drill"] = (
+                f"Recovery drill failed · {failed['name']}: {failed['text']}"
+            )
+        if text := self.updater.problem():
+            problems["update"] = text
+        if q.recovered:
+            problems["settings"] = (
+                "Settings were restored after file damage. Sign in again on other devices"
+            )
+        # Keep the last good copy current once this session has proved healthy.
+        if now - q.session >= 300 and not q.metrics.get("offline"):
+            points.capture(self.base, "Healthy configuration", now)
+        if self.drill_ready(now, ready):
+            self.start_drill(now)
+        self.updater.step(now, ready)
+
+    def drill_ready(self, now, ready):
+        return (
+            ready
+            and self.q.state.get("drills", True)
+            and not self.q.state.get("paused")
+            and points.points(self.base)
+            and now >= points.drill_due(self.base, now)
+        )
+
+    def start_drill(self, now):
+        if self.thread and self.thread.is_alive():
+            return False
+        slot = coordination.Slot(self.base)
+        if not slot.acquire():
+            return False
+        self.q.drilling = True
+
+        def run():
+            try:
+                report = points.drill(self.base, self.library, self.engine, now)
+                failed = [s for s in report["steps"] if s["ok"] is False]
+                self.q.explain(
+                    "Recovery",
+                    "Recovery drill " + report["result"].lower(),
+                    " · ".join(s["text"] for s in failed or report["steps"]),
+                    "Failed" if failed else "Done",
+                )
+            except Exception as error:
+                self.app.logger.warning("Recovery drill: %s", type(error).__name__)
+            finally:
+                self.q.drilling = False
+                slot.release()
+
+        self.thread = threading.Thread(target=run, daemon=True)
+        self.thread.start()
+        return True
+
+    def after(self, inventory, now, ready):
+        """Work that follows a Docker check. The engine lock is already free."""
+        q = self.q
+        for name in trends.observe_services(q, inventory, now):
+            with q.lock:
+                quiet.bump(q.state, now, failures=1)
+                q.save()
+        if inventory["online"]:
+            sample_services(q, inventory, now)
+        prevention.run(q, self.engine, q.history(), self.leaks, ready, now)
+
+
+def register_autonomy(app, q, base, engine, library, owner):
+    pilot = app.extensions["autonomy"] = Autopilot(app, q, base, engine, library)
+    updater = pilot.updater
+
+    @app.get("/api/v1/autonomy")
+    def autonomy_view():
+        owner()
+        return jsonify(overview(q, base, engine, updater))
+
+    @app.post("/api/v1/autonomy")
+    def autonomy_change():
+        owner()
+        data = request.get_json()
+        if not isinstance(data, dict):
+            abort(400)
+        change(q, pilot, data)
+        return jsonify(ok=True)
+
+
+def change(q, pilot, data):
+    """Shared by the dashboard and trusted phones."""
+    op, updater = data.get("action"), pilot.updater
+    try:
+        if op == "pause":
+            pause(q, data.get("enabled"))
+        elif op == "switch":
+            switch(q, data.get("key"), data.get("enabled"))
+        elif op == "policy":
+            updater.policy(data.get("value"))
+            q.save("Update policy · " + data["value"])
+        elif op == "check":
+            updater.start(updater.check, time.time())
+        elif op == "approve":
+            updater.approve(data.get("sha256"))
+            q.save("Harbor update approved")
+        elif op == "install":
+            updater.install_now(data.get("sha256"))
+        elif op == "drill":
+            if q.state.get("paused"):
+                abort(409, "Resume automation first.")
+            if not points.points(pilot.base):
+                points.capture(pilot.base, "Before the first drill", time.time())
+            if not pilot.start_drill(time.time()):
+                abort(409, "Another maintenance job is running. Try again shortly.")
+        elif op == "recovered":
+            with q.lock:
+                q.state.pop("recovered", None)
+                q.save("Restored settings reviewed")
+        else:
+            abort(400)
+    except Rejected as error:
+        abort(409, str(error))

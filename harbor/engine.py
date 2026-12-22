@@ -51,7 +51,11 @@ def docker(*args, stdin=None, stdout=None, timeout=120):
 
 def write(path, data):
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data), encoding="utf8")
+    with tmp.open("w", encoding="utf8") as stream:
+        json.dump(data, stream)
+        # A power cut must not leave an empty file behind the new name.
+        stream.flush()
+        os.fsync(stream.fileno())
     tmp.replace(path)
 
 

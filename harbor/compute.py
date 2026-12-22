@@ -8,7 +8,7 @@ import time
 from flask import abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from harbor import health, laptop, playback, quiet, watchdog
+from harbor import autonomy, health, laptop, playback, quiet, session, watchdog
 from harbor.scheduler import Scheduler, settings
 from harbor.workers import register_workers
 
@@ -23,6 +23,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                 abort(401)
 
     register_workers(app, q, owner)
+    autonomy.register_autonomy(app, q, base, engine, library, owner)
 
     @app.get("/api/v1/compute")
     def compute_overview():
@@ -110,51 +111,11 @@ def register_compute(app, base, guard, state, identity, library, metrics):
             if any(type(d.get(k)) is not bool for k in ("index", "energy")):
                 abort(400)
             with q.lock:
-                q.state["dailyIndex"] = d["index"]
-                q.state["energy"] = d["energy"]
-                if not d["index"]:
-                    for job in q.jobs:
-                        if job.get("routine") and job["state"] in (
-                            "Running",
-                            "Queued",
-                            "Waiting",
-                        ):
-                            q.control(job["id"], "cancel")
-                q.save("Maintenance routines updated")
-        elif op == "predictive":
-            if type(d.get("enabled")) is not bool:
-                abort(400)
-            with q.lock:
-                q.state["predictive"] = d["enabled"]
-                q.plan_at = q.idle_at = q.window_end = None
-                if not d["enabled"]:
-                    q.state.get("learning", {}).pop("pending", None)
-                    q.reserve_until = 0
-                q.cleanup_wait = None
-                q.save(
-                    "Predictive maintenance "
-                    + ("enabled" if d["enabled"] else "disabled")
-                )
-        elif op == "storage":
-            if type(d.get("enabled")) is not bool:
-                abort(400)
-            with q.lock:
-                q.state["cleanCache"] = d["enabled"]
-                q.save(
-                    "Automatic cache cleanup enabled"
-                    if d["enabled"]
-                    else "Automatic cache cleanup disabled"
-                )
-        elif op == "care":
-            if type(d.get("enabled")) is not bool:
-                abort(400)
-            with q.lock:
-                q.state["care"] = d["enabled"]
-                q.save(
-                    "Automatic recovery enabled"
-                    if d["enabled"]
-                    else "Automatic recovery disabled"
-                )
+                autonomy.switch(q, "index", d["index"])
+                autonomy.switch(q, "energy", d["energy"])
+        elif op in ("predictive", "storage", "care"):
+            key = "cleanup" if op == "storage" else op
+            autonomy.switch(q, key, d.get("enabled"))
         elif op == "settings":
             with q.lock:
                 q.state["prefs"] = settings(d.get("prefs"))
@@ -215,20 +176,23 @@ def register_compute(app, base, guard, state, identity, library, metrics):
 
     def loop():
         due = 0
+        calm = True
         while True:
             try:
                 if state["name"]:
                     now = int(time.time())
-                    if now >= due:
-                        due = now + 5
+                    calm = q.calm(now)
+                    if now >= due or not calm and now >= due - 10:
+                        due = now + (15 if calm else 5)
                         sample_host(q, library, metrics, now)
                     q.tick(now)
             except Exception:
                 app.logger.exception("Local scheduler check failed")
-            time.sleep(0.5)
+            time.sleep(2 if calm else 0.5)
 
     if app.config["MONITOR"]:
         q.hardware = laptop.Hardware()
+        session.begin(q, base)
         atexit.register(q.stop_child)
         threading.Thread(target=loop, daemon=True).start()
 

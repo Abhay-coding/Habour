@@ -11,7 +11,7 @@ from pathlib import Path
 
 from flask import abort, jsonify, request, send_file
 
-from harbor import playback
+from harbor import playback, quiet
 
 LEASE = 60
 MAX_TRANSFER = 1024**3 - 1
@@ -118,7 +118,11 @@ class Pool:
             candidates = [
                 c for c in choices if c[0] <= min(fastest * 1.15, fastest + 60)
             ]
+            quickest = energy
             seconds, energy, key = min(candidates, key=lambda c: (c[1], c[0], c[2]))
+            # Joules, estimated from the wattage the owner entered.
+            if quickest > energy:
+                quiet.bump(self.q.state, now, saved=round(quickest - energy))
         name = self.workers[key]["name"]
         reason = f"Automatic · {name} · estimated {seconds}s including transfer, {energy / 3600:.2f} Wh"
         if seconds > fastest:
@@ -137,7 +141,7 @@ class Pool:
     def distribute(self, now):
         # Only pending, individually approved videos can move. Never restart
         # a local encode just because a faster worker has checked in.
-        if self.q.state["prefs"]["focus"]:
+        if self.q.suspended() or self.q.draining > now:
             return
         for j in sorted(self.q.jobs, key=lambda task: (-task["priority"], task["at"])):
             if (
@@ -157,14 +161,14 @@ class Pool:
                 not worker
                 or now >= assignment["until"]
                 or not allowed(worker, now)
-                or self.q.state["prefs"]["focus"]
+                or self.q.suspended()
             ):
                 self.fallback(j, "Assignment ended", now)
 
     def fallback(self, j, reason, now=None):
         worker = j["placement"]
         keys = j.get("remaining", [])
-        if keys and not self.q.state["prefs"]["focus"]:
+        if keys and not self.q.suspended():
             if self.place(j, keys, now if now is not None else time.time()):
                 self.note(j, f"{worker} → {j['placement']} · {reason}")
                 return
@@ -276,8 +280,8 @@ class Pool:
                 "Waiting",
             ):
                 abort(409, "Only pending video jobs can be sent.")
-            if self.q.state["prefs"]["focus"]:
-                abort(409, "Exit focus mode first.")
+            if self.q.suspended():
+                abort(409, "Exit focus mode or resume automation first.")
             if max(j["stamp"][0], j["reserve"]) > MAX_TRANSFER:
                 abort(409, "Large transfers stay local.")
             if op == "auto":
@@ -375,6 +379,14 @@ class Pool:
         assigned = [
             j for j in self.q.jobs if j.get("assignment", {}).get("worker") == key
         ]
+        if self.q.draining > now:
+            # Hand back work that has not started so the update can proceed.
+            for j in assigned:
+                if j["state"] == "Assigned":
+                    release(j, "Waiting for a Harbor update")
+                    j["eligible"] = [key]
+            if not any(j["state"] == "Remote" for j in assigned):
+                return dict(wait="Server maintenance")
         if not assigned or any(j["state"] == "Remote" for j in assigned):
             return dict(wait="Idle")
         j = min(assigned, key=lambda j: (-j["priority"], j["at"]))

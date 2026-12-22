@@ -122,6 +122,12 @@ def clean(q, now):
             total += stat.st_size
         if count:
             q.state["lastCleanup"] = dict(at=int(now), count=count, bytes=total)
+            q.explain(
+                "Maintenance",
+                f"Removed {count} unused playback copies",
+                f"{total // 1024**2} MB freed. Originals were kept.",
+                now=now,
+            )
             q.save(
                 f"Storage care · removed {count} unused playback copies ({total} bytes)"
             )
@@ -141,7 +147,7 @@ def inspect(q, now):
                     q.save()
             q.next_disk_check = now + (900 if report else 300)
     with q.lock:
-        if not q.state.get("cleanCache", True):
+        if not q.state.get("cleanCache", True) or q.state.get("paused"):
             q.cleanup_wait = None
         elif now >= q.next_cleanup:
             if q.cleanup_wait is None:
@@ -180,7 +186,10 @@ def alerts(q, now, window=None):
         capture = {}
         plan = q.maintenance_plan(now, history, capture)
         risk = plan["risk"]
+        reserved = q.reserve_until
         if not plan["enabled"] or not q.state["care"]:
+            q.reserve_until = 0
+        elif q.state.get("paused"):
             q.reserve_until = 0
         elif risk and 0 < risk["at"] - now <= 1800 and 0 <= now - q.last <= 600:
             q.reserve_until = risk["at"] + 3600
@@ -188,10 +197,19 @@ def alerts(q, now, window=None):
         if (
             routine
             and q.state["care"]
+            and not q.state.get("paused")
             and routine["at"] <= now + 1800
             and 0 <= now - q.last <= 600
         ):
             q.reserve_until = max(q.reserve_until, routine["at"] + 3600)
+        if q.reserve_until > now and reserved <= now:
+            q.explain(
+                "Scheduling",
+                "Reserved capacity for a busy hour",
+                f"{(routine or {}).get('name') or 'High load'} is usual at this time.",
+                now=now,
+            )
+            changed = True
         if capture and 0 < capture["at"] - now <= 1800 and 0 <= now - q.last <= 600:
             changed |= learning.record(
                 model,
@@ -210,6 +228,7 @@ def alerts(q, now, window=None):
             window["ready"] = bool(
                 plan["enabled"]
                 and plan["ready"]
+                and not q.state.get("paused")
                 and q.reserve_until <= now
                 and q.care.limit != "Approaching heat limit"
                 and state != "Needs attention"

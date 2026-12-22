@@ -21,6 +21,13 @@ restic-password
 /backup-check.json
 /watchdog.json
 /last-inventory.json
+/recovery-points/
+/updates/
+/updates.json
+/update-*.json
+/session.json
+/drill.json
+/*.damaged-*.json
 .env
 .env.*
 !.env.example
@@ -88,6 +95,8 @@ DerivedData/
 AGENTS.md
 .codex/
 .agents/
+.claude-flow/
+.swarm/
 .vscode/
 .idea/
 .DS_Store

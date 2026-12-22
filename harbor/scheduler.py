@@ -21,8 +21,10 @@ from harbor import (
     learning,
     maintenance,
     playback,
+    points,
     predictive,
     quiet,
+    trends,
 )
 from harbor.engine import write
 from harbor.storage import linked
@@ -154,11 +156,20 @@ class Scheduler:
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY, data TEXT)"
         )
-        self.state = (
-            json.loads(self.file.read_text())
-            if self.file.exists()
-            else dict(prefs=DEFAULTS.copy(), jobs=[], events=[], rules={}, indexed=0)
+        trends.tables(self.db)
+        self.state = points.load(
+            base,
+            "compute.json",
+            lambda: dict(
+                prefs=DEFAULTS.copy(), jobs=[], events=[], rules={}, indexed=0
+            ),
         )
+        self.session = int(time.time())
+        self.hold_until = self.draining = 0
+        self.service_sample = 0
+        self.commit = None
+        self.drilling = False
+        self.me = psutil.Process()
         self.last = 0
         self.metrics = {}
         self.disk_report = {}
@@ -186,6 +197,51 @@ class Scheduler:
     @property
     def jobs(self):
         return self.state["jobs"]
+
+    @property
+    def recovered(self):
+        return self.state.get("recovered")
+
+    def note_recovery(self, details):
+        with self.lock:
+            self.state["recovered"] = details
+            self.explain(
+                "Recovery",
+                "Restored damaged settings",
+                "Harbor used its last good recovery point and kept the damaged file.",
+            )
+            self.save()
+
+    def suspended(self):
+        """Focus mode and the automation pause both stop shared work."""
+        return bool(self.state["prefs"]["focus"] or self.state.get("paused"))
+
+    def calm(self, now):
+        """Check less often when nothing is running, to save power."""
+        return (
+            not self.child
+            and self.playing <= now
+            and not any(
+                j["state"] in ("Running", "Queued", "Waiting", *REMOTE)
+                for j in self.jobs
+            )
+        )
+
+    def explain(self, area, title, why="", result="Done", now=None):
+        """Add one plain-language decision to the timeline."""
+        now = time.time() if now is None else now
+        with self.lock:
+            if result == "Done":
+                quiet.bump(self.state, now, auto=1)
+            with self.db:
+                self.db.execute(
+                    "INSERT INTO journal(at,area,title,why,result) VALUES (?,?,?,?,?)",
+                    (int(now), area, title[:200], why[:500], result),
+                )
+                self.db.execute(
+                    "DELETE FROM journal WHERE at < ? OR id <= (SELECT MAX(id) FROM journal) - 2000",
+                    (int(now) - 90 * DAY,),
+                )
 
     def save(self, message=None):
         if message:
@@ -313,7 +369,9 @@ class Scheduler:
                             cleanup=self.state.get("cleanCache", True),
                             last=self.state.get("lastCleanup"),
                         ),
-                        care=self.care.view(self.metrics, self.state["care"]),
+                        care=self.care.view(
+                            self.metrics, self.state["care"], self.state["prefs"]
+                        ),
                         prefs=self.state["prefs"],
                         rules=copy.deepcopy(self.state["rules"]),
                         events=self.state["events"],
@@ -345,6 +403,12 @@ class Scheduler:
 
     def refresh_if_idle(self, now):
         # Called by the monitor under the queue lock, never by a dashboard read.
+        if self.state.get("paused"):
+            self.index_status = "Automation is paused"
+            return
+        if self.draining > now:
+            self.index_status = "Waiting for a Harbor update"
+            return
         if not (
             self.state.get("dailyIndex")
             and self.state["care"]
@@ -373,6 +437,13 @@ class Scheduler:
         self.index_status = "Daily refresh queued"
         self.state["lastDailyIndex"] = int(now)
         self.enqueue("index", routine=True)
+        self.explain(
+            "Maintenance",
+            "Started the daily search refresh",
+            "The server is idle and there is enough time to finish.",
+            "Info",
+            now,
+        )
 
     def enqueue(self, kind, **kw):
         with self.lock:
@@ -489,14 +560,19 @@ class Scheduler:
                     held=bool(self.care.reason),
                     focus=self.state["prefs"]["focus"],
                     working=any(j["state"] == "Running" for j in self.jobs),
+                    rss=self.me.memory_info().rss,
+                    session=self.session,
+                    commit=self.commit,
                 )
                 self.last = now
+                started = time.perf_counter()
                 with self.db:
                     self.db.execute(
                         "INSERT OR REPLACE INTO samples VALUES (?,?)",
                         (now, json.dumps(m)),
                     )
                     self.db.execute("DELETE FROM samples WHERE at<?", (now - 14 * DAY,))
+                self.commit = round(1000 * (time.perf_counter() - started), 1)
 
     def observe(self, m, now):
         with self.lock:
@@ -512,6 +588,13 @@ class Scheduler:
             ):
                 self.care.limit = "Reserving capacity for a busy hour"
             if event:
+                held = bool(self.care.reason)
+                self.explain(
+                    "Protection",
+                    "Paused background work" if held else "Resumed background work",
+                    self.care.reason or "Host readings stayed safe for one minute.",
+                    now=now,
+                )
                 self.save(event)
 
     def index(self, j):
@@ -576,6 +659,10 @@ class Scheduler:
         self.record_completion(j)
         self.index_status = "Library catalog refreshed"
         j.update(state="Ready", reason=self.index_status)
+        if j.get("routine"):
+            self.explain(
+                "Maintenance", "Refreshed the search index", f"{j['count']} files checked."
+            )
         self.save("Library index ready")
 
     def search(self, q):
@@ -615,12 +702,16 @@ class Scheduler:
                 return
             self.child = subprocess.Popen(
                 playback.command(
-                    path, j["recipe"], temp, threads=1 if self.care.limit else 2
+                    path,
+                    j["recipe"],
+                    temp,
+                    threads=care.threads(self.metrics, self.state["prefs"]),
                 ),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            care.yield_to_foreground(self.child.pid)
             self.process = j["id"]
             self.started = self.progress_at = time.time()
             self.progress_size = 0
@@ -692,9 +783,16 @@ class Scheduler:
                 and j["priority"] < 3
                 and self.state.get("predictive", True)
             )
-            reason = self.care.reason or blocked(
-                self.state["prefs"], self.metrics, now, media and not flexible
+            reason = (
+                "Automation is paused"
+                if self.state.get("paused")
+                else self.care.reason
+                or blocked(self.state["prefs"], self.metrics, now, media and not flexible)
             )
+            if not reason and self.hold_until > now and j["priority"] < 3:
+                reason = "Easing load to protect an app"
+            if not reason and self.draining > now and old[0] != "Running":
+                reason = "Waiting for a Harbor update"
             if j.get("routine") and not reason:
                 if not (
                     self.state.get("dailyIndex")
@@ -757,6 +855,12 @@ class Scheduler:
                     self.scanner = None
                 if old[0] == "Running" and reason == "Video playback is active":
                     quiet.bump(self.state, now, playbackHolds=1)
+                    self.explain(
+                        "Playback",
+                        "Paused background work for a video",
+                        "Playback has priority over maintenance.",
+                        now=now,
+                    )
                 j.update(state="Waiting", reason=reason)
             else:
                 active = j

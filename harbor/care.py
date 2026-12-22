@@ -68,13 +68,13 @@ class Care:
         if self.reason != previous:
             return "Server care · " + (self.reason or "Checks passed · hold released")
 
-    def view(self, m, enabled):
+    def view(self, m, enabled, prefs=None):
         fresh = self.last is not None and 0 <= time.time() - self.last <= 20
         return dict(
             enabled=enabled,
             checkingBattery=fresh and m.get("checkingBattery", False),
             batteryHealth=m.get("batteryHealth") if fresh else None,
-            threads=1 if self.limit else 2,
+            threads=threads(m, prefs) if prefs else 1 if self.limit else 2,
             limit=self.limit if fresh else "",
             batch=16 if self.limit else 64,
             status=self.reason or "Monitoring"
@@ -85,6 +85,33 @@ class Care:
             charge=m.get("charge") if fresh else None,
             battery=m.get("battery") if fresh else None,
         )
+
+
+def threads(m, prefs):
+    """Use spare capacity only when the host is cool, plugged in and mostly idle."""
+    if resource_limit(m, prefs):
+        return 1
+    temp = m.get("temp")
+    if (
+        (m.get("cores") or 0) >= 8
+        and m.get("cpu", 100) < 25
+        and m.get("ram", 100) < 60
+        and not m.get("battery")
+        and temp is not None
+        and temp <= prefs["temperature"] - 20
+    ):
+        return 4
+    return 2
+
+
+def yield_to_foreground(pid):
+    """Let interactive programs run first. Failure only loses this courtesy."""
+    try:
+        psutil.Process(pid).nice(
+            psutil.BELOW_NORMAL_PRIORITY_CLASS if psutil.WINDOWS else 10
+        )
+    except (psutil.Error, OSError):
+        pass
 
 
 def resource_limit(m, prefs):

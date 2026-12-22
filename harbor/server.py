@@ -6,7 +6,9 @@ import os
 import platform
 import secrets
 import shutil
+import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -18,12 +20,13 @@ from flask import Flask, abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from harbor import network
+from harbor import network, points
 from harbor.admin import register
 from harbor.backup import duplicate_groups
 from harbor.backup import status as backup_status
 from harbor.cloud import register_cloud
 from harbor.compute import register_compute
+from harbor.engine import write
 from harbor.storage import Library
 
 
@@ -95,11 +98,12 @@ def create_app(directory=None):
     base = Path(directory or os.getenv("HARBOR_HOME", ".harbor")).resolve()
     base.mkdir(exist_ok=True, parents=True, mode=0o700)
     db = base / "state.json"
-    state = (
-        json.loads(db.read_text("utf8"))
-        if db.exists()
-        else dict(name="", auth={}, events=[], prefs={}, apps=[], shares=[])
+    state = points.load(
+        base,
+        "state.json",
+        lambda: dict(name="", auth={}, events=[], prefs={}, apps=[], shares=[]),
     )
+    recovered = state.pop("recovered", None)
     state.setdefault("members", {})
     library = Library(base)
     guard = threading.RLock()
@@ -134,9 +138,7 @@ def create_app(directory=None):
                 dict(at=int(time.time()), text=event),
                 *state["events"][:99],
             ]
-        tmp = db.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state), encoding="utf8")
-        tmp.replace(db)
+        write(db, state)
 
     def token():
         return digest(
@@ -153,6 +155,8 @@ def create_app(directory=None):
     register(app, base, state, guard, identity, token, save, library)
     register_cloud(app, state, library, guard, identity, token, save, origin)
     register_compute(app, base, guard, state, identity, library, metrics)
+    if recovered:
+        app.extensions["compute"].note_recovery(recovered)
 
     @app.before_request
     def protect():
@@ -601,6 +605,8 @@ def create_app(directory=None):
 def main():
     from waitress import serve
 
+    # Exit normally on a service stop so it is not recorded as a crash.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     service = create_app()
     if service.test_client().get("/api/v1/status").json["setup"]:
         print("Owner setup code:", service.config["SETUP_CODE"], flush=True)
