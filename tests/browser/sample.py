@@ -229,6 +229,10 @@ def fill(app, base):
     )
     for ago in (420, 300, 120):
         repairs.reserve_restart(q, "c" * 64, now - ago)
+    q.refresh_holds["photos"] = {
+        "name": "Photos", "status": "Deferred",
+        "detail": "Dependency postgres is missing or unhealthy.",
+    }
     q.refresh_holds["example"] = {
         "name": "Audiobookshelf", "status": "Deferred",
         "detail": "Waiting for a day of sustained growth since the app last started.",

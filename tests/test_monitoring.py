@@ -193,7 +193,8 @@ def test_only_approved_apps_are_refreshed_and_failed_fixes_stop(client, monkeypa
     monkeypatch.setattr(prevention, "started_at", lambda _: first_start + len(calls))
     engine = Mock()
     engine.lock.acquire.return_value = True
-    engine.resolve.return_value = dict(state="running")
+    q.state["prevent"] = True
+    monkeypatch.setattr(prevention, "refresh_blocker", lambda *_: "")
     now = time.time()
     leaks = {"app": dict(name="app", start=100 * MB, end=900 * MB)}
     prevention.refresh_service(q, engine, leaks, now, True)

@@ -46,7 +46,8 @@ def test_no_credit_if_docker_reports_an_unchanged_start(client, monkeypatch):
     now = int(time.time())
     q.state["rules"]["one"] = {"name": "music"}
     engine = Mock()
-    engine.resolve.return_value = {"state": "running"}
+    q.state["prevent"] = True
+    monkeypatch.setattr(prevention, "refresh_blocker", lambda *_: "")
     monkeypatch.setattr(prevention, "started_at", lambda _: now - 3 * DAY)
     monkeypatch.setattr(prevention, "docker", Mock())
     leaks = {"one": {"name": "music", "start": 200 * MB, "end": 1000 * MB}}
@@ -58,7 +59,8 @@ def test_no_credit_if_docker_reports_an_unchanged_start(client, monkeypatch):
 
 def start(q, monkeypatch, now, confirmed=True):
     engine = Mock()
-    engine.resolve.return_value = {"state": "running"}
+    q.state["prevent"] = True
+    monkeypatch.setattr(prevention, "refresh_blocker", lambda *_: "")
     call = Mock(side_effect=None if confirmed else ServiceUnavailable())
     monkeypatch.setattr(prevention, "docker", call)
     monkeypatch.setattr(
@@ -101,7 +103,8 @@ def test_stale_growth_cannot_restart_a_new_or_unknown_run(client, monkeypatch, a
     q.state["rules"]["one"] = {"name": "music"}
     now = int(time.time())
     engine = Mock()
-    engine.resolve.return_value = {"state": "running"}
+    q.state["prevent"] = True
+    monkeypatch.setattr(prevention, "refresh_blocker", lambda *_: "")
     monkeypatch.setattr(
         prevention, "started_at", lambda _: now - age if age is not None else None
     )

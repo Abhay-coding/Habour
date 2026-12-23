@@ -6,7 +6,7 @@ from statistics import median
 
 from werkzeug.exceptions import HTTPException
 
-from harbor import quiet, repairs, trends
+from harbor import quiet, recovery, repairs, trends
 from harbor.engine import docker
 
 DAY = 86400
@@ -137,6 +137,43 @@ def current_growth(q, target, leak, started, now):
     return {**leak, **growth} if growth else None
 
 
+def refresh_allowed(q, target, rule):
+    return (
+        q.state["rules"].get(target) is rule
+        and not q.suspended()
+        and q.state.get("prevent")
+    )
+
+
+def refresh_blocker(q, engine, target):
+    """Check the active deployment under the engine lock, outside the queue lock."""
+    try:
+        inventory = engine.overview(False)
+        if not inventory["online"]:
+            return "Waiting for Docker to reconnect."
+        for project in inventory["projects"]:
+            for item in project["containers"]:
+                if item["id"] != target:
+                    continue
+                if item["state"] != "running":
+                    return "Waiting for the app to be running."
+                flag, mounts, _ = recovery.classification(target)
+                if flag != "healthy":
+                    return "Waiting for the app to be healthy."
+                reason = recovery.check_dependencies(
+                    engine,
+                    q.library,
+                    project["name"],
+                    item,
+                    project["containers"],
+                    mounts,
+                )
+                return reason.rstrip(".") + "." if reason else ""
+        return "The approved container is no longer in the active deployment."
+    except (HTTPException, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "Could not verify the app, its dependencies or storage."
+
+
 def refresh_service(q, engine, leaks, now, ready):
     """Restart one approved service whose memory keeps growing, during idle time."""
     with q.lock:
@@ -160,29 +197,27 @@ def refresh_service(q, engine, leaks, now, ready):
         if not engine.lock.acquire(blocking=False):
             return
         try:
-            item = engine.resolve(target, False)
-            if item["state"] != "running":
-                continue
             with q.lock:
-                if q.state["rules"].get(target) is not rule or q.state.get("paused"):
+                if not refresh_allowed(q, target, rule):
                     return
-            before = started_at(target)
+            blocker = refresh_blocker(q, engine, target)
+            before = None if blocker else started_at(target)
             growth = current_growth(q, target, leak, before, now) if before else None
-            if not growth:
-                with q.lock:
+            with q.lock:
+                # Policy may change while Docker and storage are being checked.
+                if not refresh_allowed(q, target, rule):
+                    return
+                if not growth:
                     q.refresh_holds[target] = {
                         "name": leak["name"],
                         "status": "Deferred",
-                        "detail": "Waiting for Docker to confirm the app start time."
+                        "detail": blocker
+                        or "Waiting for Docker to confirm the app start time."
                         if not before
                         else "Waiting for a day of sustained growth since the app last started.",
                     }
-                continue
-            leak = growth
-            with q.lock:
-                # The owner can withdraw approval or pause at any moment.
-                if q.state["rules"].get(target) is not rule or q.state.get("paused"):
-                    return
+                    continue
+                leak = growth
                 # The monitor may have started before another app was restarted.
                 if repairs.reserve_restart(
                     q, target, max(now, time.time()), preventive=True

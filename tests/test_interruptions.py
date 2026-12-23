@@ -560,7 +560,8 @@ def test_withdrawn_app_approval_stops_a_refresh(client, monkeypatch):
         return True
 
     engine.lock.acquire = acquire
-    engine.resolve.return_value = dict(state="running")
+    q.state["prevent"] = True
+    monkeypatch.setattr(prevention, "refresh_blocker", lambda *_: "")
     leaks = {"app": dict(name="app", start=1, end=2)}
     prevention.refresh_service(q, engine, leaks, time.time(), True)
     calls.assert_not_called()

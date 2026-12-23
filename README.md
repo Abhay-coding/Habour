@@ -20,6 +20,8 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **New in v0.2.24** · Harbor [detects restarts outside Harbor](docs/autonomy.md#restarts-outside-harbor) even when the Docker container ID stays the same. **Activity → Repairs → Memory and restarts** explains why Harbor deferred a restart or could not verify its result.
 
+**Source preview · v0.2.25** · Harbor [waits for dependencies and storage](docs/autonomy.md#before-a-preventive-restart) before restarting an app for memory growth. **Activity → Repairs** shows what blocked the restart and confirms that no attempt was used.
+
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
 **Harbor v0.2.8** adds [predictive maintenance](docs/cloud.md#predictive-maintenance-in-v028). Open **Activity → Predictive maintenance** for expected busy hours and idle scheduling of playback cache cleanup.

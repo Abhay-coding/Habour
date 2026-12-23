@@ -83,7 +83,8 @@ def test_idle_refresh_shares_limit_and_preserves_last_slot(client, monkeypatch):
     approve(q, "a", "b", "c", "d")
     now = time.time()
     engine = Mock()
-    engine.resolve.return_value = {"state": "running"}
+    q.state["prevent"] = True
+    monkeypatch.setattr(prevention, "refresh_blocker", lambda *_: "")
     docker = Mock()
     monkeypatch.setattr(prevention, "docker", docker)
     monkeypatch.setattr(prevention, "started_at", lambda _: now - 200000 + docker.call_count)
@@ -153,7 +154,8 @@ def test_unconfirmed_restart_still_counts(client, monkeypatch):
     approve(q, "music")
     now = time.time()
     engine = Mock()
-    engine.resolve.return_value = {"state": "running"}
+    q.state["prevent"] = True
+    monkeypatch.setattr(prevention, "refresh_blocker", lambda *_: "")
 
     def timeout(*args, **kwargs):
         assert repairs.restart_budget(q, now)["used"] == 1

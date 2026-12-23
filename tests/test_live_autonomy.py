@@ -232,6 +232,7 @@ def test_memory_verification_with_live_samples(live, external):
     app, _, run = live
     q, engine = app.extensions["compute"], app.extensions["engine"]
     target = run()
+    q.state["prevent"] = True
     now = int(time.time()) + 86460
     q.state["rules"][target] = {"name": "app", "attempts": 0}
     leaks = {target: {"name": "app", "start": 10 * trends.MB, "end": 60 * trends.MB}}
@@ -521,3 +522,32 @@ def test_packaged_update_that_cannot_start_is_undone(packaged):
     assert updates.checksum(exe) == original
     assert request["sha256"] in [f["sha256"] for f in result["failed"]]
     assert (home / "Library" / "check.txt").read_bytes() == b"preserve me"
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
+def test_preventive_restart_waits_for_database(live):
+    app, _, run = live
+    q, engine = app.extensions["compute"], app.extensions["engine"]
+    services = {
+        "app": {"image": "alpine:3.22", "depends_on": ["db"]},
+        "db": {"image": "alpine:3.22"},
+    }
+    (engine.active("disposable") / "compose.json").write_text(json.dumps({"services": services}))
+    target = run()
+    initial = prevention.started_at(target)
+    assert initial
+    q.state["prevent"] = True
+    q.state["rules"][target] = {"name": "app"}
+    now = int(time.time()) + 86460
+    leaks = {target: {"name": "app", "start": 10 * trends.MB, "end": 60 * trends.MB}}
+    prevention.refresh_service(q, engine, leaks, now, True)
+    assert "Dependency db" in q.refresh_holds[target]["detail"]
+    assert prevention.started_at(target) == initial
+    assert repairs.restart_budget(q, now)["used"] == 0
+    run("--label", "com.docker.compose.service=db")
+    prevention.refresh_service(q, engine, leaks, now, True)
+    assert q.state["fixes"]["leak:app"]["confirmed"]
+    assert repairs.restart_budget(q, now)["used"] == 1
+    assert not q.refresh_holds

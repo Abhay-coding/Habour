@@ -79,6 +79,14 @@ Harbor looks for the original running container and at least three positive memo
 
 These checks use the existing app readings. In v0.2.23, Docker actions outside Harbor may go unnoticed if they keep the same container ID.
 
+### Before a preventive restart
+
+In the v0.2.25 source preview, Harbor checks the approved container against the active deployment. It checks the app and its direct and indirect dependencies, the library drive and the app's expected Docker volumes. For services without Docker health checks, Harbor can confirm only that the container is running.
+
+If a check fails or Docker cannot confirm the deployment, **Activity → Repairs → Memory and restarts** shows **Deferred** and the reason. Harbor leaves the app running and spends no restart attempt. It checks again during an eligible idle period while growth persists. A replacement container needs its own approval.
+
+Harbor rechecks the app approval, prevention setting, automation pause and Focus Mode after probing Docker. The existing restart limits and follow-up memory checks still apply.
+
 ### Restarts outside Harbor
 
 In v0.2.24, open **Activity → Repairs → Memory and restarts**. Docker can restart an app without changing its container ID. Harbor now checks the start time before spending an automatic restart attempt. It requires at least a day of sustained memory growth during the current run. Older readings stay available for charts. If Docker cannot supply a valid start time, or the current run lacks sufficient evidence, Harbor defers the restart and checks again during an eligible idle period.

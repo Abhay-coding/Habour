@@ -319,7 +319,8 @@ const { chromium } = require("playwright");
           await p.locator("dialog[open]").waitFor();
           if (name === "repairs") {
             await p.locator("dialog").getByText("Memory and restarts").waitFor();
-            await p.locator("dialog").getByText("No restart attempt used", {exact:false}).waitFor();
+            await p.locator("dialog").getByText("Dependency postgres is missing or unhealthy. No restart attempt used.", {exact:false}).waitFor();
+            await p.locator("dialog").getByText("Waiting for a day of sustained growth", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Waiting for three fresh readings", {exact:false}).waitFor();
             await p.locator("dialog").getByText("3 of 3 attempts used").waitFor();
             await p.locator("dialog").getByText("Next slot opens", {exact:false}).waitFor();
