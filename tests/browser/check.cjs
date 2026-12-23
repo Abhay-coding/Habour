@@ -321,6 +321,7 @@ const { chromium } = require("playwright");
             await p.locator("dialog").getByText("3 observations · Work delayed", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Two failures despite delays", {exact:false}).waitFor();
             await p.locator("dialog").getByText("First clear reading.", {exact:false}).waitFor();
+            await p.locator("dialog").getByText("1 of 3 services stable").waitFor();
             await p.locator("dialog").getByText("Processor priority restored").waitFor();
             await p.locator("dialog").getByText("Incident prevention").waitFor();
             await p.locator("dialog").getByText("Memory and restarts").waitFor();

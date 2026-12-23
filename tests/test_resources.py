@@ -175,6 +175,27 @@ def test_restore_precedes_restart_and_keeps_retry_budget(shared, monkeypatch):
     assert repairs.rows(q, now + 480)[0]["action"] == "Restored processor priority"
 
 
+@pytest.mark.parametrize("change", ["withdraw", "pause"])
+def test_priority_rechecks_permission_after_inspection(shared, monkeypatch, change):
+    _, q, engine, inventory, _, shares = shared
+    now = int(time.time())
+    q.playing = now + 300
+    resources.approve(q, engine, "job", True)
+
+    def inspect(target):
+        if change == "withdraw":
+            resources.approve(q, engine, target, False)
+        else:
+            q.state["paused"] = now
+        return 512
+
+    monkeypatch.setattr(resources, "shares", inspect)
+    resources.Balancer().step(q, engine, inventory, now)
+    assert shares["job"] == 0
+    assert "since" not in q.state["background"].get("job", {})
+    assert "shares:job" not in q.state.get("fixes", {})
+
+
 def test_manual_priority_change_is_preserved(shared):
     _, q, engine, inventory, box, shares = shared
     now = int(time.time())

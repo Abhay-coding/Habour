@@ -239,7 +239,7 @@ class Balancer:
         self.calm = None if reason else self.calm or now
         # Undo changes on failing apps before considering any new reductions.
         ordered = sorted(
-            list(chosen.items()),
+            chosen.items(),
             key=lambda pair: (
                 not (pair[1].get("since") and trends.failing(running[pair[0]]))
             ),
@@ -277,13 +277,31 @@ class Balancer:
                 self.lower(q, engine, target, row, now, reason)
                 return
 
-    def change(self, q, engine, target, value):
+    def change(self, q, engine, target, value, row, now):
         if not engine.lock.acquire(blocking=False):
             return False
         try:
-            engine.resolve(target, False)
-            if value != LOWERED:
-                current = shares(target)
+            item = engine.resolve(target, False)
+            current = shares(target)
+            if value == LOWERED:
+                if (
+                    item["state"] != "running"
+                    or trends.failing(item)
+                    or 0 < current <= LOWERED
+                ):
+                    return False
+                # Approval can change while Docker is being queried.
+                with q.lock:
+                    if (
+                        q.state.get("paused")
+                        or q.state.get("background", {}).get(target) is not row
+                        or row.get("remove")
+                        or row.get("since")
+                    ):
+                        return False
+                    row.update(original=current or 1024, since=int(now))
+                    q.save()
+            else:
                 if current == value:
                     return True
                 if current != LOWERED:
@@ -299,15 +317,8 @@ class Balancer:
 
     def lower(self, q, engine, target, row, now, reason):
         try:
-            before = shares(target)
-            if 0 < before <= LOWERED:
+            if not self.change(q, engine, target, LOWERED, row, now):
                 return
-            # Remember the old value first, so a crash can still be undone.
-            with q.lock:
-                row.update(original=before or 1024, since=int(now))
-                q.save()
-            if not self.change(q, engine, target, LOWERED):
-                raise ValueError("Docker is busy")
         except (HTTPException, ValueError):
             with q.lock:
                 self.strike(q, row, now)
@@ -323,7 +334,7 @@ class Balancer:
 
     def restore(self, q, engine, target, row, now, harmed=False):
         try:
-            if not self.change(q, engine, target, row["original"]):
+            if not self.change(q, engine, target, row["original"], row, now):
                 return
         except (HTTPException, ValueError):
             return  # Tried again at the next check.

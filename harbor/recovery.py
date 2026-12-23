@@ -388,6 +388,7 @@ def recover(
     adaptive=True,
     learned_since=0,
     reserve=None,
+    roots=None,
 ):
     """Restart approved apps. `holds` names causes that a restart cannot fix."""
     holds, observe = holds or {}, max(STABLE, observe)
@@ -396,7 +397,8 @@ def recover(
     active = {c["id"]: (p, c) for p in inventory["projects"] for c in p["containers"]}
     restarted = None
     for target, rule in sorted(
-        rules.items(), key=lambda item: item[1].get("due", checked)
+        rules.items(),
+        key=lambda item: (item[0] not in (roots or {}), item[1].get("due", checked)),
     ):
         if target not in active:
             interrupt(rule)

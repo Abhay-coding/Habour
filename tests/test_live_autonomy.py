@@ -202,7 +202,11 @@ def test_failed_database_is_fixed_before_the_app_that_needs_it(live):
     web_started = state(web, "StartedAt")
     monitor = app.extensions["monitor"]
     monitor()
-    causes = client.get("/api/v1/autonomy").json["causes"]
+    dashboard = client.get("/api/v1/autonomy").json
+    causes = dashboard["causes"]
+    chain = dashboard["repairs"]["chains"][0]
+    assert chain["name"] == "db" and chain["count"] == 2
+    assert chain["status"] == "Checking recovery"
     assert len(causes) == 1 and causes[0]["confidence"] == "Confirmed", causes
     assert causes[0]["symptoms"]
     # Skip the deliberate waits. Only the database is restarted.

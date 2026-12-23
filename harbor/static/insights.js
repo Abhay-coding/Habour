@@ -559,6 +559,10 @@ function repairsDialog() {
   dialog(
     "Repairs",
     restartSummary(r.budget) +
+    (r.chains?.length ? part("Dependency recovery", lines(r.chains.map((chain) =>
+      "<strong>" + esc(chain.name) + "</strong> · " + esc(chain.status) +
+      "<small>" + esc(chain.stable) + " of " + esc(chain.count) + " services stable</small>"
+    ))) : "") +
     (r.pressure?.length ? part("Shared server pressure", lines(r.pressure.map((hold) =>
       "<strong>" + esc(hold.name) + "</strong> · " + esc(hold.signals) +
       "<small>" + (hold.confirming ? "First clear reading. Checking again after a minute."

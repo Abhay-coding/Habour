@@ -137,6 +137,38 @@ def test_heat_hold_requires_temperature_and_bounds_background_pause():
         assert ("a" in held) == (now < 440)
 
 
+def test_pressure_checks_hold_due_retries_until_calm(monkeypatch):
+    from unittest.mock import Mock
+
+    from harbor import recovery
+
+    first = app("web", status="unhealthy")
+    inventory = stack(first, app("music", status="unhealthy"))
+    rules = {"music": {"name": "music", "attempts": 0, "due": 1}}
+    reserve = Mock(return_value=None)
+    restart = Mock()
+    monkeypatch.setattr(recovery, "classification", lambda _: ("failure", [], "unhealthy"))
+    monkeypatch.setattr(recovery, "check_dependencies", lambda *_: "")
+    monkeypatch.setattr(recovery, "docker", restart)
+
+    def check(now, ram):
+        metrics = {**CALM, "at": now, "ram": ram}
+        holds = causes.pressure_holds(
+            rules, trace(inventory, metrics=metrics), inventory, metrics, DEFAULTS, {}, now
+        )
+        recovery.recover(None, None, rules, inventory, Mock(), now, holds, reserve=reserve)
+
+    check(100, 96)
+    first["status"] = "Up"
+    check(160, 96)
+    check(220, 65)
+    reserve.assert_not_called()
+    restart.assert_not_called()
+    check(280, 62)
+    reserve.assert_called_once_with("music", 280)
+    restart.assert_called_once_with("restart", "music", timeout=45)
+
+
 def test_missing_drive_and_docker_hide_unknown_app_states():
     inventory = stack(app("a", "exited", "Exited (1)"))
     assert [f["key"] for f in trace(inventory, metrics=dict(offline=True))] == [

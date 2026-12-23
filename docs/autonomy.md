@@ -101,6 +101,10 @@ Harbor now restores an approved background app’s processor priority before spe
 
 When several apps fail during high memory use or overheating, Harbor now checks that the server has recovered before retrying affected apps. Two fresh readings at least a minute apart must show relief, even if only one app is still failing. With Prevent failures on, Harbor also delays lower-priority background work for up to ten minutes while checking. Existing host safeguards still apply. Activity → Repairs shows the affected apps and progress. Critical heat warnings remain enabled.
 
+### Dependency recovery
+
+Harbor now gives failed dependencies the first available restart while respecting existing approvals, backoff and restart limits. Activity → Repairs tracks stability across the affected services. A grouped notification can wait up to five minutes while all affected apps have approved recovery in progress. Unapproved services, manual intervention and existing recovery alerts bypass that delay. Critical host alerts stay active. Harbor also rechecks background app approval and the automation pause after inspecting Docker priority.
+
 ### Before a preventive restart
 
 In v0.2.25, Harbor checks the approved container against the active deployment. It checks the app and its direct and indirect dependencies, the library drive and the app's expected Docker volumes. For services without Docker health checks, Harbor can confirm only that the container is running.

@@ -14,6 +14,7 @@ from werkzeug.security import check_password_hash
 from harbor import (
     autonomy,
     causes,
+    chains,
     health,
     maintenance,
     network,
@@ -405,9 +406,10 @@ def register(app, base, state, guard, identity, token, save, library):
         try:
             inventory = engine.overview(False)
             queue = app.extensions["compute"]
+            needs = causes.dependencies(engine, inventory)
             found = queue.causes = causes.trace(
                 inventory,
-                causes.dependencies(engine, inventory),
+                needs,
                 queue.metrics,
                 queue.care.issues,
                 queue.state["prefs"],
@@ -460,6 +462,7 @@ def register(app, base, state, guard, identity, token, save, library):
                         queue.state["rules"] = copy.deepcopy(rules)
                         queue.save(event)
 
+                groups = chains.groups(inventory, needs)
                 lessons = repairs.lessons(queue, now)
                 recover(
                     engine,
@@ -481,7 +484,12 @@ def register(app, base, state, guard, identity, token, save, library):
                     adaptive=not queue.state.get("learningPaused"),
                     learned_since=queue.state.get("learning", {}).get("reset", 0),
                     reserve=lambda target, at: repairs.reserve_restart(queue, target, at),
+                    roots=groups,
                 )
+                quiet_keys = chains.update(rules, inventory, found, groups, now)
+                if not queue.state.get("paused"):
+                    for key in quiet_keys:
+                        grouped.pop(key, None)
                 checkpoint()
             # A single incident key survives cooldown, verification and Docker outages.
             rules = queue.state["rules"]

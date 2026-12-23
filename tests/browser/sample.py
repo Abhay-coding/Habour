@@ -242,6 +242,10 @@ def fill(app, base):
         "resolved": now - 120, "started": now - 650, "diagnosis": "Health check failed",
     }}
     q.state["rules"]["radio"] = {"name": "Radio", "pressureCheck": {"since": now - 120, "first": now, "signals": ["memory"]}}
+    q.state["rules"]["db"] = {"name": "Postgres", "chain": {
+        "since": now - 180, "members": ["api", "web"], "stable": 1, "count": 3,
+        "status": "Checking recovery",
+    }}
     q.state["prevent"] = True
     q.refresh_holds["photos"] = {
         "name": "Photos", "status": "Deferred",

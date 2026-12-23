@@ -10,6 +10,7 @@ from werkzeug.exceptions import HTTPException
 from harbor import (
     backup,
     causes,
+    chains,
     coordination,
     energy,
     habits,
@@ -579,6 +580,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         handled=handled(q, now),
         causes=q.causes,
         repairs=dict(
+            chains=chains.summary(q.state["rules"], now, q.state.get("paused")),
             pressure=causes.pressure_status(q.state["rules"]),
             priorityChecks=resources.priority_checks(q, now),
             forecast=incident_plan.summary(q, now),
