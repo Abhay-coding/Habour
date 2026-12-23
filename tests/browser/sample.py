@@ -241,6 +241,7 @@ def fill(app, base):
         "priorityRestored": now - 600, "priorityAttempts": 0, "attempts": 0,
         "resolved": now - 120, "started": now - 650, "diagnosis": "Health check failed",
     }}
+    q.state["rules"]["radio"] = {"name": "Radio", "pressureCheck": {"since": now - 120, "first": now, "signals": ["memory"]}}
     q.state["prevent"] = True
     q.refresh_holds["photos"] = {
         "name": "Photos", "status": "Deferred",

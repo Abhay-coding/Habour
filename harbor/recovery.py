@@ -433,6 +433,10 @@ def recover(
                     "The same failure returned after two recoveries. " + diagnosis
                 )
                 continue
+            if flag == "healthy" and rule.get("pressureCheck") and report:
+                interrupt(rule)
+                rule["status"] = "App running · checking server pressure"
+                continue
             # A running process alone cannot verify a repair with missing dependencies.
             if flag == "healthy" and (
                 report or rule.get("blockedSince") is not None or rule.get("alert")

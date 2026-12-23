@@ -96,6 +96,47 @@ def test_host_pressure_groups_unrelated_failures():
     assert any(f["key"] == "app-a" for f in found)
 
 
+def test_shared_pressure_needs_two_fresh_readings_even_if_one_app_recovers():
+    rules = {name: {"name": name} for name in ("a", "b", "other")}
+    a, b = app("a", status="unhealthy"), app("b", status="unhealthy")
+    inventory = stack(a, b, app("other"))
+
+    def check(now, **values):
+        metrics = {**CALM, "at": now, **values}
+        found = trace(inventory, metrics=metrics)
+        return causes.pressure_holds(rules, found, inventory, metrics, DEFAULTS, {}, now)
+
+    assert set(check(100, ram=95)) == {"a", "b"}
+    a["status"] = "Up"
+    assert "b" in check(160, ram=95)
+    assert "b" in check(220)
+    assert causes.pressure_status(rules)[0]["confirming"]
+    assert "b" in check(280, at=220)
+    assert "b" in check(340)
+    assert "b" in check(400, ram=84)
+    assert "b" in check(460)
+    assert "b" in check(700)
+    assert "b" in check(759)
+    assert not check(760)
+    assert not causes.pressure_status(rules)
+
+
+def test_heat_hold_requires_temperature_and_bounds_background_pause():
+    inventory = stack(app("a", status="unhealthy"), app("b", status="unhealthy"))
+    rules = {"a": {"name": "one"}}
+    q = SimpleNamespace(state={"rules": rules, "prevent": True}, suspended=lambda: False)
+    hot = trace(inventory, issues=("heat",))
+    causes.pressure_holds(rules, hot, inventory, CALM, DEFAULTS, {"heat"}, 100)
+    assert causes.easing(q, 699)
+    assert not causes.easing(q, 700)
+    q.state["prevent"] = False
+    assert not causes.easing(q, 200)
+    for now, temp in [(200, 70), (260, None), (320, 84), (380, 70), (440, 70)]:
+        m = {**CALM, "at": now, "temp": temp}
+        held = causes.pressure_holds(rules, [], inventory, m, DEFAULTS, {}, now)
+        assert ("a" in held) == (now < 440)
+
+
 def test_missing_drive_and_docker_hide_unknown_app_states():
     inventory = stack(app("a", "exited", "Exited (1)"))
     assert [f["key"] for f in trace(inventory, metrics=dict(offline=True))] == [

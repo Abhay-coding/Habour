@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.28/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.28)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.29/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.29)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -26,7 +26,9 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **v0.2.27** · [Adaptive prevention cooldowns](docs/autonomy.md#adaptive-prevention-cooldowns). Harbor pauses a forecast for seven days when the same app still fails on two separate days despite background delays in the same quarter hour under the same pressure.
 
-**New in v0.2.28** · [Processor priority recovery](docs/autonomy.md#processor-priority-recovery). Harbor now restores an approved background app’s processor priority before spending a restart attempt when the app fails.
+**v0.2.28** · [Processor priority recovery](docs/autonomy.md#processor-priority-recovery). Harbor now restores an approved background app’s processor priority before spending a restart attempt when the app fails.
+
+**New in v0.2.29** · [Shared pressure recovery](docs/autonomy.md#shared-pressure-recovery). When several apps fail during high memory use or overheating, Harbor now checks that the server has recovered before retrying affected apps.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 

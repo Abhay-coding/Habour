@@ -431,6 +431,7 @@ def register(app, base, state, guard, identity, token, save, library):
                     ):
                         for rule in queue.state["rules"].values():
                             interrupt(rule)
+                            rule.get("pressureCheck", {}).pop("first", None)
                             rule["status"] = held
                         queue.save()
             elif queue.state["rules"]:
@@ -468,7 +469,10 @@ def register(app, base, state, guard, identity, token, save, library):
                     checkpoint,
                     holds={
                         **(resources.priority_holds(queue, now) if live else {}),
-                        **causes.holds(found, inventory),
+                        **causes.pressure_holds(
+                            rules, found, inventory, queue.metrics,
+                            queue.state["prefs"], queue.care.issues, now,
+                        ),
                     },
                     advise=lambda name, text: repairs.advice(
                         queue, name, text, now, lessons

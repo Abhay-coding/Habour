@@ -97,6 +97,10 @@ Harbor pauses a forecast for seven days when the same app still fails on two sep
 
 Harbor now restores an approved background app’s processor priority before spending a restart attempt when the app fails. It verifies the Docker setting, allows two minutes for recovery and uses the existing stability checks before reporting success. If you changed the priority yourself, Harbor leaves it alone and stops managing that priority. Two harmful adjustments suspend further reductions for two weeks. Open Activity → Repairs for the outcome.
 
+### Shared pressure recovery
+
+When several apps fail during high memory use or overheating, Harbor now checks that the server has recovered before retrying affected apps. Two fresh readings at least a minute apart must show relief, even if only one app is still failing. With Prevent failures on, Harbor also delays lower-priority background work for up to ten minutes while checking. Existing host safeguards still apply. Activity → Repairs shows the affected apps and progress. Critical heat warnings remain enabled.
+
 ### Before a preventive restart
 
 In v0.2.25, Harbor checks the approved container against the active deployment. It checks the app and its direct and indirect dependencies, the library drive and the app's expected Docker volumes. For services without Docker health checks, Harbor can confirm only that the container is running.

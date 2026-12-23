@@ -559,6 +559,11 @@ function repairsDialog() {
   dialog(
     "Repairs",
     restartSummary(r.budget) +
+    (r.pressure?.length ? part("Shared server pressure", lines(r.pressure.map((hold) =>
+      "<strong>" + esc(hold.name) + "</strong> · " + esc(hold.signals) +
+      "<small>" + (hold.confirming ? "First clear reading. Checking again after a minute."
+        : "Waiting for a fresh reading below the recovery limit.") + "</small>"
+    ))) : "") +
     (r.priorityChecks?.length ? part("Processor priority restored", lines(r.priorityChecks.map((check) =>
       "<strong>" + esc(check.name) + "</strong> · " + esc(check.status) +
       "<small>Restored " + esc(date(check.at)) + "</small>"

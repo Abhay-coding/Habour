@@ -141,6 +141,7 @@ def refresh_allowed(q, target, rule):
     return (
         q.state["rules"].get(target) is rule
         and not q.suspended()
+        and not rule.get("pressureCheck")
         and q.state.get("prevent")
     )
 

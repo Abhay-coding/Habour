@@ -234,6 +234,89 @@ def holds(found, inventory):
     return waiting
 
 
+def pressure_holds(rules, found, inventory, metrics, prefs, issues, now):
+    """A shrinking outage is not proof that the host has recovered."""
+    waiting = holds(found, inventory)
+    affected = {
+        c["id"]: c
+        for p in inventory["projects"]
+        for c in p["containers"]
+        if trends.failing(c)
+    }
+    for cause in found:
+        if cause["key"] not in ("memory", "heat") or cause["confidence"] != "Likely":
+            continue
+        for target, item in affected.items():
+            if target not in rules or item["name"] not in cause["symptoms"]:
+                continue
+            check = rules[target].setdefault(
+                "pressureCheck", {"since": now, "signals": []}
+            )
+            if cause["key"] not in check["signals"]:
+                check["signals"].append(cause["key"])
+    for target, rule in rules.items():
+        check = rule.get("pressureCheck")
+        if not check:
+            continue
+        at = metrics.get("at")
+        clear = (
+            inventory["online"]
+            and not metrics.get("offline")
+            and not metrics.get("unreadable")
+            and at is not None
+            and 0 <= now - at <= 20
+        )
+        if "memory" in check["signals"]:
+            clear = (
+                clear
+                and "memory" not in issues
+                and metrics.get("ram") is not None
+                and metrics["ram"] < min(90, prefs["ram"]) - 3
+            )
+        if "heat" in check["signals"]:
+            clear = (
+                clear
+                and "heat" not in issues
+                and metrics.get("temp") is not None
+                and metrics["temp"] <= prefs["temperature"] - 5
+            )
+        if not clear or target in waiting:
+            check.pop("first", None)
+        else:
+            if not 0 <= at - check.get("first", at) <= 180:
+                check.pop("first", None)
+            if at - check.setdefault("first", at) >= 60:
+                rule.pop("pressureCheck")
+                continue
+        waiting.setdefault(target, "Checking that server pressure has eased")
+    return waiting
+
+
+def pressure_status(rules):
+    return [
+        {
+            "name": rule.get("name", "App"),
+            "signals": ", ".join(check["signals"]),
+            "confirming": "first" in check,
+        }
+        for rule in rules.values()
+        if (check := rule.get("pressureCheck"))
+    ]
+
+
+def easing(q, now):
+    """Do not add background load in the first ten minutes of a shared outage."""
+    return (
+        q.state.get("prevent")
+        and not q.suspended()
+        and any(
+            0 <= now - check["since"] < 600
+            for rule in q.state["rules"].values()
+            if (check := rule.get("pressureCheck"))
+        )
+    )
+
+
 def problems(found):
     """Replace several alerts with one when they share a cause."""
     alerts, covered, main = {}, set(), set()

@@ -17,6 +17,7 @@ from werkzeug.exceptions import HTTPException
 
 from harbor import (
     care,
+    causes,
     coordination,
     energy,
     habits,
@@ -871,6 +872,14 @@ class Scheduler:
                 else self.care.reason
                 or blocked(self.state["prefs"], self.metrics, now, media and not flexible)
             )
+            if (
+                not reason
+                and j.get("background")
+                and j["priority"] < 3
+                and not (media and old[0] == "Running")
+                and causes.easing(self, now)
+            ):
+                reason = "Waiting for shared server pressure to ease"
             if not reason and self.hold_until > now and j["priority"] < 3:
                 reason = "Easing load to protect an app"
             if not reason and self.updates_first(now) and old[0] != "Running":
