@@ -68,7 +68,7 @@ Harbor records each attempt in its local database before it calls Docker. An una
 
 ### Memory after a restart
 
-In v0.2.23 preview, Harbor checks a preventive memory restart after 24 hours. Open **Activity → Repairs → Memory after a restart** for the check time, evidence and recent results. This check runs in the background and never triggers a restart by itself.
+In v0.2.23, Harbor checks a preventive memory restart after 24 hours. Open **Activity → Repairs → Memory after a restart** for the check time, evidence and recent results. This check runs in the background and never triggers a restart by itself.
 
 Harbor looks for the original running container and at least three positive memory readings from the last 30 minutes. They must span ten minutes or more, and the latest must be at most ten minutes old. Harbor waits if Docker reports that the app is starting or unhealthy.
 

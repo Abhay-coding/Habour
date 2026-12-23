@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.22/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.22)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.23/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.23)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -14,9 +14,9 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **v0.2.21** · Harbor [checks dependencies](docs/autonomy.md#checking-dependencies) before restarting apps. If a database goes down, Harbor can wait for it to recover even when the API between the database and the app still looks healthy.
 
-**New in v0.2.22** · Harbor [limits automatic app restarts across the server](docs/autonomy.md#server-wide-restart-limit) to three attempts in any ten minutes. **Activity → Repairs** shows which apps are waiting and when Harbor can try again.
+**v0.2.22** · Harbor [limits automatic app restarts across the server](docs/autonomy.md#server-wide-restart-limit) to three attempts in any ten minutes. **Activity → Repairs** shows which apps are waiting and when Harbor can try again.
 
-**Source preview · v0.2.23** · Harbor [checks whether a preventive restart helped](docs/autonomy.md#memory-after-a-restart) using several readings from the original container. Open **Activity → Repairs → Memory after a restart** to see the evidence or why Harbor is still waiting.
+**New in v0.2.23** · Harbor [checks whether a preventive restart helped](docs/autonomy.md#memory-after-a-restart) using several readings from the original container. Open **Activity → Repairs → Memory after a restart** to see the evidence or why Harbor is still waiting.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
