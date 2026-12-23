@@ -1,0 +1,99 @@
+# Running and testing Harbor
+
+## Run from source
+
+Install Git and Python 3.11 or 3.12. The web UI assets are bundled.
+
+```sh
+git clone https://github.com/Abhay-coding/Habour.git
+cd Habour
+```
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m harbor
+```
+
+**Linux**
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m harbor
+```
+
+Open [Harbor](http://127.0.0.1:8787) on the same machine. Keep the terminal open while the server runs.
+
+Before setup, the dashboard is a simulation. Try Activity → Test scenarios, Apps → Add app, or Files → Recycle bin. Demo changes are temporary. For real monitoring, choose **Set up server** (on mobile, **Demo**) and enter the setup code printed by the server. Restarting an unconfigured server changes its code. Save the one-time recovery key outside the server. Using it rotates the key and signs out every device.
+
+Default data directory is `.harbor`. Keep it private. HARBOR_HOME overrides it. The Library and .harbor-history directories contain files, trash and versions. History uses space on the same volume. **Files → Recycle bin** keeps deleted files and folders for 30 days from deletion. Select an item to restore it to its original location or a new free path. Cleanup runs at server startup and roughly every minute. Pre-upgrade trash gets a full 30 days from its first check. Versions and independent backups keep their own retention. Unavailable storage, links and unreadable metadata can delay physical removal. It does not provide independent backup. Versioned replacement must be enabled at upload. Files are limited to a 1 GiB request including form overhead. The app serializes writes and archive operations. Large jobs can delay other requests. Do not let untrusted local accounts or other services write directly inside these directories.
+
+## Linux host
+
+On a fresh Debian or Ubuntu system with Python 3.11+, python3-venv and systemd, review and run `sudo sh deploy/install.sh`. It creates a dedicated harbor service account, installs under /opt/harbor, and enables harbor.service. State lives under /var/lib/harbor. Read the first setup code with `sudo journalctl -u harbor -n 20`. Access the loopback service locally or through an SSH tunnel. Use `sudo systemctl stop harbor` to stop it.
+
+For mobile access use a private HTTPS reverse proxy with a phone-trusted certificate, preserving the Host header and forwarding to 127.0.0.1:8787. Set `HARBOR_URL=https://your-private-name` in /etc/harbor.env and restart. Access the dashboard through that HTTPS origin for secure cookies. Keep the service off the public internet. PORT changes the listener. HARBOR_DEBUG=1 enables request method and route logging without bodies, keys or query strings.
+
+## Photos, sharing and backups
+
+See [Personal cloud](cloud.md) for camera uploads, device transfers, two-way folder sync and the opt-in encrypted backup timer. Use `python -m harbor.restore recovered` for [guided recovery](cloud.md#guided-recovery) from an existing restic repository. Verify your first restore before enabling sync.
+
+## Household access and recovery
+
+Open **Devices → Household** to add a viewer or operator. Use **Server checks** to review hardware and connections. The [release guide](release.md) covers private HTTPS, independent outage alerts, verified offline transfers, upgrades and rollback.
+
+## Adaptive compute
+
+Open **Activity** to approve local indexing and video jobs, set focus or quiet hours, inspect capacity trends and opt individual containers into bounded recovery. Video playback needs FFmpeg and ffprobe on the server. The [compute guide](compute.md) covers setup, controls and limitations.
+
+To use a second machine, open **Devices → Pair worker** and follow the [trusted worker guide](workers.md). Choose a single machine or let Harbor rank an approved set for each video.
+
+## Apps and administration
+
+Open **Apps** after owner setup. The [operations guide](apps.md) covers Docker access, Compose imports, backups, updates, host power and mobile alerts. Docker, container commands and host power are individually opt-in.
+
+## Mobile
+
+From mobile run `npm ci` then `npm start` with an Expo development build that includes the native extensions. Use Devices → Pair phone on the web and scan the QR in the mobile app within two minutes. Pair each independent server separately. Pairing gives a phone read-only metrics access for 90 days. Revoke it under Devices. Forgetting a profile only clears the phone copy. The foreground app polls every 15 seconds and supports pull to refresh. Use Devices on the web to enable controls for a specific phone. Push delivery needs provider credentials. Widgets show the latest foreground check.
+
+## Storage on Linux
+
+The web service never receives root privileges. Devices → Storage shows partitions, USB transport, mounted volumes and available SMART data. Configure one library volume at a time. Before onboarding, set HARBOR_MOUNT to a real, dedicated, writable mountpoint. This selects a new Library and history location. It does not migrate files. Stop Harbor before changing volumes. Do not use a lazy unmount. Use a persistent mount and a systemd RequiresMountsFor dependency for production testing.
+
+The optional host utility accepts empty target directories directly below /mnt or /srv. Run with appropriate host privileges and review the paths first. It does not partition or format disks.
+
+- `python3 scripts/harbor-storage.py mount /mnt/data` mounts an existing fstab entry such as a USB partition, NFS or CIFS share. Use `unmount` after stopping Harbor.
+- `python3 scripts/harbor-storage.py pool /mnt/pool /mnt/a /mnt/b` combines already mounted branches using mergerfs.
+- `python3 scripts/harbor-storage.py cloud /mnt/cloud photos:` uses a preconfigured rclone remote. Check rename, permissions and offline behavior with disposable data first.
+- `sudo python3 scripts/harbor-storage.py health | sudo tee /run/harbor-smart.json` collects a point-in-time smartctl report. Refresh manually or with a host timer. Unsupported devices show unknown.
+- For SMB install Samba, configure an authenticated Samba account named harbor and add `include = /var/lib/harbor/samba.conf` in the Samba configuration after creating a share. Files → top-level folder → Share via SMB generates a read-only section. Review with testparm and reload Samba after every change, including removal. Do not reuse a removed share path before reload. Do not expose SMB to the internet.
+
+## Project layout
+
+| Directory | Contents |
+|---|---|
+| [harbor](../harbor/) | Python service, scheduler, worker agent and bundled web dashboard |
+| [mobile](../mobile/) | Android and iOS companion app |
+| [deploy](../deploy/) | Linux installer and systemd unit |
+| [scripts](../scripts/) | Host storage tools and Linux test runner |
+| [tests](../tests/) | Python tests and browser checks |
+| [docs]() | Setup guides and screenshots |
+
+## Verification
+
+Install pytest in the Python environment. Run `python -m pytest -q tests` or `sh scripts/linux-test.sh` for a temporary Linux environment. For browser tests install Chrome, run `npm ci --prefix tests/browser` and `python -m tests.browser`. The script creates an isolated server, exercises demo and owner flows, and writes screenshots under test-results. Mobile bundle check: run `npm run bundle` in mobile. This does not install a native binary.
+
+## Reference workflow map
+
+| Reference area | Harbor path | Evidence |
+|---|---|---|
+| Owner setup and monitoring | Home → Set up server → Server details | Browser setup and session tests, API metrics |
+| Launcher and widgets | Apps → Add shortcut, Settings → Wide widget | Preferences persist. Catalog installs require owner setup and Docker |
+| File management | Files → folder or file → actions | Upload, archive, move, search, version and restore tests |
+| Drive management | Devices → Storage, host utility | Inventory tested. Physical media, shares and pools pending |
+| Notifications and mobile | Activity, Devices → Pair phone | Pair and revoke API tests. Physical phone checks pending |
+
+Full comparison against a running CasaOS v0.4.15 reference remains open. Harbor is an original interface. Lucide and Manrope licenses are in [harbor/static](../harbor/static/).
