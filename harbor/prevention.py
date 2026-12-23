@@ -6,7 +6,7 @@ from statistics import median
 
 from werkzeug.exceptions import HTTPException
 
-from harbor import quiet, recovery, repairs, trends
+from harbor import incidents, quiet, recovery, repairs, trends
 from harbor.engine import docker
 
 DAY = 86400
@@ -462,5 +462,6 @@ def run(q, engine, history, leaks, ready, now=None, inventory=None):
             q.refresh_holds = {}
             q.hold_until = 0
             return
-        ease_load(q, now, history)
+        if not incidents.plan(q, inventory, now):
+            ease_load(q, now, history)
     refresh_service(q, engine, leaks, now, ready)

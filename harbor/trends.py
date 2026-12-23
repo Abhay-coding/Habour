@@ -258,19 +258,20 @@ def observe_services(q, inventory, now):
                 bad = failing(c)
                 current[c["id"]] = bad
                 if bad and known.get(c["id"]) is False:
-                    failures.append(c["name"])
+                    failures.append((c["id"], c["name"]))
         if failures:
             context = conditions(q, now)
             log = q.state.setdefault("failures", [])
             log.extend(
-                dict(at=int(now), name=name, conditions=context) for name in failures
+                {"at": int(now), "name": name, "conditions": context, "target": target}
+                for target, name in failures
             )
             q.state["failures"] = [f for f in log if now - f["at"] < 90 * DAY][-300:]
         # An unreachable Docker engine reveals nothing about its services.
         if inventory["online"] and current != known:
             q.state["serviceHealth"] = current
             q.save()
-    return failures
+    return [name for _, name in failures]
 
 
 def links(failures, history, prefs):

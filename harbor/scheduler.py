@@ -20,6 +20,7 @@ from harbor import (
     coordination,
     energy,
     habits,
+    incidents,
     learning,
     maintenance,
     playback,
@@ -870,6 +871,8 @@ class Scheduler:
                 else self.care.reason
                 or blocked(self.state["prefs"], self.metrics, now, media and not flexible)
             )
+            if not reason and flexible and incidents.active(self, now):
+                reason = "Waiting for a predicted app failure window to pass"
             if not reason and self.hold_until > now and j["priority"] < 3:
                 reason = "Easing load to protect an app"
             if not reason and self.updates_first(now) and old[0] != "Running":

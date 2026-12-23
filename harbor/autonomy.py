@@ -13,6 +13,7 @@ from harbor import (
     energy,
     habits,
     health,
+    incidents as incident_plan,
     learning,
     longevity,
     points,
@@ -574,6 +575,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         handled=handled(q, now),
         causes=q.causes,
         repairs=dict(
+            forecast=incident_plan.summary(q, now),
             memoryChecks=prevention.memory_checks(q, now),
             budget=repairs.restart_budget(q, now),
             dependencies=[

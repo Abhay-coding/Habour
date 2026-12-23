@@ -79,9 +79,13 @@ Harbor looks for the original running container and at least three positive memo
 
 These checks use the existing app readings. In v0.2.23, Docker actions outside Harbor may go unnoticed if they keep the same container ID.
 
+### Predictive incident prevention
+
+With Prevent failures and smart scheduling enabled, Harbor checks the next 15-minute window for failures of the same approved container on at least three different days in the last two weeks. Matching CPU, memory or thermal pressure must also be present or approaching its threshold in a fresh reading. Harbor can delay its own lower-priority background work for up to 30 minutes, at most once an hour. The prediction never triggers an app restart. Open **Activity → Repairs → Incident prevention** for the evidence and end time.
+
 ### Before a preventive restart
 
-In the v0.2.25 source preview, Harbor checks the approved container against the active deployment. It checks the app and its direct and indirect dependencies, the library drive and the app's expected Docker volumes. For services without Docker health checks, Harbor can confirm only that the container is running.
+In v0.2.25, Harbor checks the approved container against the active deployment. It checks the app and its direct and indirect dependencies, the library drive and the app's expected Docker volumes. For services without Docker health checks, Harbor can confirm only that the container is running.
 
 If a check fails or Docker cannot confirm the deployment, **Activity → Repairs → Memory and restarts** shows **Deferred** and the reason. Harbor leaves the app running and spends no restart attempt. It checks again during an eligible idle period while growth persists. A replacement container needs its own approval.
 

@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.24/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.24)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.25/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.25)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -18,9 +18,11 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **v0.2.23** · Harbor [checks whether a preventive restart helped](docs/autonomy.md#memory-after-a-restart) using several readings from the original container. Open **Activity → Repairs → Memory after a restart** to see the evidence or why Harbor is still waiting.
 
-**New in v0.2.24** · Harbor [detects restarts outside Harbor](docs/autonomy.md#restarts-outside-harbor) even when the Docker container ID stays the same. **Activity → Repairs → Memory and restarts** explains why Harbor deferred a restart or could not verify its result.
+**v0.2.24** · Harbor [detects restarts outside Harbor](docs/autonomy.md#restarts-outside-harbor) even when the Docker container ID stays the same. **Activity → Repairs → Memory and restarts** explains why Harbor deferred a restart or could not verify its result.
 
-**Source preview · v0.2.25** · Harbor [waits for dependencies and storage](docs/autonomy.md#before-a-preventive-restart) before restarting an app for memory growth. **Activity → Repairs** shows what blocked the restart and confirms that no attempt was used.
+**v0.2.25** · Harbor [waits for dependencies and storage](docs/autonomy.md#before-a-preventive-restart) before restarting an app for memory growth. **Activity → Repairs** shows what blocked the restart and confirms that no attempt was used.
+
+**New in v0.2.25** · [Predictive incident prevention](docs/autonomy.md#predictive-incident-prevention). With Prevent failures and smart scheduling enabled, Harbor checks the next 15-minute window for failures of the same approved container on at least three different days in the last two weeks.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
