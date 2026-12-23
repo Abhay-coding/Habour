@@ -224,7 +224,7 @@ class Balancer:
             return "rising load"
         return ""
 
-    def step(self, q, engine, inventory, now):
+    def step(self, q, engine, inventory, now, recovering=False):
         """Change at most one app per check, verify it and undo what did not help."""
         chosen = q.state.get("background", {})
         if not chosen or not inventory["online"]:
@@ -264,6 +264,7 @@ class Balancer:
             key = "shares:" + row["name"]
             if (
                 reason
+                and not recovering
                 and now >= row.get("retryAfter", 0)
                 and not row.get("since")
                 and not (

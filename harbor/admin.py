@@ -20,6 +20,7 @@ from harbor import (
     network,
     protect,
     quiet,
+    orchestration,
     repairs,
     resources,
     trends,
@@ -424,6 +425,11 @@ def register(app, base, state, guard, identity, token, save, library):
                 },
             )
             grouped, covered, main = causes.problems(found)
+            with queue.lock:
+                if paused or not inventory["online"]:
+                    queue.state.get("recoveryWindow", {}).pop("clear", None)
+                elif not queue.state["rules"]:
+                    queue.state.pop("recoveryWindow", None)
             if queue.state["rules"] and (paused or not inventory["online"]):
                 held = "Automation is paused" if paused else "Waiting for Docker"
                 with queue.lock:
@@ -440,7 +446,7 @@ def register(app, base, state, guard, identity, token, save, library):
                 # The engine lock serializes rule edits. Don't block job controls during Docker calls.
                 rules = copy.deepcopy(queue.state["rules"])
 
-                def checkpoint(event=None):
+                def checkpoint(event=None, *, final=False):
                     with queue.lock:
                         for target, rule in rules.items():
                             report = rule.get("report", {})
@@ -460,9 +466,14 @@ def register(app, base, state, guard, identity, token, save, library):
                                 )
                             repairs.follow(queue, target, rule, now)
                         queue.state["rules"] = copy.deepcopy(rules)
+                        if final:
+                            orchestration.check(queue, now)
                         queue.save(event)
 
                 groups = chains.groups(inventory, needs)
+                with queue.lock:
+                    ranks = orchestration.priority(queue.state, groups, now)
+                    orchestration.begin(queue.state, inventory, ranks, now)
                 lessons = repairs.lessons(queue, now, rules)
                 recover(
                     engine,
@@ -485,12 +496,13 @@ def register(app, base, state, guard, identity, token, save, library):
                     learned_since=queue.state.get("learning", {}).get("reset", 0),
                     reserve=lambda target, at: repairs.reserve_restart(queue, target, at),
                     roots=groups,
+                    ranks=ranks,
                 )
                 quiet_keys = chains.update(rules, inventory, found, groups, now)
                 if not queue.state.get("paused"):
                     for key in quiet_keys:
                         grouped.pop(key, None)
-                checkpoint()
+                checkpoint(final=True)
             # A single incident key survives cooldown, verification and Docker outages.
             rules = queue.state["rules"]
             for target, rule in rules.items():

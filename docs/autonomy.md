@@ -34,6 +34,16 @@ When several things fail together, Harbor looks for one cause: Docker, the libra
 
 Harbor remembers each problem, the conditions, what was tried and whether it lasted. A repair counts as successful only after the observation time you choose, and as **Worked for a while** if the same problem returns within a week. Restarts that rarely help are tried less often. Memory never adds a restart, shortens a wait or approves an app.
 
+### Coordinated recovery
+
+When at least two approved containers fail together, open **Activity → Repairs** to see their check order. Harbor checks failed dependencies with the most affected downstream apps first. For equal impact, it favors a container whose latest recorded recovery in the past seven days used one verified restart. Pausing learning disables this preference and resetting learning excludes earlier incidents. The oldest due check breaks remaining ties.
+
+The order describes checks. Each restart still needs approval, working dependencies and an available restart slot. Harbor attempts at most one recovery restart per pass. While an approved app is visibly failing or a restart has just been attempted, Harbor defers preventive app restarts and new CPU priority reductions. Verification and safety rollbacks continue.
+
+During a group outage, Harbor holds low-priority local background jobs for up to 15 minutes from the first group failure. It leaves manually resumed jobs, high-priority tasks and running video conversions under their usual protections. To lift the hold early, every affected app still approved must be healthy with no outstanding incident or alert. Two calm checks at least a minute apart must show fresh CPU and memory readings below your limits and no active care issues. A gap over three minutes restarts that check.
+
+If the timer expires first, normal scheduling safeguards apply and **Repairs** reports that stability is still unconfirmed. The same open incident cannot renew the timer on each check.
+
 ### Adaptive recovery
 
 Harbor now limits a repair to one restart when the same failure returns after two consecutive verified restart repairs in seven days. After three, Harbor pauses automatic restarts for that incident and asks for review. If a running app recovered on its own twice after a previous restart, Harbor can wait up to three minutes before intervening.

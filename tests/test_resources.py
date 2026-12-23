@@ -103,6 +103,8 @@ def test_only_approved_apps_change_and_return_to_normal(shared):
     assert shares["job"] == 0  # Not approved yet.
     data = dict(action="background", id="job", enabled=True)
     assert client.post("/api/v1/autonomy", json=data).status_code == 200
+    balancer.step(q, engine, inventory, now, recovering=True)
+    assert shares["job"] == 0
     balancer.step(q, engine, inventory, now)
     assert shares["job"] == resources.LOWERED
     assert q.state["background"]["job"]["original"] == 1024

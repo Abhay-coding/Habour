@@ -318,6 +318,8 @@ const { chromium } = require("playwright");
           await p.locator('#autonomy [data-action="auto:' + name + '"]:visible').first().click();
           await p.locator("dialog[open]").waitFor();
           if (name === "repairs") {
+            await p.locator("dialog").getByText("Coordinated recovery").waitFor();
+            await p.locator("dialog").getByText("Check order · Postgres → Music").waitFor();
             await p.locator("dialog").getByText("3 observations · Work delayed", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Two failures despite delays", {exact:false}).waitFor();
             await p.locator("dialog").getByText("First clear reading.", {exact:false}).waitFor();

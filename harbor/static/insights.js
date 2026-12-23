@@ -559,6 +559,12 @@ function repairsDialog() {
   dialog(
     "Repairs",
     restartSummary(r.budget) +
+    (r.coordination ? part("Coordinated recovery", lines([
+      "<strong>" + esc(r.coordination.status) + "</strong>" +
+      (r.coordination.order.length
+        ? "<small>Check order · " + esc(r.coordination.order.join(" → ")) + "</small>"
+        : "")
+    ])) : "") +
     (r.strategies?.length ? part("Adaptive recovery", lines(r.strategies.map((plan) =>
       "<strong>" + esc(plan.name) + "</strong> · " + esc(plan.status) +
       (plan.returns

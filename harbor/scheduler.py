@@ -29,6 +29,7 @@ from harbor import (
     predictive,
     protect,
     quiet,
+    orchestration,
     repairs,
     resources,
     trends,
@@ -877,9 +878,11 @@ class Scheduler:
                 and j.get("background")
                 and j["priority"] < 3
                 and not (media and old[0] == "Running")
-                and causes.easing(self, now)
             ):
-                reason = "Waiting for shared server pressure to ease"
+                if orchestration.holding(self.state, now):
+                    reason = "Waiting for apps to recover"
+                elif causes.easing(self, now):
+                    reason = "Waiting for shared server pressure to ease"
             if not reason and self.hold_until > now and j["priority"] < 3:
                 reason = "Easing load to protect an app"
             if not reason and self.updates_first(now) and old[0] != "Running":
@@ -898,7 +901,7 @@ class Scheduler:
             if (
                 reason
                 and not j.get("routine")
-                and reason not in ("Quiet hours", "Checking stability")
+                and reason not in ("Quiet hours", "Checking stability", "Waiting for apps to recover")
             ):
                 self.cooldown = now + 15
             if not reason and flexible and (not media or not self.child):

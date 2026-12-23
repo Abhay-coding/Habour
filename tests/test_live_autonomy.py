@@ -234,6 +234,8 @@ def test_failed_database_is_fixed_before_the_app_that_needs_it(live):
     monitor()
     dashboard = client.get("/api/v1/autonomy").json
     causes = dashboard["causes"]
+    plan = dashboard["repairs"]["coordination"]
+    assert plan["status"] == "Background work held for recovery"
     chain = dashboard["repairs"]["chains"][0]
     assert chain["name"] == "db" and chain["count"] == 2
     assert chain["status"] == "Checking recovery"

@@ -23,6 +23,7 @@ from harbor import (
     protect,
     quiet,
     recovery,
+    orchestration,
     repairs,
     resources,
     trends,
@@ -592,6 +593,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
             cooldowns=incident_plan.resting(q, now),
             memoryChecks=prevention.memory_checks(q, now),
             budget=repairs.restart_budget(q, now),
+            coordination=orchestration.summary(q.state, now),
             dependencies=[
                 hold
                 for rule in q.state["rules"].values()
@@ -993,8 +995,11 @@ class Autopilot:
                 sample_services(q, inventory, now)
             except (HTTPException, ValueError, KeyError) as error:
                 self.app.logger.warning("App readings: %s", type(error).__name__)
+        with q.lock:
+            recovering = orchestration.busy(q.state, inventory, now, time.time())
+        ready = ready and not recovering
         prevention.run(q, self.engine, q.history(), self.leaks, ready, now, inventory)
-        self.balancer.step(q, self.engine, inventory, now)
+        self.balancer.step(q, self.engine, inventory, now, recovering=recovering)
 
 
 def register_autonomy(app, q, base, engine, library, owner, incidents=set):

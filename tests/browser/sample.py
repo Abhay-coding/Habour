@@ -251,6 +251,9 @@ def fill(app, base):
         "attempts": 0, "limit": 1, "strategy": {"returns": 2, "seconds": 5400},
     }}
     q.state["prevent"] = True
+    q.state["recoveryWindow"] = {
+        "start": now, "order": ["db", "music"], "members": ["db", "music"]
+    }
     q.refresh_holds["photos"] = {
         "name": "Photos", "status": "Deferred",
         "detail": "Dependency postgres is missing or unhealthy.",

@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.31/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.31)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.32/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.32)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -32,7 +32,9 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **v0.2.30** · [Dependency recovery](docs/autonomy.md#dependency-recovery). Harbor now gives failed dependencies the first available restart while respecting existing approvals, backoff and restart limits.
 
-**New in v0.2.31** · [Adaptive recovery](docs/autonomy.md#adaptive-recovery) limits repeated restarts when the same failure keeps returning. Open **Activity → Repairs** to see the reason and how long previous repairs lasted.
+**v0.2.31** · [Adaptive recovery](docs/autonomy.md#adaptive-recovery) limits repeated restarts when the same failure keeps returning. Open **Activity → Repairs** to see the reason and how long previous repairs lasted.
+
+**New in v0.2.32** · [Coordinated recovery](docs/autonomy.md#coordinated-recovery) checks shared dependencies first when several apps fail. **Activity → Repairs** shows the check order and when background work can resume.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 
