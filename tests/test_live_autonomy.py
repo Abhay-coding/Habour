@@ -16,6 +16,8 @@ import pytest
 
 from harbor import (
     autonomy,
+    incidents,
+    learning,
     prevention,
     repairs,
     resources,
@@ -81,6 +83,39 @@ def live(tmp_path, monkeypatch):
         for cid in made:
             docker("rm", "-f", cid)
         app.extensions["compute"].db.close()
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
+def test_forecast_holds_index_without_restarting_live_app(live):
+    """Use a real app and queue with an accelerated, synthetic pressure history."""
+    app, _, run = live
+    q, engine = app.extensions["compute"], app.extensions["engine"]
+    target = run()
+    started = prevention.started_at(target)
+    assert started
+    now = learning.hour_start(time.time()) + 600
+    q.state.update(prevent=True, rules={target: {"name": "app"}})
+    q.state["prefs"].update(autoIndex=True, ram=78, quietStart=0, quietEnd=0)
+    q.state["failures"] = [
+        {"at": now + 400 - day * 86400, "name": "app", "target": target,
+         "conditions": ["memory"]}
+        for day in range(1, 4)
+    ]
+    q.metrics = {"at": now, "ram": 70, "cpu": 5, "capacity": 10**10, "taken": 0}
+    job = q.enqueue("index")
+    q.plan_at = now
+    q.idle_at = q.window_end = None
+    prevention.run(q, engine, [], {}, True, now, engine.overview(False))
+    q.tick(now)
+    assert job["state"] == "Waiting" and "predicted" in job["reason"]
+    for step in range(1, 11):
+        incidents.observe(q, engine.overview(False), now + step * 120)
+    assert incidents.summary(q, now + 1200)["status"] == "Stayed running"
+    assert not incidents.active(q, now + 1200)
+    assert prevention.started_at(target) == started
+    assert repairs.restart_budget(q, now + 1200)["used"] == 0
 
 
 @pytest.mark.skipif(

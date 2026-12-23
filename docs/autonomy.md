@@ -83,9 +83,15 @@ These checks use the existing app readings. In v0.2.23, Docker actions outside H
 
 With Prevent failures and smart scheduling enabled, Harbor checks the next 15-minute window for failures of the same approved container on at least three different days in the last two weeks. Matching CPU, memory or thermal pressure must also be present or approaching its threshold in a fresh reading. Harbor can delay its own lower-priority background work for up to 30 minutes, at most once an hour. The prediction never triggers an app restart. Open **Activity → Repairs → Incident prevention** for the evidence and end time.
 
+The forecast uses the server’s local clock. A failure needs a recorded container ID, so older records without one cannot trigger a delay. A replacement starts with no matching failures. Harbor checks for a reading from the last 20 seconds within 10 percentage points of the CPU or memory pressure limit, or within 6 °C of the heat warning. A pause in learning excludes that interval from future predictions.
+
 ### Incident outcome checks
 
 Harbor tracks whether a prediction delayed background work and samples the approved container through the end of the window. Activity → Repairs reports observed failures, interruptions and gaps in monitoring. A running container does not prove that a failure was prevented. Missing Docker data, a replaced container, a server relaunch or a gap over three minutes leaves the result unknown. Forecasts let video conversions already in progress finish.
+
+### Adaptive prevention cooldowns
+
+Harbor pauses a forecast for seven days when the same app still fails on two separate days despite background delays in the same quarter hour under the same pressure. It uses observations from the last 14 days. A fully observed running window clears the earlier failure. Unknown outcomes and windows without a delay do not influence the decision. Activity → Repairs shows when the forecast can resume. Crash recovery and live host protections remain available. Resetting learning clears this history.
 
 ### Before a preventive restart
 

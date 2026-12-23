@@ -9,6 +9,7 @@ from flask import abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 
 from harbor import autonomy, health, laptop, playback, quiet, session, watchdog
+from harbor import incidents as incident_plan
 from harbor.scheduler import Scheduler, settings
 from harbor.workers import register_workers
 
@@ -120,6 +121,8 @@ def register_compute(app, base, guard, state, identity, library, metrics):
         elif op == "settings":
             with q.lock:
                 q.state["prefs"] = settings(d.get("prefs"))
+                if q.state["prefs"]["focus"]:
+                    incident_plan.cancel(q, time.time())
                 q.plan_at = q.idle_at = q.window_end = None
                 q.save("Compute preferences updated")
             if q.state["prefs"]["focus"]:
@@ -144,6 +147,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                         )
                     else:
                         q.state["rules"].pop(target, None)
+                        incident_plan.cancel(q, time.time(), target)
                     q.save("Recovery preferences updated")
             finally:
                 engine.lock.release()

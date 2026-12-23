@@ -559,12 +559,17 @@ function repairsDialog() {
   dialog(
     "Repairs",
     restartSummary(r.budget) +
-    (r.forecast ? part("Incident prevention",
+    (r.forecast ? part("Incident prevention", lines([
       "<strong>" + esc(r.forecast.name) + "</strong> · " + esc(r.forecast.status) +
-      "<p>" + esc(r.forecast.detail) + "</p>" +
-      "<small>" + esc(r.forecast.samples) + " observations · " +
+      "<small>" + esc(r.forecast.detail) + "</small>" +
+      "<small>" + esc(r.forecast.samples) + (r.forecast.samples === 1 ? " observation · " : " observations · ") +
       (r.forecast.applied ? "Work delayed" : "No delay recorded") +
-      "<br>Window end · " + esc(date(r.forecast.end)) + "</small>") : "") +
+      "<br>Window end · " + esc(date(r.forecast.end)) + "</small>"])) : "") +
+    (r.cooldowns?.length ? part("Paused forecasts", lines(r.cooldowns.map((hold) =>
+      "<strong>" + esc(hold.name) + "</strong> · " + esc(hold.time) +
+      "<small>Two failures despite delays while " + esc(hold.pressure) +
+      ". Forecast resumes " + esc(date(hold.until)) + ".</small>"
+    ))) : "") +
     (r.memoryChecks?.length
       ? part("Memory and restarts", lines(r.memoryChecks.map((check) =>
           "<strong>" + esc(check.name) + "</strong> · " + esc(check.status) +

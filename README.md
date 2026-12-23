@@ -4,7 +4,7 @@ Harbor brings server health, app shortcuts and file management into one local da
 
 **Development preview.** Use test files until the disk, recovery and physical-device checks in the [roadmap](ROADMAP.md) are complete.
 
-**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.26/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.26)
+**Windows x64** · [Download Harbor.exe](https://github.com/Abhay-coding/Habour/releases/download/v0.2.27/Harbor.exe) · [Setup and pairing](docs/windows.md) · [Release and checksum](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.27)
 
 Open the EXE and choose **Start my server**. The browser opens setup automatically. No Python installation is needed. This preview is unsigned.
 
@@ -20,11 +20,11 @@ Open the EXE and choose **Start my server**. The browser opens setup automatical
 
 **v0.2.24** · Harbor [detects restarts outside Harbor](docs/autonomy.md#restarts-outside-harbor) even when the Docker container ID stays the same. **Activity → Repairs → Memory and restarts** explains why Harbor deferred a restart or could not verify its result.
 
-**v0.2.25** · Harbor [waits for dependencies and storage](docs/autonomy.md#before-a-preventive-restart) before restarting an app for memory growth. **Activity → Repairs** shows what blocked the restart and confirms that no attempt was used.
+**v0.2.25** · Harbor [waits for dependencies and storage](docs/autonomy.md#before-a-preventive-restart) before restarting an app for memory growth. **Activity → Repairs** shows what blocked the restart and confirms that no attempt was used. With **Prevent failures** and smart scheduling enabled, [incident prevention](docs/autonomy.md#predictive-incident-prevention) also looks for recurring failures in the next 15-minute window.
 
-**v0.2.25** · [Predictive incident prevention](docs/autonomy.md#predictive-incident-prevention). With Prevent failures and smart scheduling enabled, Harbor checks the next 15-minute window for failures of the same approved container on at least three different days in the last two weeks.
+**v0.2.26** · [Incident outcome checks](docs/autonomy.md#incident-outcome-checks). Harbor tracks whether a prediction delayed background work and samples the approved container through the end of the window.
 
-**New in v0.2.26** · [Incident outcome checks](docs/autonomy.md#incident-outcome-checks). Harbor tracks whether a prediction delayed background work and samples the approved container through the end of the window.
+**New in v0.2.27** · [Adaptive prevention cooldowns](docs/autonomy.md#adaptive-prevention-cooldowns). Harbor pauses a forecast for seven days when the same app still fails on two separate days despite background delays in the same quarter hour under the same pressure.
 
 ![Harbor dashboard showing simulated server metrics, pinned apps and recent files](docs/dashboard.png)
 

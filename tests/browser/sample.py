@@ -231,8 +231,12 @@ def fill(app, base):
         repairs.reserve_restart(q, "c" * 64, now - ago)
     q.state["learning"]["incident"] = {
         "name": "Photos", "target": "photos", "condition": "memory",
-        "days": 4, "samples": 3, "applied": True, "at": now - 120, "end": now + 1100,
+        "days": 4, "session": q.session, "last": now, "samples": 3, "applied": True, "at": now - 120, "end": now + 1100,
     }
+    q.state["learning"]["incidentHistory"] = [{
+        "name": "Photos", "target": "photos", "condition": "cpu",
+        "at": now - 3600, "day": today.isoformat(), "slot": 32, "until": now + 6 * DAY,
+    }]
     q.state["rules"]["photos"] = {"name": "Photos"}
     q.state["prevent"] = True
     q.refresh_holds["photos"] = {

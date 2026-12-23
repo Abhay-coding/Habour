@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from harbor import incidents, learning, trends
+from harbor import autonomy, incidents, learning, points, trends
 from tests.test_server import client as client  # noqa: PLC0414
 
 
@@ -145,6 +145,126 @@ def test_incomplete_windows_release_jobs(case, problem, outcome):
     incidents.observe(q, inv, now + 60)
     assert incidents.summary(q, now + 60)["status"] == outcome
     assert not incidents.defer(q, now + 70)
+
+
+def test_two_matching_failures_pause_only_one_forecast(case):
+    q, inv, now = case
+    q.state["failures"].append({**q.state["failures"][-1], "at": now + 400 - 4 * 86400})
+    for day in (2, 1):
+        at = now - day * 86400
+        q.state["failures"].append(
+            {
+                "at": at + 400 - 3 * 86400,
+                "name": "music",
+                "target": "one",
+                "conditions": ["memory"],
+            }
+        )
+        q.metrics["at"] = at
+        assert incidents.plan(q, inv, at)
+        assert incidents.defer(q, at)
+        incidents.observe(q, inv, at + 180)
+        app = inv["projects"][0]["containers"][0]
+        app["status"] = "unhealthy"
+        incidents.observe(q, inv, at + 360)
+        app["status"] = "healthy"
+    model = q.state["learning"]
+    assert points.valid_incidents(model)
+    q.metrics["at"] = now
+    assert not incidents.plan(q, inv, now)
+    report = incidents.resting(q, now)
+    assert len(report) == 1 and "target" not in report[0]
+    until = report[0]["until"]
+    assert until == now + 360 + 6 * 86400
+    assert not incidents.resting(q, until)
+    assert not incidents.cooldowns(model, now - 2 * 86400)
+    q.metrics["cpu"] = q.state["prefs"]["cpu"]
+    for event in q.state["failures"]:
+        event["conditions"].append("cpu")
+    assert incidents.plan(q, inv, now)
+    assert model["incident"]["condition"] == "cpu"
+    autonomy.forget(q)
+    assert not incidents.resting(q, now)
+    assert not incidents.active(q, now)
+
+
+def test_learning_uses_only_applied_and_observed_windows():
+    model = {}
+    now = 1800000000
+    row = {
+        "target": "app",
+        "name": "music",
+        "condition": "cpu",
+        "end": now + 900,
+        "applied": True,
+        "outcome": "Failure observed",
+    }
+    incidents.learn(model, row, now - 1)
+    assert not model
+    incidents.learn(model, row, now)
+    incidents.learn(model, row, now)
+    assert not incidents.cooldowns(model, now)
+    for result in ("Interrupted", "Unknown", "No work delayed"):
+        incidents.learn(model, {**row, "outcome": result}, now)
+    incidents.learn(model, {**row, "applied": False}, now)
+    assert len(model["incidentHistory"]) == 1
+    incidents.learn(model, {**row, "outcome": "Stayed running"}, now + 900)
+    assert not model["incidentHistory"]
+
+
+def test_scheduler_defers_only_eligible_work(case):
+    q, inv, now = case
+    q.jobs.clear()
+    q.state["prefs"].update(autoIndex=True, quietStart=0, quietEnd=0)
+    job = q.enqueue("index")
+    q.metrics.update(capacity=10**10, taken=0, ram=70)
+    q.state["prefs"]["ram"] = 78
+    assert incidents.plan(q, inv, now)
+    q.plan_at = now
+    q.idle_at = q.window_end = None
+    q.playing = now + 5
+    q.tick(now)
+    assert not incidents.summary(q, now)["applied"]
+    q.tick(now + 10)
+    assert "predicted" in job["reason"]
+    assert incidents.summary(q, now)["applied"]
+    incidents.cancel(q, now + 11, "other")
+    assert incidents.active(q, now + 11)
+    incidents.cancel(q, now + 12, "one")
+    assert not incidents.active(q, now + 12)
+
+
+def test_bad_saved_forecasts_are_rejected():
+    assert not points.valid_incidents({"incident": {"end": 0}})
+    assert not points.valid_incidents({"incidentHistory": [None]})
+    assert not points.valid_incidents({"incidentHistory": "not a list"})
+
+
+def test_running_conversion_cannot_trigger_a_delay(case):
+    q, inv, now = case
+    q.jobs[-1].update(kind="video", state="Running")
+    assert not incidents.plan(q, inv, now)
+
+
+def test_other_apps_and_time_slots_are_independent(case):
+    q, inv, now = case
+    slot = incidents.quarter(now + 300)
+    base = {
+        "name": "music",
+        "day": "2026-01-01",
+        "target": "one",
+        "condition": "memory",
+        "at": now - 600,
+        "until": now + 86400,
+        "slot": slot,
+    }
+    q.state["learning"] = {
+        "incidentHistory": [
+            {**base, "target": "other"},
+            {**base, "slot": (slot + 1) % 96},
+        ]
+    }
+    assert incidents.plan(q, inv, now)
 
 
 def test_failure_carries_identity(case):

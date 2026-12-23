@@ -79,12 +79,75 @@ def candidates(q, inventory, now, start):
     )
 
 
+def quarter(at):
+    local = datetime.fromtimestamp(at)
+    return local.hour * 4 + local.minute // 15
+
+
+def cooldowns(model, now):
+    """Only recent, applied failures in the same daily window count."""
+    return {
+        (item["target"], item["condition"], item["slot"]): item
+        for item in model.get("incidentHistory", [])
+        if 0 < item.get("until", 0) - now <= 7 * DAY
+    }
+
+
+def learn(model, row, now):
+    if not row.get("applied") or row["outcome"] not in (
+        "Failure observed",
+        "Stayed running",
+    ):
+        return
+    start = row["end"] - SLOT
+    if now < start:
+        return  # A failure before the forecast window is not a match.
+    key = (row["target"], row["condition"], quarter(start))
+    history = []
+    prior = None
+    for item in model.get("incidentHistory", []):
+        if not 0 <= now - item["at"] <= 14 * DAY:
+            continue
+        if (item["target"], item["condition"], item["slot"]) == key:
+            prior = item
+        else:
+            history.append(item)
+    if row["outcome"] == "Failure observed":
+        day = datetime.fromtimestamp(start).date().isoformat()
+        current = {
+            "at": int(now),
+            "name": row["name"],
+            "target": key[0],
+            "condition": key[1],
+            "slot": key[2],
+            "day": day,
+        }
+        if prior and not prior.get("until") and prior["day"] != day:
+            current["until"] = int(now + 7 * DAY)
+        history.append(current)
+    model["incidentHistory"] = history[-336:]
+
+
+def resting(q, now):
+    holds = cooldowns(q.state.get("learning", {}), now)
+    return [
+        {
+            "name": item["name"],
+            "pressure": trends.CONDITIONS[item["condition"]],
+            "until": item["until"],
+            "time": f"{item['slot'] // 4:02d}:{item['slot'] % 4 * 15:02d}",
+        }
+        for item in holds.values()
+        if item["target"] in q.state["rules"]
+    ]
+
+
 def plan(q, inventory, now):
     if not enabled(q):
         return False
     model = q.state.setdefault("learning", {})
     row = model.get("incident")
-    if row and now - row["at"] < 3600:
+    if row and 0 <= now - row["at"] < 3600:
         return active(q, now)
     if (
         not inventory
@@ -105,7 +168,12 @@ def plan(q, inventory, now):
     start = (
         learning.hour_start(now) + (datetime.fromtimestamp(now).minute // 15 + 1) * SLOT
     )
-    matches = candidates(q, inventory, now, start)
+    resting_keys = cooldowns(model, now)
+    matches = [
+        match
+        for match in candidates(q, inventory, now, start)
+        if (match[1], match[2], quarter(start)) not in resting_keys
+    ]
     if not matches:
         return False
     days, target, reason, name = matches[0]
@@ -123,7 +191,7 @@ def plan(q, inventory, now):
     q.explain(
         "Prevention",
         f"Giving {name} more headroom",
-        f"On {days} days {trends.CONDITIONS[reason]} when this app failed in the upcoming time slot. Delaying background work.",
+        f"On {days} days {trends.CONDITIONS[reason]} when this app failed around this time. Watching background work.",
         now=now,
     )
     q.save()
@@ -141,12 +209,13 @@ def defer(q, now):
 def finish(q, row, result, now):
     row["outcome"] = result
     row["finished"] = int(now)
+    learn(q.state["learning"], row, now)
     q.save()
 
 
-def cancel(q, now):
+def cancel(q, now, target=None):
     row = q.state.get("learning", {}).get("incident")
-    if row and not row.get("outcome"):
+    if row and not row.get("outcome") and (target is None or row["target"] == target):
         finish(q, row, "Interrupted", now)
 
 

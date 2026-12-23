@@ -22,6 +22,7 @@ from harbor import (
     repairs,
     trends,
 )
+from harbor import incidents as incident_plan
 from harbor.backup import schedule_status
 from harbor.backup import status as backup_status
 from harbor.catalog import require
@@ -246,6 +247,8 @@ def register(app, base, state, guard, identity, token, save, library):
                     queue = app.extensions["compute"]
                     with queue.lock:
                         queue.state["prefs"]["focus"] = enabled
+                        if enabled:
+                            incident_plan.cancel(queue, time.time())
                         queue.pool.expire(time.time())
                         queue.save(
                             "Background jobs paused"

@@ -1,6 +1,6 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.26). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.27). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Create your owner account in the browser and save the recovery key somewhere safe. If the browser stays closed, choose **Open dashboard**.
 
@@ -73,10 +73,10 @@ Open **Activity → Self-healing center** to review maintenance windows, service
 
 From v0.2.17 a running Harbor can [update itself](autonomy.md#harbor-updates) after you choose a policy. The script below remains the way to update v0.2.15 and v0.2.16, or a closed installation.
 
-The source checkout includes `deploy/update-windows.ps1`. Use this for a Windows installation in a directory only you can write to. Keep a separate verified backup of your data. Close Harbor first. Run the script from the checkout as your normal Windows user. This example installs the published v0.2.26 release into an existing copy at the path you supply.
+The source checkout includes `deploy/update-windows.ps1`. Use this for a Windows installation in a directory only you can write to. Keep a separate verified backup of your data. Close Harbor first. Run the script from the checkout as your normal Windows user. This example installs the published v0.2.27 release into an existing copy at the path you supply.
 
 ```powershell
-.\deploy\update-windows.ps1 -Installed "$HOME\Harbor\Harbor.exe" -Version v0.2.26 -Sha256 17cc2d5a4266f2b77e2dab67a73f8d8214a6ecf6ff4a43768cee279e68f48219
+.\deploy\update-windows.ps1 -Installed "$HOME\Harbor\Harbor.exe" -Version v0.2.27 -Sha256 6eb25cd07a4b9c9051216d841010256925520517c89569822f989cd48efc4457
 ```
 
 For another release, explicitly approve its version and SHA-256 from a trusted source. Harbor is unsigned. A matching hash checks the exact file you approved. It cannot establish the publisher’s identity. Add `-Downloaded "C:\Downloads\Harbor.exe"` to use an offline package. The supplied hash determines which bytes are allowed.

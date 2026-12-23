@@ -13,7 +13,6 @@ from harbor import (
     energy,
     habits,
     health,
-    incidents as incident_plan,
     learning,
     longevity,
     points,
@@ -27,6 +26,7 @@ from harbor import (
     trends,
     watchdog,
 )
+from harbor import incidents as incident_plan
 from harbor.engine import docker
 from harbor.updates import Rejected, Updater
 
@@ -579,6 +579,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         causes=q.causes,
         repairs=dict(
             forecast=incident_plan.summary(q, now),
+            cooldowns=incident_plan.resting(q, now),
             memoryChecks=prevention.memory_checks(q, now),
             budget=repairs.restart_budget(q, now),
             dependencies=[

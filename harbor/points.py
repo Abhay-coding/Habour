@@ -152,6 +152,24 @@ def fields_match(item, rule):
     )
 
 
+def valid_incidents(model):
+    row = model.get("incident")
+    common = {"at": NUMBER, "target": str, "condition": str, "name": str}
+    if row is not None and not (
+        fields_match(row, {**common, "end": NUMBER, "days": int})
+        and row["condition"] in ("memory", "temperature", "cpu")
+        and all(typed(row.get(key, 0), NUMBER) for key in ("last", "samples", "session"))
+    ):
+        return False
+    history = model.get("incidentHistory", [])
+    return isinstance(history, list) and all(
+        fields_match(item, {**common, "slot": int, "day": str})
+        and item["condition"] in ("memory", "temperature", "cpu")
+        and typed(item.get("until", 0), NUMBER)
+        for item in history
+    )
+
+
 def entries_complete(name, data):
     """Check inside the lists and tables, where one bad entry could stop Harbor."""
     for key, rule in ENTRIES[name].items():
@@ -181,6 +199,7 @@ def entries_complete(name, data):
             for r in rates
         )
         and all(power.get(k) is None or typed(power[k], t) for k, t in POWER.items())
+        and valid_incidents(learned)
         and isinstance(learned.get("results", []), list)
         and all(
             fields_match(row, dict(at=NUMBER)) for row in learned.get("results", [])
