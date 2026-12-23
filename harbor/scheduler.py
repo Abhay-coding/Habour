@@ -871,7 +871,7 @@ class Scheduler:
                 else self.care.reason
                 or blocked(self.state["prefs"], self.metrics, now, media and not flexible)
             )
-            if not reason and flexible and incidents.active(self, now):
+            if not reason and flexible and not (media and old[0] == "Running") and incidents.defer(self, now):
                 reason = "Waiting for a predicted app failure window to pass"
             if not reason and self.hold_until > now and j["priority"] < 3:
                 reason = "Easing load to protect an app"

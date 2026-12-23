@@ -95,6 +95,58 @@ def test_no_forecast_without_evidence_and_permission(case, change):
     assert not incidents.plan(q, inventory, now)
 
 
+@pytest.mark.parametrize("applied", [False, True])
+def test_observed_outcome(case, applied):
+    q, inv, now = case
+    assert incidents.plan(q, inv, now)
+    if applied:
+        assert incidents.defer(q, now + 2)
+    for step in range(1, 21):
+        incidents.observe(q, inv, now + step * 60)
+    report = incidents.summary(q, now + 1200)
+    assert report["samples"] == 21
+    assert report["status"] == ("Stayed running" if applied else "No work delayed")
+    assert report["applied"] is applied
+    incidents.observe(q, None, now + 1300)
+    assert report == incidents.summary(q, now + 1300)
+
+
+@pytest.mark.parametrize(
+    "problem, outcome",
+    [
+        ("lost", "Unknown"),
+        ("gap", "Unknown"),
+        ("relaunch", "Unknown"),
+        ("replacement", "Unknown"),
+        ("unhealthy", "Failure observed"),
+        ("pause", "Interrupted"),
+        ("removed", "Interrupted"),
+    ],
+)
+def test_incomplete_windows_release_jobs(case, problem, outcome):
+    q, inv, now = case
+    assert incidents.plan(q, inv, now)
+    assert incidents.defer(q, now)
+    item = inv["projects"][0]["containers"][0]
+    if problem == "lost":
+        inv["online"] = False
+    elif problem == "gap":
+        now += 121
+    elif problem == "relaunch":
+        q.session += 1
+    elif problem == "replacement":
+        item["id"] = "another"
+    elif problem == "unhealthy":
+        item["status"] = "unhealthy"
+    elif problem == "pause":
+        q.state["paused"] = now
+    else:
+        q.state["rules"].clear()
+    incidents.observe(q, inv, now + 60)
+    assert incidents.summary(q, now + 60)["status"] == outcome
+    assert not incidents.defer(q, now + 70)
+
+
 def test_failure_carries_identity(case):
     q, inventory, now = case
     trends.observe_services(q, inventory, now)

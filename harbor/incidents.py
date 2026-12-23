@@ -22,6 +22,8 @@ def active(q, now):
     row = q.state.get("learning", {}).get("incident")
     return bool(
         row
+        and row.get("session") == q.session
+        and not row.get("outcome")
         and enabled(q)
         and row["target"] in q.state["rules"]
         and row["at"] <= now < row["end"] <= row["at"] + 2 * SLOT
@@ -92,7 +94,10 @@ def plan(q, inventory, now):
             j.get("background")
             and j["approved"]
             and j["priority"] < 3
-            and j["state"] in ("Running", "Queued")
+            and (
+                j["state"] == "Queued"
+                or (j["state"] == "Running" and j["kind"] == "index")
+            )
             for j in q.jobs
         )
     ):
@@ -111,6 +116,9 @@ def plan(q, inventory, now):
         "days": days,
         "at": int(now),
         "end": start + SLOT,
+        "last": now,
+        "samples": 1,
+        "session": q.session,
     }
     q.explain(
         "Prevention",
@@ -122,6 +130,66 @@ def plan(q, inventory, now):
     return True
 
 
+def defer(q, now):
+    """Called by the scheduler only when this hold changes a job decision."""
+    if not active(q, now):
+        return False
+    q.state["learning"]["incident"]["applied"] = True
+    return True
+
+
+def finish(q, row, result, now):
+    row["outcome"] = result
+    row["finished"] = int(now)
+    q.save()
+
+
+def cancel(q, now):
+    row = q.state.get("learning", {}).get("incident")
+    if row and not row.get("outcome"):
+        finish(q, row, "Interrupted", now)
+
+
+def observe(q, inventory, now):
+    """An unobserved interval cannot count as a healthy one."""
+    row = q.state.get("learning", {}).get("incident")
+    if not row or row.get("outcome"):
+        return
+    if not enabled(q) or row["target"] not in q.state["rules"]:
+        return cancel(q, now)
+    if (
+        row.get("session") != q.session
+        or not 0 <= now - row["last"] <= 180
+        or not inventory
+        or not inventory["online"]
+    ):
+        return finish(q, row, "Unknown", now)
+    item = next(
+        (
+            c
+            for p in inventory["projects"]
+            for c in p["containers"]
+            if c["id"] == row["target"]
+        ),
+        None,
+    )
+    if not item:
+        return finish(q, row, "Unknown", now)
+    if trends.failing(item):
+        return finish(
+            q, row, "Failure observed" if now <= row["end"] else "Unknown", now
+        )
+    if item["state"] != "running" or "starting" in item.get("status", ""):
+        return finish(q, row, "Unknown", now)
+    if now > row["last"]:
+        row["samples"] += 1
+        row["last"] = now
+    if now >= row["end"]:
+        finish(
+            q, row, "Stayed running" if row.get("applied") else "No work delayed", now
+        )
+
+
 def summary(q, now):
     row = q.state.get("learning", {}).get("incident")
     if not row or not 0 <= now - row["at"] < DAY:
@@ -130,6 +198,13 @@ def summary(q, now):
     return {
         "name": row["name"],
         "end": row["end"],
-        "status": "Delaying background work" if active(q, now) else "Hold ended",
+        "status": row.get("outcome")
+        or (
+            "Delaying background work"
+            if row.get("applied") and active(q, now)
+            else "Monitoring"
+        ),
+        "samples": row.get("samples", 0),
+        "applied": bool(row.get("applied")),
         "detail": f"On {days} days this app failed around this time while {reason}.",
     }

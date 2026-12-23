@@ -457,6 +457,7 @@ def run(q, engine, history, leaks, ready, now=None, inventory=None):
     now = time.time() if now is None else now
     settle_refresh(q, now, inventory)
     with q.lock:
+        incidents.observe(q, inventory, now)
         settle_load(q, now)
         if q.state.get("paused") or not q.state.get("prevent"):
             q.refresh_holds = {}

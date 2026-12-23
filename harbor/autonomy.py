@@ -143,6 +143,8 @@ def switch(q, key, enabled):
         abort(400, "Unknown automation.")
     with q.lock:
         q.state[row[1]] = enabled
+        if key in ("prevent", "predictive") and not enabled:
+            incident_plan.cancel(q, time.time())
         if key == "predictive":
             q.plan_at = q.idle_at = q.window_end = None
             if not enabled:
@@ -170,6 +172,7 @@ def pause(q, enabled):
             return
         if enabled:
             q.state["paused"] = int(time.time())
+            incident_plan.cancel(q, time.time())
             q.reserve_until = q.hold_until = q.draining = 0
             q.close_window()
             q.pool.expire(time.time())
@@ -1046,6 +1049,7 @@ def change(q, pilot, data):
             with q.lock:
                 learning.pause(q.state, not data["enabled"], time.time())
                 if not data["enabled"]:
+                    incident_plan.cancel(q, time.time())
                     q.reserve_until = 0
                 q.save("Learning " + ("resumed" if data["enabled"] else "paused"))
         elif op == "reset-learning":

@@ -562,7 +562,9 @@ function repairsDialog() {
     (r.forecast ? part("Incident prevention",
       "<strong>" + esc(r.forecast.name) + "</strong> · " + esc(r.forecast.status) +
       "<p>" + esc(r.forecast.detail) + "</p>" +
-      "<small>Window ends " + esc(date(r.forecast.end)) + "</small>") : "") +
+      "<small>" + esc(r.forecast.samples) + " observations · " +
+      (r.forecast.applied ? "Work delayed" : "No delay recorded") +
+      "<br>Window end · " + esc(date(r.forecast.end)) + "</small>") : "") +
     (r.memoryChecks?.length
       ? part("Memory and restarts", lines(r.memoryChecks.map((check) =>
           "<strong>" + esc(check.name) + "</strong> · " + esc(check.status) +

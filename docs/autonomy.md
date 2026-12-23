@@ -83,6 +83,10 @@ These checks use the existing app readings. In v0.2.23, Docker actions outside H
 
 With Prevent failures and smart scheduling enabled, Harbor checks the next 15-minute window for failures of the same approved container on at least three different days in the last two weeks. Matching CPU, memory or thermal pressure must also be present or approaching its threshold in a fresh reading. Harbor can delay its own lower-priority background work for up to 30 minutes, at most once an hour. The prediction never triggers an app restart. Open **Activity → Repairs → Incident prevention** for the evidence and end time.
 
+### Incident outcome checks
+
+Harbor tracks whether a prediction delayed background work and samples the approved container through the end of the window. Activity → Repairs reports observed failures, interruptions and gaps in monitoring. A running container does not prove that a failure was prevented. Missing Docker data, a replaced container, a server relaunch or a gap over three minutes leaves the result unknown. Forecasts let video conversions already in progress finish.
+
 ### Before a preventive restart
 
 In v0.2.25, Harbor checks the approved container against the active deployment. It checks the app and its direct and indirect dependencies, the library drive and the app's expected Docker volumes. For services without Docker health checks, Harbor can confirm only that the container is running.

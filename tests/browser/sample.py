@@ -231,7 +231,7 @@ def fill(app, base):
         repairs.reserve_restart(q, "c" * 64, now - ago)
     q.state["learning"]["incident"] = {
         "name": "Photos", "target": "photos", "condition": "memory",
-        "days": 4, "at": now - 120, "end": now + 1100,
+        "days": 4, "samples": 3, "applied": True, "at": now - 120, "end": now + 1100,
     }
     q.state["rules"]["photos"] = {"name": "Photos"}
     q.state["prevent"] = True

@@ -318,6 +318,7 @@ const { chromium } = require("playwright");
           await p.locator('#autonomy [data-action="auto:' + name + '"]:visible').first().click();
           await p.locator("dialog[open]").waitFor();
           if (name === "repairs") {
+            await p.locator("dialog").getByText("3 observations · Work delayed", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Incident prevention").waitFor();
             await p.locator("dialog").getByText("Memory and restarts").waitFor();
             await p.locator("dialog").getByText("Dependency postgres is missing or unhealthy. No restart attempt used.", {exact:false}).waitFor();
