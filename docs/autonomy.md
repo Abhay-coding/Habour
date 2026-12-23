@@ -81,7 +81,7 @@ These checks use the existing app readings. In v0.2.23, Docker actions outside H
 
 ### Restarts outside Harbor
 
-In the v0.2.24 source preview, open **Activity → Repairs → Memory and restarts**. Docker can restart an app without changing its container ID. Harbor now checks the start time before spending an automatic restart attempt. It requires at least a day of sustained memory growth during the current run. Older readings stay available for charts. If Docker cannot supply a valid start time, or the current run lacks sufficient evidence, Harbor defers the restart and checks again during an eligible idle period.
+In v0.2.24, open **Activity → Repairs → Memory and restarts**. Docker can restart an app without changing its container ID. Harbor now checks the start time before spending an automatic restart attempt. It requires at least a day of sustained memory growth during the current run. Older readings stay available for charts. If Docker cannot supply a valid start time, or the current run lacks sufficient evidence, Harbor defers the restart and checks again during an eligible idle period.
 
 After an approved restart, Harbor saves the new start time. If Docker reports a different start time when Harbor verifies the repair, the result is **Unknown**. This prevents a later restart from receiving credit or adding a failure to the earlier repair. A temporarily unavailable start time during verification uses the existing six-hour grace period. Checks carried over from an older version without a recorded start time are inconclusive.
 
