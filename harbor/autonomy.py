@@ -411,10 +411,10 @@ def adjusted(q, feedback, now):
     for name in sorted(
         {
             r["name"]
-            for r in repairs.lessons(q, now)
+            for r in repairs.lessons(q, now, q.state["rules"])
             if r["tries"] >= 3
             and r["lasted"] / r["tries"] < repairs.CAUTIOUS
-            and r["action"] in repairs.BY_HARBOR
+            and r["action"] == "Restarted the app"
         }
     ):
         rows.append(f"Restarts {name} less often because restarts rarely helped.")
@@ -580,6 +580,11 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         handled=handled(q, now),
         causes=q.causes,
         repairs=dict(
+            strategies=[
+                plan
+                for rule in q.state["rules"].values()
+                if (plan := recovery.strategy_status(rule))
+            ],
             chains=chains.summary(q.state["rules"], now, q.state.get("paused")),
             pressure=causes.pressure_status(q.state["rules"]),
             priorityChecks=resources.priority_checks(q, now),

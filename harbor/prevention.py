@@ -241,6 +241,7 @@ def refresh_service(q, engine, leaks, now, ready):
                         "Restarted while idle",
                         trends.conditions(q, now),
                         1,
+                        target=target,
                     ),
                 }
                 q.save()

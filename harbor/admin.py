@@ -463,7 +463,7 @@ def register(app, base, state, guard, identity, token, save, library):
                         queue.save(event)
 
                 groups = chains.groups(inventory, needs)
-                lessons = repairs.lessons(queue, now)
+                lessons = repairs.lessons(queue, now, rules)
                 recover(
                     engine,
                     library,

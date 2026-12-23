@@ -122,6 +122,36 @@ def test_forecast_holds_index_without_restarting_live_app(live):
 @pytest.mark.skipif(
     os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
 )
+def test_adaptive_stop_preserves_live_app_and_restart_budget(live):
+    """Supply three previous incidents and observe a real unhealthy container."""
+    app, client, run = live
+    q = app.extensions["compute"]
+    target = run("--health-cmd", "false", "--health-interval", "1s", "--health-retries", "1")
+    started = prevention.started_at(target)
+    assert started
+    deadline = time.monotonic() + 30
+    while recovery.classification(target)[0] != "failure":
+        assert time.monotonic() < deadline
+        time.sleep(0.5)
+    diagnosis = recovery.classification(target)[2]
+    now = int(time.time())
+    history = [
+        {"started": now - day * 86400, "resolved": now - day * 86400 + 600,
+         "attempts": 1, "diagnosis": diagnosis, "verifiedRestart": True}
+        for day in (6, 4, 2)
+    ]
+    q.state["rules"][target] = {"name": "app", "attempts": 0, "due": 0, "history": history}
+    app.extensions["monitor"]()
+    plans = client.get("/api/v1/autonomy").json["repairs"]["strategies"]
+    assert plans[0]["status"] == "Review needed" and plans[0]["returns"] == 3
+    assert target not in json.dumps(plans)
+    assert prevention.started_at(target) == started
+    assert repairs.restart_budget(q, time.time())["used"] == 0
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
 def test_memory_failures_and_pause_with_real_containers(live):
     app, client, run = live
     q, engine = app.extensions["compute"], app.extensions["engine"]

@@ -7,6 +7,7 @@ import pytest
 from harbor import admin, recovery
 from tests.test_admin import manage
 from tests.test_admin import phone as phone
+from tests.test_monitoring import disk
 from tests.test_server import client as client
 
 
@@ -260,6 +261,7 @@ def test_missing_drive_and_replacement_never_trigger_restart(monkeypatch):
 
 
 def test_one_phone_alert_through_verification(client, phone, monkeypatch, service):
+    disk(monkeypatch, 50)
     app = client.application
     monitor = app.extensions["monitor"]
     q = app.extensions["compute"]

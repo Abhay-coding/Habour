@@ -7,10 +7,12 @@ import pytest
 from harbor import admin, observer, quiet
 from tests.test_admin import manage
 from tests.test_admin import phone as phone
+from tests.test_monitoring import disk
 from tests.test_server import client as client
 
 
 def test_daily_delivery(client, phone, monkeypatch):
+    disk(monkeypatch, 50)
     app = client.application
     monitor = app.extensions["monitor"]
     now = time.time()

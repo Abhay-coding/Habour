@@ -18,7 +18,7 @@ Open any entry under **What Harbor handled** to see what happened, why, what Har
 
 Harbor keeps one small summary per hour for up to 400 days: playback, focused work, idle time, load, memory and temperature. It never stores file names or what you watched. A weekly pattern needs three matching dates. Newer weeks count more, and an hour with too few readings is ignored. Each prediction is compared with what really happened, and two misses in a row turn a pattern off until it returns.
 
-**What Harbor learned → Details** shows patterns, changed habits and monthly trends. You can pause learning, resume it or forget everything there. Learning only changes timing. It cannot grant a permission or create a command.
+**What Harbor learned → Details** shows patterns, changed habits and monthly trends. You can pause learning, resume it or forget everything there. Learning can change timing or reduce retry limits. It cannot grant a permission or create a command.
 
 ## Resources
 
@@ -34,6 +34,16 @@ When several things fail together, Harbor looks for one cause: Docker, the libra
 
 Harbor remembers each problem, the conditions, what was tried and whether it lasted. A repair counts as successful only after the observation time you choose, and as **Worked for a while** if the same problem returns within a week. Restarts that rarely help are tried less often. Memory never adds a restart, shortens a wait or approves an app.
 
+### Adaptive recovery
+
+Harbor now limits a repair to one restart when the same failure returns after two consecutive verified restart repairs in seven days. After three, Harbor pauses automatic restarts for that incident and asks for review. If a running app recovered on its own twice after a previous restart, Harbor can wait up to three minutes before intervening.
+
+**Activity → Repairs** shows the decision, typical time to recurrence and seven-day results. The 24-hour safety stop, app approvals and server restart budget remain in force. Older repair records without a container ID stay visible and cannot change a replacement app’s retry plan.
+
+Harbor compares the same diagnosis on the same approved container. It excludes manual repairs, interrupted checks and blocked attempts from the new restart pattern. A limit already chosen for an open incident survives a server restart. Pausing learning or resetting history cannot remove the 24-hour safety stop. If Harbor requests review, inspect the app logs, check its dependencies and correct the cause. Harbor continues health checks and closes the incident after verified stability.
+
+**What worked before** separates repairs with seven days of no recorded recurrence from recent results still under observation. These counts describe what Harbor observed. Gaps in monitoring can hide a recurrence.
+
 ### Adaptive repair verification
 
 In v0.2.19, open **Activity → Repairs** to see each pending check. The bar advances only with confirmed healthy readings. A missing dependency, an unhealthy reading or a gap longer than three minutes restarts the healthy interval.
@@ -46,9 +56,9 @@ The existing safety stop still takes priority. After two recoveries for the same
 
 In v0.2.20, Harbor can give a running app extra time to recover from a failed Docker health check. Open **Activity → Repairs → Before restarting** to see the usual recovery time and the earliest restart time. No dashboard needs to stay open.
 
-Harbor checks the last three matching incidents for that container in the past seven days. All three must have cleared on their own and stayed healthy through verification. The first wait is the median time to the first healthy reading plus one minute, capped at three minutes total. For example, three recoveries in 60, 90 and 60 seconds give the app two minutes. Checking again does not move the deadline.
+Harbor checks the last three matching incidents for that container in the past seven days. All three may have cleared on their own, or the oldest may have been a verified restart followed by two verified self-recoveries. The first wait is the median time to the first healthy reading for the self-recoveries plus one minute, capped at three minutes total. For example, three recoveries in 60, 90 and 60 seconds give the app two minutes. Checking again does not move the deadline.
 
-Manual intervention, a restart, missing readings or blocked checks break the pattern. Another container with the same name starts fresh. Pausing learning prevents new extensions. Resetting learning excludes earlier samples. Existing restart permissions, safety checks and retry limits still apply. A stopped app never qualifies for this delay.
+Manual intervention, missing readings or blocked checks break the pattern. A restart in either of the two most recent incidents rules out the extra wait. Another container with the same name starts fresh. Pausing learning prevents new extensions. Resetting learning excludes earlier samples. Existing restart permissions, safety checks and retry limits still apply. A stopped app never qualifies for this delay.
 
 ### Checking dependencies
 

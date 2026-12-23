@@ -175,7 +175,7 @@ REPEATED = "Repeated failure · automatic restarts paused"
 DAY = 86400
 
 
-def incident(rule, diagnosis, now):
+def incident(rule, diagnosis, now, learned_since=0):
     """Count distinct outages, never monitor polls or individual retry attempts."""
     report = rule.get("report")
     history = rule["history"] = [
@@ -202,12 +202,63 @@ def incident(rule, diagnosis, now):
                     rule.pop("due", None)
             report["diagnosis"] = diagnosis
             week = [item for item in history if item["diagnosis"] == diagnosis]
-            report["weekRepairs"] = sum(item["attempts"] > 0 for item in week)
+            report["weekRepairs"] = sum(
+                item["attempts"] > 0
+                and item.get("started", item["resolved"]) > learned_since
+                and not item.get("learningOff")
+                for item in week
+            )
             matches = [item for item in week if item["resolved"] > now - DAY]
             report["occurrences"] = 1 + len(matches)
             report["priorRepairs"] = sum(item["attempts"] > 0 for item in matches)
         report["checked"] = int(now)
     return report
+
+
+def choose_strategy(rule, report, learned_since):
+    """Count consecutive verified restart repairs followed by the same failure."""
+    if report.get("strategy") or report.get("attempts") or report.get("learningOff"):
+        return
+    next_start = report["started"]
+    gaps = []
+    for row in reversed(rule["history"]):
+        if row["diagnosis"] != report["diagnosis"]:
+            continue
+        if (
+            not row.get("verifiedRestart")
+            or row.get("started", 0) <= learned_since
+            or not 0 < next_start - row["resolved"] <= 7 * DAY
+        ):
+            break
+        gaps.append(next_start - row["resolved"])
+        next_start = row["started"]
+        if len(gaps) == 3:
+            break
+    if len(gaps) >= 2:
+        report["strategy"] = {"returns": len(gaps), "seconds": int(median(gaps))}
+        report["limit"] = 1
+        if len(gaps) == 3:
+            report["paused"] = True
+
+
+def strategy_status(rule):
+    report = rule.get("report") or {}
+    if report.get("resolved"):
+        return None
+    plan = report.get("strategy")
+    if not plan and not report.get("lesson"):
+        return None
+    return {
+        "name": rule.get("name", "App"),
+        "status": "Review needed"
+        if report.get("paused") or rule.get("alert")
+        else "Checking stability"
+        if rule.get("healthy_since")
+        else "One restart at most",
+        "returns": plan["returns"] if plan else None,
+        "seconds": plan["seconds"] if plan else None,
+        "lesson": report.get("lesson"),
+    }
 
 
 def plan_wait(rule, report, now, learned_since):
@@ -224,14 +275,18 @@ def plan_wait(rule, report, now, learned_since):
     recent = [
         row
         for row in rule["history"]
-        if row["diagnosis"] == report["diagnosis"] and row["resolved"] > learned_since
+        if row["diagnosis"] == report["diagnosis"]
+        and row.get("started", row["resolved"]) > learned_since
     ][-3:]
-    samples = [row.get("selfSeconds") for row in recent]
-    if len(samples) != 3 or not all(
-        type(s) is int and 0 < s <= MAX_CHECK_GAP for s in samples
-    ):
+    if len(recent) != 3:
         return
-    typical = median(samples)
+    # Two recent self-recoveries after a temporary restart favor waiting first.
+    if recent[0].get("verifiedRestart") and recent[0].get("started", 0) > learned_since:
+        recent = recent[1:]
+    samples = [row.get("selfSeconds") for row in recent]
+    if not all(type(s) is int and 0 < s <= MAX_CHECK_GAP for s in samples):
+        return
+    typical = round(median(samples))
     # Add one poll, capped at three minutes total. The deadline never slides.
     wait = min(180, typical + BACKOFF[0])
     rule["due"] = now + wait
@@ -346,7 +401,22 @@ def stable(rule, report, now, record, name, observe=STABLE):
         return "Verifying stability"
     report["resolved"] = int(now)
     clear_dependency(rule)
-    entry = {k: report[k] for k in ("diagnosis", "attempts", "resolved")}
+    entry = {k: report[k] for k in ("diagnosis", "attempts", "resolved", "started")}
+    if report.get("learningOff"):
+        entry["learningOff"] = True
+    if report["attempts"] and not any(
+        report.get(k)
+        for k in (
+            "owner",
+            "blocker",
+            "interrupted",
+            "paused",
+            "learningOff",
+            "closed",
+            "priorityRestored",
+        )
+    ):
+        entry["verifiedRestart"] = True
     if not any(
         report.get(k)
         for k in (
@@ -423,16 +493,23 @@ def recover(
 
         try:
             flag, mounts, diagnosis = classification(target)
-            report = incident(rule, diagnosis, clock())
-            if report and (not adaptive or report["started"] <= learned_since):
+            report = incident(rule, diagnosis, clock(), learned_since)
+            if report and (
+                not adaptive or (learned_since and report["started"] <= learned_since)
+            ):
                 report["learningOff"] = True
+            if flag == "failure":
+                choose_strategy(rule, report, learned_since)
             if flag == "failure" and report.get("priorRepairs", 0) >= 2:
                 report["paused"] = True
             if flag == "failure" and report.get("paused"):
                 interrupt(rule)
                 rule["status"] = REPEATED
                 rule["alert"] = (
-                    "The same failure returned after two recoveries. " + diagnosis
+                    "The same failure returned after three verified restarts this week. "
+                    + diagnosis
+                    if report.get("strategy", {}).get("returns") == 3
+                    else "The same failure returned after two recoveries. " + diagnosis
                 )
                 continue
             if flag == "healthy" and rule.get("pressureCheck") and report:
@@ -451,11 +528,19 @@ def recover(
                 # Even a brief return of the app must not cancel the second
                 # dependency check if the app fails again on the next poll.
                 dependency_ready(rule, project["containers"], clock())
-            lesson = advise(name, diagnosis) if advise and flag == "failure" else {}
+            lesson = (
+                advise(name, diagnosis)
+                if advise and flag == "failure" and not report.get("learningOff")
+                else {}
+            )
             if flag == "failure" and report and not report.get("learningOff"):
                 plan_wait(rule, report, clock(), learned_since)
             if report and lesson.get("text"):
                 report["lesson"] = lesson["text"]
+            if report and lesson.get("limit") == 1:
+                report["limit"] = 1
+            if report and report.get("limit") == 1:
+                lesson = {**lesson, "limit": 1}
             window = observe
             if report and report.get("attempts"):
                 window = report["watch"] = max(observe, report.get("watch", STABLE))
@@ -496,21 +581,22 @@ def recover(
                 rule["attempts"] += 1
                 report["attempts"] += 1
                 # Freeze the minimum for this incident across checks and restarts.
-                repeats = report.get("weekRepairs", 0) if adaptive else 0
+                repeats = (
+                    report.get("weekRepairs", 0) if not report.get("learningOff") else 0
+                )
                 floor = (STABLE, 900, 3600)[min(2, repeats)]
                 report["watchRepeats"] = max(report.get("watchRepeats", 0), repeats)
                 window = report["watch"] = max(window, floor)
                 report["lastAttempt"] = int(clock())
                 rule.pop("due", None)
                 rule["status"] = "Checking recovery"
-                record(
-                    f"{name} · recovery attempt {rule['attempts']} of {len(BACKOFF)}"
-                )
+                limit = min(len(BACKOFF), lesson.get("limit", len(BACKOFF)))
+                record(f"{name} · recovery attempt {rule['attempts']} of {limit}")
                 try:
                     docker("restart", target, timeout=45)
                     flag, mounts, diagnosis = classification(target)
                     if diagnosis:
-                        incident(rule, diagnosis, clock())
+                        incident(rule, diagnosis, clock(), learned_since)
                 except HTTPException:
                     flag = "failure"
                     report["blocker"] = "Docker could not confirm the restart"

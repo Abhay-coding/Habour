@@ -559,6 +559,15 @@ function repairsDialog() {
   dialog(
     "Repairs",
     restartSummary(r.budget) +
+    (r.strategies?.length ? part("Adaptive recovery", lines(r.strategies.map((plan) =>
+      "<strong>" + esc(plan.name) + "</strong> · " + esc(plan.status) +
+      (plan.returns
+        ? "<small>Same failure after " + esc(plan.returns) + " verified restarts in 7 days.</small>" +
+          "<small>Typical time to return · " +
+          (plan.seconds >= 3600 ? Math.round(plan.seconds / 360) / 10 + "&nbsp;h" : Math.max(1, Math.round(plan.seconds / 60)) + "&nbsp;min") +
+          "</small>"
+        : "<small>" + esc(plan.lesson) + "</small>")
+    ))) : "") +
     (r.chains?.length ? part("Dependency recovery", lines(r.chains.map((chain) =>
       "<strong>" + esc(chain.name) + "</strong> · " + esc(chain.status) +
       "<small>" + esc(chain.stable) + " of " + esc(chain.count) + " services stable</small>"
@@ -624,7 +633,7 @@ function repairsDialog() {
       : "") +
       '<dl class="checks">' +
       [
-        ["Lasted", t.successful],
+        ["Verified with no return yet", t.successful],
         ["Worked for a while", t.temporary],
         ["Did not help", t.unsuccessful],
         ["Success rate", t.rate == null ? null : t.rate + "%"],
@@ -650,10 +659,8 @@ function repairsDialog() {
                   "<small>" +
                   esc(
                     x.action +
-                      " · lasted " +
-                      x.lasted +
-                      " of " +
-                      x.tries +
+                      " · " + x.mature + " of " + x.tries + " without a recorded return for 7 days" +
+                      (x.lasted > x.mature ? " · " + (x.lasted - x.mature) + " still under observation" : "") +
                       (x.returns == null ? "" : " · usually came back after " + x.returns + " h"),
                   ) +
                   "</small>",
@@ -665,7 +672,7 @@ function repairsDialog() {
       r.choices
         .map((x) => '<option value="' + x + '"' + (x === r.observe ? " selected" : "") + ">" + x / 60 + " healthy minutes</option>")
         .join("") +
-      '</select></label><p class="muted">With learning on, a repeat failure within a week raises the minimum to 15 minutes, then 60. Missed checks reset progress. Restart limits stay the same.</p>',
+      '</select></label><p class="muted">With learning on, a repeat failure within a week raises the minimum to 15 minutes, then 60. Missed checks reset progress. Repeated failures can reduce the restart limit.</p>',
     "Save",
     async (d) => {
       await autoPost("observe", { value: Number(d.observe) });

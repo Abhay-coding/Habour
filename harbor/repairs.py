@@ -4,7 +4,7 @@ import json
 import math
 from statistics import median
 
-from harbor import trends
+from harbor import learning, trends
 
 DAY = 86400
 KEEP = 365 * DAY
@@ -27,6 +27,12 @@ def tables(db):
             " name TEXT, problem TEXT, conditions TEXT, action TEXT, attempts INTEGER,"
             " outcome TEXT, ended INTEGER, returned INTEGER)"
         )
+        # Preserve old records for the dashboard. They cannot identify a container.
+        columns = {row[1] for row in db.execute("PRAGMA table_info(repairs)")}
+        if "target" not in columns:
+            db.execute("ALTER TABLE repairs ADD COLUMN target TEXT")
+        if "excluded" not in columns:
+            db.execute("ALTER TABLE repairs ADD COLUMN excluded INTEGER DEFAULT 0")
 
 
 def invalidate_refresh(q, target):
@@ -90,18 +96,35 @@ def kind(diagnosis):
     return diagnosis[:80] or "Unknown"
 
 
-def begin(q, now, name, problem, action, conditions=(), attempts=0):
+def begin(q, now, name, problem, action, conditions=(), attempts=0, *, target=None):
     """Open one record and mark an earlier repair of the same problem as temporary."""
     with q.lock, q.db:
         q.db.execute(
-            "UPDATE repairs SET returned=? WHERE name=? AND problem=? AND returned IS NULL"
-            " AND outcome='Verified' AND ended<=? AND ended>=?",
-            (int(now), name, problem, now, now - RETURNED),
+            "UPDATE repairs SET returned=?, excluded=MAX(excluded, ?) "
+            "WHERE name=? AND problem=? AND returned IS NULL"
+            " AND target IS ? AND outcome='Verified' AND ended<=? AND ended>=?",
+            (
+                int(now),
+                int(bool(q.state.get("learningPaused"))),
+                name,
+                problem,
+                target,
+                now,
+                now - RETURNED,
+            ),
         )
         row = q.db.execute(
-            "INSERT INTO repairs(at,name,problem,conditions,action,attempts,outcome)"
-            " VALUES (?,?,?,?,?,?,'Checking')",
-            (int(now), name, problem, json.dumps(sorted(conditions)), action, attempts),
+            "INSERT INTO repairs(at,name,problem,conditions,action,attempts,outcome,target)"
+            " VALUES (?,?,?,?,?,?,'Checking',?)",
+            (
+                int(now),
+                name,
+                problem,
+                json.dumps(sorted(conditions)),
+                action,
+                attempts,
+                target,
+            ),
         ).lastrowid
         q.db.execute("DELETE FROM repairs WHERE at<?", (now - KEEP,))
         return row
@@ -117,10 +140,11 @@ def finish(q, key, now, outcome, attempts=None, action=None):
         )
 
 
-def rows(q, now, days=90):
+def rows(q, now, days=90, *, scoped=False):
     with q.lock:
+        extra = ",target,excluded" if scoped else ""
         cursor = q.db.execute(
-            "SELECT id,at,name,problem,conditions,action,attempts,outcome,ended,returned"
+            f"SELECT id,at,name,problem,conditions,action,attempts,outcome,ended,returned{extra}"
             " FROM repairs WHERE at>? AND at<=? ORDER BY at DESC, id DESC",
             (now - days * DAY, now),
         )
@@ -144,9 +168,19 @@ def follow(q, target, rule, now):
             kind(report["diagnosis"]),
             "Watched only",
             trends.conditions(q, now),
+            target=target,
         )
     if report.get("closed"):
         return
+    if not report.get("excluded") and any(
+        report.get(k)
+        for k in ("learningOff", "owner", "interrupted", "paused", "blocker")
+    ):
+        with q.lock, q.db:
+            q.db.execute(
+                "UPDATE repairs SET excluded=1 WHERE id=?", (report["memory"],)
+            )
+        report["excluded"] = True
     action = (
         "Fixed by you"
         if report.get("owner")
@@ -191,10 +225,24 @@ def abandon(q, now):
         )
 
 
-def lessons(q, now):
-    """Summarize each combination of app, problem and action."""
+def lessons(q, now, rules=None):
+    """Only identified, eligible repairs may change an active app's retry plan."""
     groups = {}
-    for row in rows(q, now, 90):
+    if rules is not None:
+        if q.state.get("learningPaused"):
+            return []
+        targets = {}
+        for target, rule in rules.items():
+            name = rule.get("name", target)
+            targets[name] = target if name not in targets else None
+    for row in rows(q, now, 90, scoped=rules is not None):
+        if rules is not None and (
+            not row["target"]
+            or targets.get(row["name"]) != row["target"]
+            or row["excluded"]
+            or learning.skipped(q.state.get("learning", {}), row["at"])
+        ):
+            continue
         if row["outcome"] not in ("Verified", "Failed"):
             continue
         groups.setdefault((row["name"], row["problem"], row["action"]), []).append(row)
@@ -209,6 +257,12 @@ def lessons(q, now):
                 action=action,
                 tries=len(items),
                 lasted=lasted,
+                mature=sum(
+                    r["outcome"] == "Verified"
+                    and not r["returned"]
+                    and r["ended"] <= now - RETURNED
+                    for r in items
+                ),
                 temporary=len(gaps),
                 failed=sum(r["outcome"] == "Failed" for r in items),
                 returns=round(median(gaps) / 3600, 1) if gaps else None,

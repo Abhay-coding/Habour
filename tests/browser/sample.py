@@ -246,6 +246,10 @@ def fill(app, base):
         "since": now - 180, "members": ["api", "web"], "stable": 1, "count": 3,
         "status": "Checking recovery",
     }}
+    q.state["rules"]["music"] = {"name": "Music", "attempts": 0, "report": {
+        "diagnosis": "Docker health check failed", "started": now - 30,
+        "attempts": 0, "limit": 1, "strategy": {"returns": 2, "seconds": 5400},
+    }}
     q.state["prevent"] = True
     q.refresh_holds["photos"] = {
         "name": "Photos", "status": "Deferred",
