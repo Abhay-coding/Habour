@@ -13,16 +13,106 @@ DAY = 86400
 MB = 1024**2
 
 
+@pytest.mark.parametrize(
+    "value", ["", "bad", "0001-01-01T00:00:00Z", "2026-01-01T00:00:00"]
+)
+def test_docker_start_time_must_be_valid_and_zoned(monkeypatch, value):
+    monkeypatch.setattr(prevention, "docker", lambda *args, **kwargs: value)
+    assert prevention.started_at("one") is None
+
+
+def test_docker_utc_start_time(monkeypatch):
+    monkeypatch.setattr(
+        prevention, "docker", lambda *args, **kwargs: "2025-01-01T00:00:00.125000000Z\n"
+    )
+    assert prevention.started_at("one") == 1735689600.125
+
+
+def test_only_the_current_run_can_supply_a_growth_baseline(client):
+    q = client.application.extensions["compute"]
+    now = int(time.time())
+    leak = {"name": "music", "start": 50 * MB, "end": 1200 * MB, "since": now - 3 * DAY}
+    readings(q, now - DAY - 3600, [30, 70, 100])
+    readings(q, now, [400] * 97, step=900)
+    assert prevention.current_growth(q, "one", leak, now - DAY, now) is None
+    readings(q, now, [200 + 5 * n for n in range(97)], step=900)
+    current = prevention.current_growth(q, "one", leak, now - DAY, now)
+    assert current["name"] == "music"
+    assert 200 * MB <= current["start"] < current["end"] < 700 * MB
+
+
+def test_no_credit_if_docker_reports_an_unchanged_start(client, monkeypatch):
+    q = client.application.extensions["compute"]
+    now = int(time.time())
+    q.state["rules"]["one"] = {"name": "music"}
+    engine = Mock()
+    engine.resolve.return_value = {"state": "running"}
+    monkeypatch.setattr(prevention, "started_at", lambda _: now - 3 * DAY)
+    monkeypatch.setattr(prevention, "docker", Mock())
+    leaks = {"one": {"name": "music", "start": 200 * MB, "end": 1000 * MB}}
+    prevention.refresh_service(q, engine, leaks, now, True)
+    prevention.settle_refresh(q, now, inventory())
+    assert outcome(q, now) == "Unknown"
+    assert repairs.restart_budget(q, now)["used"] == 1
+
+
 def start(q, monkeypatch, now, confirmed=True):
     engine = Mock()
     engine.resolve.return_value = {"state": "running"}
     call = Mock(side_effect=None if confirmed else ServiceUnavailable())
     monkeypatch.setattr(prevention, "docker", call)
+    monkeypatch.setattr(
+        prevention, "started_at", lambda _: now - (DAY if call.called else 3 * DAY)
+    )
     q.state["rules"]["one"] = {"name": "music"}
     leaks = {"one": {"name": "music", "start": 200 * MB, "end": 1000 * MB}}
     prevention.refresh_service(q, engine, leaks, now - DAY, True)
     call.assert_called_once()
     return q.state["fixes"]["leak:music"]
+
+
+def test_same_container_another_run_is_not_a_success(client, monkeypatch):
+    q = client.application.extensions["compute"]
+    now = int(time.time())
+    row = start(q, monkeypatch, now)
+    readings(q, now, [200, 200, 200])
+    monkeypatch.setattr(prevention, "started_at", lambda _: now - 1200)
+    prevention.settle_refresh(q, now, inventory())
+    assert outcome(q, now) == "Unknown" and row["strikes"] == 0
+    assert "restarted again" in row["detail"]
+
+
+def test_unavailable_run_can_be_verified_later(client, monkeypatch):
+    q = client.application.extensions["compute"]
+    now = int(time.time())
+    row = start(q, monkeypatch, now)
+    readings(q, now, [200, 200, 200])
+    with monkeypatch.context() as patch:
+        patch.setattr(prevention, "started_at", lambda _: None)
+        prevention.settle_refresh(q, now, inventory())
+    assert outcome(q, now) == "Checking" and "start time" in row["detail"]
+    prevention.settle_refresh(q, now + 60, inventory())
+    assert outcome(q, now + 60) == "Verified"
+
+
+@pytest.mark.parametrize("age", [None, 300, -60])
+def test_stale_growth_cannot_restart_a_new_or_unknown_run(client, monkeypatch, age):
+    q = client.application.extensions["compute"]
+    q.state["rules"]["one"] = {"name": "music"}
+    now = int(time.time())
+    engine = Mock()
+    engine.resolve.return_value = {"state": "running"}
+    monkeypatch.setattr(
+        prevention, "started_at", lambda _: now - age if age is not None else None
+    )
+    restart = Mock()
+    monkeypatch.setattr(prevention, "docker", restart)
+    leaks = {"one": {"name": "music", "start": 200 * MB, "end": 1000 * MB}}
+    prevention.refresh_service(q, engine, leaks, now, True)
+    restart.assert_not_called()
+    assert repairs.restart_budget(q, now)["used"] == 0
+    assert not repairs.rows(q, now)
+    assert prevention.memory_checks(q, now)[0]["status"] == "Deferred"
 
 
 def readings(q, now, values, target="one", step=300):

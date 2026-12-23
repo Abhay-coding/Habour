@@ -189,6 +189,8 @@ def test_only_approved_apps_are_refreshed_and_failed_fixes_stop(client, monkeypa
     q = client.application.extensions["compute"]
     calls = []
     monkeypatch.setattr(prevention, "docker", lambda *a, **k: calls.append(a) or "")
+    first_start = int(time.time()) - 3 * DAY
+    monkeypatch.setattr(prevention, "started_at", lambda _: first_start + len(calls))
     engine = Mock()
     engine.lock.acquire.return_value = True
     engine.resolve.return_value = dict(state="running")

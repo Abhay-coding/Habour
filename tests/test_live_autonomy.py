@@ -226,24 +226,30 @@ def test_indirect_database_outage_keeps_web_running(live):
 @pytest.mark.skipif(
     os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
 )
-def test_memory_verification_with_live_samples(live):
+@pytest.mark.parametrize("external", [False, True])
+def test_memory_verification_with_live_samples(live, external):
     """Use real Docker stats, a simulated high baseline and an accelerated clock."""
     app, _, run = live
     q, engine = app.extensions["compute"], app.extensions["engine"]
     target = run()
-    now = int(time.time())
+    now = int(time.time()) + 86460
     q.state["rules"][target] = {"name": "app", "attempts": 0}
     leaks = {target: {"name": "app", "start": 10 * trends.MB, "end": 60 * trends.MB}}
     prevention.refresh_service(q, engine, leaks, now, True)
     assert q.state["fixes"]["leak:app"]["confirmed"]
+    if external:
+        docker("restart", target, timeout=45)
     due = now + 86400
     for at in (due, due + 300, due + 600):
         inventory = engine.overview(False)
         autonomy.sample_services(q, inventory, at)
         prevention.settle_refresh(q, at, inventory)
-        assert repairs.rows(q, at)[0]["outcome"] == (
-            "Verified" if at == due + 600 else "Checking"
-        )
+        outcome = repairs.rows(q, at)[0]["outcome"]
+        if external:
+            assert outcome == "Unknown"
+            assert "restarted again" in q.state["fixes"]["leak:app"]["detail"]
+        else:
+            assert outcome == ("Verified" if at == due + 600 else "Checking")
 
 
 @pytest.mark.skipif(

@@ -473,6 +473,7 @@ def simulated(world):
         ),
         mock.patch.object(recovery, "docker", world.call),
         mock.patch.object(prevention, "docker", world.call),
+        mock.patch.object(prevention, "started_at", lambda key: max(world.restarts[key], default=START - 4 * DAY)),
         mock.patch.object(resources, "docker", world.call),
         mock.patch.object(autonomy, "docker", world.call),
     ):

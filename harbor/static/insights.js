@@ -560,11 +560,12 @@ function repairsDialog() {
     "Repairs",
     restartSummary(r.budget) +
     (r.memoryChecks?.length
-      ? part("Memory after a restart", lines(r.memoryChecks.map((check) =>
+      ? part("Memory and restarts", lines(r.memoryChecks.map((check) =>
           "<strong>" + esc(check.name) + "</strong> · " + esc(check.status) +
           "<small>" + esc(check.detail) +
           (check.status === "Scheduled" ? " Check scheduled for " + esc(date(check.due)) + "."
             : check.status === "Checking" ? " Waiting until " + esc(date(check.deadline)) + " at the latest."
+            : check.status === "Deferred" ? " No restart attempt used."
             : check.status === "Unknown" ? " This does not count as a failed repair." : "") +
           "</small>"
         )))

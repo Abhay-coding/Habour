@@ -1,6 +1,7 @@
 """Bounded, owner-approved prevention. Every action is checked afterwards."""
 
 import time
+from datetime import datetime
 from statistics import median
 
 from werkzeug.exceptions import HTTPException
@@ -107,8 +108,39 @@ def settle_load(q, now):
         q.save()
 
 
+def started_at(target):
+    """Docker keeps the container ID across restarts. Check the running instance."""
+    try:
+        value = docker("inspect", "--format", "{{.State.StartedAt}}", target, timeout=8)
+        stamp = datetime.fromisoformat(value.strip())
+        if stamp.tzinfo is not None and stamp.year > 1970:
+            return stamp.timestamp()
+    except (HTTPException, OSError, ValueError, OverflowError):
+        pass
+    return None
+
+
+def current_growth(q, target, leak, started, now):
+    """Discard readings from earlier runs without removing chart history."""
+    if now - started < DAY:
+        return None
+    if started <= leak.get("since", now - DAY):
+        return leak
+    with q.lock:
+        samples = q.db.execute(
+            "SELECT at,mem FROM services WHERE id=? AND at>=? AND at<=? ORDER BY at",
+            (target, started, now),
+        ).fetchall()
+    if not samples or now - samples[-1][0] >= 1800:
+        return None
+    growth = trends.rising(samples)
+    return {**leak, **growth} if growth else None
+
+
 def refresh_service(q, engine, leaks, now, ready):
     """Restart one approved service whose memory keeps growing, during idle time."""
+    with q.lock:
+        q.refresh_holds = {}
     for target, leak in leaks.items():
         key = "leak:" + leak["name"]
         rule = q.state["rules"].get(target)
@@ -130,7 +162,23 @@ def refresh_service(q, engine, leaks, now, ready):
         try:
             item = engine.resolve(target, False)
             if item["state"] != "running":
-                return
+                continue
+            with q.lock:
+                if q.state["rules"].get(target) is not rule or q.state.get("paused"):
+                    return
+            before = started_at(target)
+            growth = current_growth(q, target, leak, before, now) if before else None
+            if not growth:
+                with q.lock:
+                    q.refresh_holds[target] = {
+                        "name": leak["name"],
+                        "status": "Deferred",
+                        "detail": "Waiting for Docker to confirm the app start time."
+                        if not before
+                        else "Waiting for a day of sustained growth since the app last started.",
+                    }
+                continue
+            leak = growth
             with q.lock:
                 # The owner can withdraw approval or pause at any moment.
                 if q.state["rules"].get(target) is not rule or q.state.get("paused"):
@@ -161,9 +209,20 @@ def refresh_service(q, engine, leaks, now, ready):
                 }
                 q.save()
             docker("restart", target, timeout=45)
+            after = started_at(target)
             with q.lock:
-                q.state["fixes"][key]["confirmed"] = True
+                confirmed = after is not None and after > before
+                q.state["fixes"][key].update(confirmed=confirmed, startedAt=after)
                 q.save()
+            if not confirmed:
+                q.explain(
+                    "Prevention",
+                    f"Could not confirm a new run of {leak['name']}",
+                    "Docker did not report a newer start time.",
+                    "Info",
+                    now=now,
+                )
+                return
             q.explain(
                 "Prevention",
                 f"Restarted {leak['name']} while idle",
@@ -183,12 +242,16 @@ def refresh_service(q, engine, leaks, now, ready):
         return
 
 
-def memory_result(q, row, now, inventory):
+def memory_result(q, row, now, inventory, current):
     """Compare a recent sustained level to the pre-restart memory baseline."""
     if row.get("intervened"):
         return "Unknown", "Another action changed the app before verification."
     if not row.get("confirmed"):
         return "Unknown", "Docker restart confirmation was unavailable."
+    if not row.get("startedAt"):
+        return "Unknown", "The original check did not record a Docker start time."
+    if current is not None and current != row["startedAt"]:
+        return "Unknown", "The app restarted again before verification."
     if now >= row["check"] + GRACE:
         return (
             "Unknown",
@@ -215,9 +278,11 @@ def memory_result(q, row, now, inventory):
             "Checking",
             "Waiting for the original container to be running and healthy.",
         )
+    if current is None:
+        return "Checking", "Waiting for Docker to confirm the app start time."
     samples = q.db.execute(
         "SELECT at,mem FROM services WHERE id=? AND at>=? AND at<=? ORDER BY at",
-        (row["target"], max(row["at"] + 1, now - SAMPLE_WINDOW), now),
+        (row["target"], max(row["at"] + 1, current, now - SAMPLE_WINDOW), now),
     ).fetchall()
     if (
         len(samples) < 3
@@ -243,12 +308,43 @@ def memory_result(q, row, now, inventory):
 
 
 def settle_refresh(q, now, inventory=None):
+    # Do not hold the scheduler lock over Docker I/O. Only inspect due checks
+    # that still refer to a running container in the current managed inventory.
+    live = (
+        {
+            item["id"]
+            for project in inventory["projects"]
+            for item in project["containers"]
+            if item["state"] == "running"
+        }
+        if inventory and inventory.get("online")
+        else set()
+    )
+    with q.lock:
+        due = {
+            row["target"]
+            for key, row in q.state.get("fixes", {}).items()
+            if key.startswith("leak:")
+            and row.get("check")
+            and row.get("confirmed")
+            and not row.get("intervened")
+            and row.get("target") in live
+            and row["check"] <= now < row["check"] + GRACE
+        }
+    starts = {target: started_at(target) for target in due}
+    with q.lock:
+        finish_checks(q, now, inventory, starts)
+
+
+def finish_checks(q, now, inventory, starts):
     for key, row in list(q.state.get("fixes", {}).items()):
         if not key.startswith("leak:") or not row.get("check"):
             continue
         if now < row["check"] and row.get("confirmed") and not row.get("intervened"):
             continue
-        result, detail = memory_result(q, row, now, inventory)
+        result, detail = memory_result(
+            q, row, now, inventory, starts.get(row.get("target"))
+        )
         if result == "Checking":
             if row.get("detail") != detail:
                 row["detail"] = detail
@@ -296,7 +392,7 @@ def settle_refresh(q, now, inventory=None):
 def memory_checks(q, now):
     """Show active and recently settled checks without exposing container IDs."""
     with q.lock:
-        checks = []
+        checks = list(q.refresh_holds.values())
         for key, row in q.state.get("fixes", {}).items():
             if not key.startswith("leak:") or not row.get("name"):
                 continue
@@ -324,10 +420,11 @@ def memory_checks(q, now):
 
 def run(q, engine, history, leaks, ready, now=None, inventory=None):
     now = time.time() if now is None else now
+    settle_refresh(q, now, inventory)
     with q.lock:
         settle_load(q, now)
-        settle_refresh(q, now, inventory)
         if q.state.get("paused") or not q.state.get("prevent"):
+            q.refresh_holds = {}
             q.hold_until = 0
             return
         ease_load(q, now, history)

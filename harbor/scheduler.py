@@ -181,6 +181,7 @@ class Scheduler:
         self.session = int(time.time())
         self.hold_until = self.draining = 0
         self.service_sample = 0
+        self.refresh_holds = {}
         self.commit = None
         self.drilling = False
         self.updating = self.restarting = 0

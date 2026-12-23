@@ -158,7 +158,7 @@ def service_leaks(q, now):
         series[target].append((at, mem))
         names[target] = name
     return {
-        target: dict(found, name=names[target])
+        target: dict(found, name=names[target], since=points[0][0])
         for target, points in series.items()
         if now - points[-1][0] < 1800 and (found := rising(points))
     }

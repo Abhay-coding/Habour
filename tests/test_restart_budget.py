@@ -86,6 +86,7 @@ def test_idle_refresh_shares_limit_and_preserves_last_slot(client, monkeypatch):
     engine.resolve.return_value = {"state": "running"}
     docker = Mock()
     monkeypatch.setattr(prevention, "docker", docker)
+    monkeypatch.setattr(prevention, "started_at", lambda _: now - 200000 + docker.call_count)
 
     def refresh(name):
         leak = {"name": name, "start": 10, "end": 100}
@@ -159,6 +160,7 @@ def test_unconfirmed_restart_still_counts(client, monkeypatch):
         raise ServiceUnavailable()
 
     monkeypatch.setattr(prevention, "docker", timeout)
+    monkeypatch.setattr(prevention, "started_at", lambda _: now - 200000)
     leak = {"music": {"name": "music", "start": 10, "end": 100}}
     prevention.refresh_service(q, engine, leak, now, True)
     assert repairs.restart_budget(q, now + 10)["used"] == 1
