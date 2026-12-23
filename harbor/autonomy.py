@@ -983,7 +983,7 @@ class Autopilot:
         self.thread.start()
         return True
 
-    def after(self, inventory, now, ready):
+    def after(self, inventory, now, ready, needs=None):
         """Work that follows a Docker check. The engine lock is already free."""
         q = self.q
         for name in trends.observe_services(q, inventory, now):
@@ -998,7 +998,7 @@ class Autopilot:
         with q.lock:
             recovering = orchestration.busy(q.state, inventory, now, time.time())
         ready = ready and not recovering
-        prevention.run(q, self.engine, q.history(), self.leaks, ready, now, inventory)
+        prevention.run(q, self.engine, q.history(), self.leaks, ready, now, inventory, needs)
         self.balancer.step(q, self.engine, inventory, now, recovering=recovering)
 
 

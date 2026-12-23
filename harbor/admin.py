@@ -514,7 +514,7 @@ def register(app, base, state, guard, identity, token, save, library):
             engine.lock.release()
         if live:
             try:
-                pilot.after(inventory, now, window["ready"])
+                pilot.after(inventory, now, window["ready"], needs=needs)
             except Exception as error:
                 app.logger.warning("Automation check failed: %s", type(error).__name__)
         if engine.enabled and not inventory["online"]:

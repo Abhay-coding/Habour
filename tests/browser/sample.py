@@ -231,6 +231,7 @@ def fill(app, base):
         repairs.reserve_restart(q, "c" * 64, now - ago)
     q.state["learning"]["incident"] = {
         "name": "Photos", "target": "photos", "condition": "memory",
+        "peers": {"music": "Music"},
         "days": 4, "session": q.session, "last": now, "samples": 3, "applied": True, "at": now - 120, "end": now + 1100,
     }
     q.state["learning"]["incidentHistory"] = [{

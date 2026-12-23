@@ -16,6 +16,7 @@ import pytest
 
 from harbor import (
     autonomy,
+    causes,
     incidents,
     learning,
     prevention,
@@ -89,11 +90,13 @@ def live(tmp_path, monkeypatch):
 @pytest.mark.skipif(
     os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
 )
-def test_forecast_holds_index_without_restarting_live_app(live):
+@pytest.mark.parametrize("shared", [False, True])
+def test_forecast_holds_index_without_restarting_live_app(live, shared):
     """Use a real app and queue with an accelerated, synthetic pressure history."""
     app, _, run = live
     q, engine = app.extensions["compute"], app.extensions["engine"]
-    target = run()
+    label = "com.docker.compose.service="
+    target = run("--label", label + "db")
     started = prevention.started_at(target)
     assert started
     now = learning.hour_start(time.time()) + 600
@@ -108,11 +111,28 @@ def test_forecast_holds_index_without_restarting_live_app(live):
     job = q.enqueue("index")
     q.plan_at = now
     q.idle_at = q.window_end = None
-    prevention.run(q, engine, [], {}, True, now, engine.overview(False))
+    if shared:
+        folder = engine.active("disposable")
+        services = {"db": {"image": "alpine:3.22"}, "web": {"image": "alpine:3.22", "depends_on": ["db"]}}
+        (folder / "compose.json").write_text(json.dumps({"services": services}))
+        web = run("--label", label + "web")
+        web_started = prevention.started_at(web)
+        q.state["rules"][web] = {"name": "web"}
+        q.state["failures"].extend([
+            dict(event, target=web, name="web", at=event["at"] + 120, conditions=[])
+            for event in q.state["failures"]
+        ])
+    inventory = engine.overview(False)
+    needs = causes.dependencies(engine, inventory)
+    prevention.run(q, engine, [], {}, True, now, inventory, needs)
+    if shared:
+        assert web in q.state["learning"]["incident"]["peers"]
     q.tick(now)
     assert job["state"] == "Waiting" and "predicted" in job["reason"]
     for step in range(1, 11):
-        incidents.observe(q, engine.overview(False), now + step * 120)
+        incidents.observe(q, engine.overview(False), now + step * 120, needs)
+    if shared:
+        assert web_started and prevention.started_at(web) == web_started
     assert incidents.summary(q, now + 1200)["status"] == "Stayed running"
     assert not incidents.active(q, now + 1200)
     assert prevention.started_at(target) == started

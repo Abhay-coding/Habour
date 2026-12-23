@@ -105,13 +105,21 @@ With Prevent failures and smart scheduling enabled, Harbor checks the next 15-mi
 
 The forecast uses the server’s local clock. A failure needs a recorded container ID, so older records without one cannot trigger a delay. A replacement starts with no matching failures. Harbor checks for a reading from the last 20 seconds within 10 percentage points of the CPU or memory pressure limit, or within 6 °C of the heat warning. A pause in learning excludes that interval from future predictions.
 
+### Predicting failures across apps
+
+Suppose a database failed three evenings this week. Each time, the photo app that depends on it failed a few minutes later. If memory pressure builds again near that time, Harbor can wait to start background tasks and watch both apps. **Activity → Repairs → Incident prevention** shows which apps followed that pattern and whether work actually waited.
+
+Harbor checks direct dependencies declared in Docker Compose. Both approved containers must be running and healthy. The dependent app must have failed after the first service within ten minutes in the same quarter hour on at least three different dates. Simultaneous failures do not establish an order. Harbor ranks forecasts by the number of matching dependents, then by the number of matching days. The pattern alone never authorizes a restart.
+
+Harbor watches every app in the group. A changed dependency or missing container leaves the result unknown. Withdrawing approval interrupts the check. If any watched app fails during the forecast window after work was delayed, that counts against the forecast for the shared service. Two such days trigger the existing seven-day pause for that service, time and pressure signal.
+
 ### Incident outcome checks
 
 Harbor tracks whether a prediction delayed background work and samples the approved container through the end of the window. Activity → Repairs reports observed failures, interruptions and gaps in monitoring. A running container does not prove that a failure was prevented. Missing Docker data, a replaced container, a server relaunch or a gap over three minutes leaves the result unknown. Forecasts let video conversions already in progress finish.
 
 ### Adaptive prevention cooldowns
 
-Harbor pauses a forecast for seven days when the same app still fails on two separate days despite background delays in the same quarter hour under the same pressure. It uses observations from the last 14 days. A fully observed running window clears the earlier failure. Unknown outcomes and windows without a delay do not influence the decision. Activity → Repairs shows when the forecast can resume. Crash recovery and live host protections remain available. Resetting learning clears this history.
+Harbor pauses a forecast for seven days when a watched app still fails on two separate days despite background delays in the same quarter hour under the same pressure. It uses observations from the last 14 days. A fully observed running window clears the earlier failure. Unknown outcomes and windows without a delay do not influence the decision. Activity → Repairs shows when the forecast can resume. Crash recovery and live host protections remain available. Resetting learning clears this history.
 
 ### Processor priority recovery
 

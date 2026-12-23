@@ -26,11 +26,12 @@ def active(q, now):
         and not row.get("outcome")
         and enabled(q)
         and row["target"] in q.state["rules"]
+        and row.get("peers", {}).keys() <= q.state["rules"].keys()
         and row["at"] <= now < row["end"] <= row["at"] + 2 * SLOT
     )
 
 
-def candidates(q, inventory, now, start):
+def candidates(q, inventory, now, start, needs=None):
     """Count distinct local dates, never retries or a previous container."""
     live = {
         c["id"]: c["name"]
@@ -53,6 +54,7 @@ def candidates(q, inventory, now, start):
     early = dict(m, ram=m["ram"] + 10, cpu=m["cpu"] + 10, temp=(m.get("temp") or 0) + 6)
     signals = trends.pressure(early, q.state["prefs"]) - {"storage"}
     dates = defaultdict(set)
+    events = defaultdict(list)
     window = datetime.fromtimestamp(start)
     for f in q.state.get("failures", []):
         target, at = f.get("target"), f["at"]
@@ -67,16 +69,29 @@ def candidates(q, inventory, now, start):
             window.hour,
             window.minute // 15,
         ) and past.date() < window.date():
+            events[target].append(f)
             for reason in signals.intersection(f["conditions"]):
                 dates[target, reason].add(past.date())
-    return sorted(
-        (
-            (len(days), target, reason, live[target])
-            for (target, reason), days in dates.items()
-            if len(days) >= 3
-        ),
-        reverse=True,
-    )
+    matches = []
+    for (target, reason), days in dates.items():
+        if len(days) < 3:
+            continue
+        # Only count later failures along a current, direct Compose dependency.
+        # Simultaneous observations cannot establish which service failed first.
+        peers = {}
+        for peer, deps in (needs or {}).items():
+            if peer == target or peer not in live or target not in deps:
+                continue
+            paired = {
+                datetime.fromtimestamp(root["at"]).date()
+                for root in events[target]
+                if reason in root["conditions"]
+                and any(0 < event["at"] - root["at"] <= 600 for event in events[peer])
+            }
+            if len(paired) >= 3:
+                peers[peer] = live[peer]
+        matches.append((len(peers), len(days), target, reason, live[target], peers))
+    return sorted(matches, key=lambda match: match[:4], reverse=True)
 
 
 def quarter(at):
@@ -142,7 +157,7 @@ def resting(q, now):
     ]
 
 
-def plan(q, inventory, now):
+def plan(q, inventory, now, needs=None):
     if not enabled(q):
         return False
     model = q.state.setdefault("learning", {})
@@ -171,17 +186,18 @@ def plan(q, inventory, now):
     resting_keys = cooldowns(model, now)
     matches = [
         match
-        for match in candidates(q, inventory, now, start)
-        if (match[1], match[2], quarter(start)) not in resting_keys
+        for match in candidates(q, inventory, now, start, needs)
+        if (match[2], match[3], quarter(start)) not in resting_keys
     ]
     if not matches:
         return False
-    days, target, reason, name = matches[0]
+    _, days, target, reason, name, peers = matches[0]
     model["incident"] = {
         "target": target,
         "name": name,
         "condition": reason,
         "days": days,
+        "peers": peers,
         "at": int(now),
         "end": start + SLOT,
         "last": now,
@@ -215,16 +231,19 @@ def finish(q, row, result, now):
 
 def cancel(q, now, target=None):
     row = q.state.get("learning", {}).get("incident")
-    if row and not row.get("outcome") and (target is None or row["target"] == target):
+    if row and not row.get("outcome") and (
+        target is None or row["target"] == target or target in row.get("peers", {})
+    ):
         finish(q, row, "Interrupted", now)
 
 
-def observe(q, inventory, now):
+def observe(q, inventory, now, needs=None):
     """An unobserved interval cannot count as a healthy one."""
     row = q.state.get("learning", {}).get("incident")
     if not row or row.get("outcome"):
         return
-    if not enabled(q) or row["target"] not in q.state["rules"]:
+    peers = row.get("peers", {})
+    if not enabled(q) or not {row["target"], *peers} <= q.state["rules"].keys():
         return cancel(q, now)
     if (
         row.get("session") != q.session
@@ -233,23 +252,21 @@ def observe(q, inventory, now):
         or not inventory["online"]
     ):
         return finish(q, row, "Unknown", now)
-    item = next(
-        (
-            c
-            for p in inventory["projects"]
-            for c in p["containers"]
-            if c["id"] == row["target"]
-        ),
-        None,
-    )
-    if not item:
+    if any(row["target"] not in (needs or {}).get(peer, ()) for peer in peers):
         return finish(q, row, "Unknown", now)
-    if trends.failing(item):
-        return finish(
-            q, row, "Failure observed" if now <= row["end"] else "Unknown", now
-        )
-    if item["state"] != "running" or "starting" in item.get("status", ""):
+    live = {c["id"]: c for p in inventory["projects"] for c in p["containers"]}
+    watched = [row["target"], *peers]
+    if any(key not in live for key in watched):
         return finish(q, row, "Unknown", now)
+    for key in watched:
+        item = live[key]
+        if trends.failing(item):
+            if now > row["end"]:
+                return finish(q, row, "Unknown", now)
+            row["failedName"] = item["name"]
+            return finish(q, row, "Failure observed", now)
+        if item["state"] != "running" or "starting" in item.get("status", ""):
+            return finish(q, row, "Unknown", now)
     if now > row["last"]:
         row["samples"] += 1
         row["last"] = now
@@ -264,6 +281,12 @@ def summary(q, now):
     if not row or not 0 <= now - row["at"] < DAY:
         return None
     days, reason = row["days"], trends.CONDITIONS[row["condition"]]
+    detail = f"On {days} days this app failed around this time while {reason}."
+    if row.get("peers"):
+        names = ", ".join(sorted(row["peers"].values()))
+        detail += f" These apps failed within 10 minutes afterward on at least three days each: {names}."
+    if row.get("failedName"):
+        detail += f" Failure observed in {row['failedName']}."
     return {
         "name": row["name"],
         "end": row["end"],
@@ -275,5 +298,5 @@ def summary(q, now):
         ),
         "samples": row.get("samples", 0),
         "applied": bool(row.get("applied")),
-        "detail": f"On {days} days this app failed around this time while {reason}.",
+        "detail": detail,
     }

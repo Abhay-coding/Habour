@@ -158,6 +158,8 @@ def valid_incidents(model):
     if row is not None and not (
         fields_match(row, {**common, "end": NUMBER, "days": int})
         and row["condition"] in ("memory", "temperature", "cpu")
+        and isinstance(row.get("peers", {}), dict)
+        and all(isinstance(k, str) and isinstance(v, str) for k, v in row.get("peers", {}).items())
         and all(typed(row.get(key, 0), NUMBER) for key in ("last", "samples", "session"))
     ):
         return False

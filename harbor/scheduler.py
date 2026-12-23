@@ -883,7 +883,11 @@ class Scheduler:
                     reason = "Waiting for apps to recover"
                 elif causes.easing(self, now):
                     reason = "Waiting for shared server pressure to ease"
-            if not reason and self.hold_until > now and j["priority"] < 3:
+            if (
+                not reason and self.hold_until > now and j["priority"] < 3
+                and j.get("background") and not (media and old[0] == "Running")
+                and incidents.enabled(self)
+            ):
                 reason = "Easing load to protect an app"
             if not reason and self.updates_first(now) and old[0] != "Running":
                 reason = "Waiting for a Harbor update"

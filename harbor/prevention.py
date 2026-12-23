@@ -6,7 +6,7 @@ from statistics import median
 
 from werkzeug.exceptions import HTTPException
 
-from harbor import incidents, quiet, recovery, repairs, trends
+from harbor import incidents, learning, quiet, recovery, repairs, trends
 from harbor.engine import docker
 
 DAY = 86400
@@ -43,21 +43,43 @@ def ease_load(q, now, history):
     """Hold Harbor's own background work before a known failure pattern repeats."""
     prefs = q.state["prefs"]
     m = q.metrics
-    if not m or m.get("offline") or m.get("unreadable") or now < q.hold_until:
+    if (
+        not incidents.enabled(q) or not m or m.get("offline") or m.get("unreadable")
+        or not 0 <= now - m.get("at", 0) <= 20 or now < q.hold_until
+    ):
         return
     # Act slightly before the level at which failures were seen.
     early = dict(m, ram=m["ram"] + 5, cpu=m["cpu"] + 5, temp=(m.get("temp") or 0) + 3)
     building = trends.pressure(early, prefs)
     waiting = [
-        j for j in q.jobs if j["approved"] and j["state"] in ("Running", "Queued")
+        j for j in q.jobs
+        if j["approved"] and j.get("background") and j["priority"] < 3
+        and (j["state"] == "Queued" or j["state"] == "Running" and j["kind"] == "index")
     ]
     if not waiting:
         return  # Nothing of Harbor's own to hold, so nothing to claim.
-    for link in trends.links(q.state.get("failures", []), history, prefs):
+    model = q.state.get("learning", {})
+    if 0 <= now - model.get("incident", {}).get("at", -REST) < REST:
+        return
+    # A broad load hold must not override the more specific forecast's rest period.
+    blocked = {
+        (item["name"], item["condition"])
+        for item in incidents.cooldowns(model, now).values()
+        if item["slot"] in {incidents.quarter(now + offset) for offset in (0, 900, 1800)}
+    }
+    failures = [
+        f for f in q.state.get("failures", [])
+        if f.get("target") in q.state["rules"]
+        and q.state["rules"][f["target"]].get("name") == f["name"]
+        and 0 < now - f["at"] <= FORGET
+        and not learning.skipped(model, f["at"])
+    ]
+    for link in trends.links(failures, history, prefs):
         key = f"load:{link['service']}:{link['condition']}"
         row = remembered(q, key, now)
         if (
             link["condition"] == "storage"
+            or (link["service"], link["condition"]) in blocked
             or link["condition"] not in building
             or given_up(q, key, now)
             or now - row.get("at", 0) < REST
@@ -455,16 +477,16 @@ def memory_checks(q, now):
         return checks
 
 
-def run(q, engine, history, leaks, ready, now=None, inventory=None):
+def run(q, engine, history, leaks, ready, now=None, inventory=None, needs=None):
     now = time.time() if now is None else now
     settle_refresh(q, now, inventory)
     with q.lock:
-        incidents.observe(q, inventory, now)
+        incidents.observe(q, inventory, now, needs)
         settle_load(q, now)
         if q.state.get("paused") or not q.state.get("prevent"):
             q.refresh_holds = {}
             q.hold_until = 0
             return
-        if not incidents.plan(q, inventory, now):
+        if not incidents.plan(q, inventory, now, needs):
             ease_load(q, now, history)
     refresh_service(q, engine, leaks, now, ready)

@@ -328,6 +328,7 @@ const { chromium } = require("playwright");
             await p.locator("dialog").getByText("Typical time to return · 1.5 h", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Processor priority restored").waitFor();
             await p.locator("dialog").getByText("Incident prevention").waitFor();
+            await p.locator("dialog").getByText("three days each: Music", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Memory and restarts").waitFor();
             await p.locator("dialog").getByText("Dependency postgres is missing or unhealthy. No restart attempt used.", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Waiting for a day of sustained growth", {exact:false}).waitFor();

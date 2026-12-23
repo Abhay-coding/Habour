@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from harbor import autonomy, incidents, learning, points, trends
+from harbor import autonomy, incidents, learning, points, prevention, trends
 from tests.test_server import client as client  # noqa: PLC0414
 
 
@@ -273,3 +273,90 @@ def test_failure_carries_identity(case):
     inventory["projects"][0]["containers"][0]["status"] = "unhealthy"
     assert trends.observe_services(q, inventory, now + 1) == ["music"]
     assert q.state["failures"][-1]["target"] == "one"
+
+
+@pytest.fixture
+def chain(case):
+    q, inv, now = case
+    q.state["rules"]["two"] = {"name": "radio"}
+    inv["projects"][0]["containers"].append(
+        dict(id="two", name="radio", state="running", status="healthy")
+    )
+    q.state["failures"].extend([
+        dict(event, at=event["at"] + 120, target="two", name="radio", conditions=[])
+        for event in q.state["failures"]
+    ])
+    return q, inv, now, {"two": ["one"]}
+
+
+def test_shared_forecast_prefers_dependency_and_checks_both_apps(chain):
+    q, inv, now, needs = chain
+    for event in q.state["failures"]:
+        event["conditions"] = ["memory"]
+    assert incidents.plan(q, inv, now, needs)
+    summary = incidents.summary(q, now)
+    assert summary["name"] == "music" and "radio" in summary["detail"]
+    assert "peers" not in summary and "target" not in summary
+    assert points.valid_incidents(q.state["learning"])
+    assert incidents.defer(q, now)
+    incidents.observe(q, inv, now + 180, needs)
+    inv["projects"][0]["containers"][1]["status"] = "unhealthy"
+    incidents.observe(q, inv, now + 360, needs)
+    result = incidents.summary(q, now + 360)
+    assert result["status"] == "Failure observed"
+    assert "Failure observed in radio" in result["detail"]
+    assert q.state["learning"]["incidentHistory"][0]["target"] == "one"
+
+
+@pytest.mark.parametrize("change", ["same", "late", "reversed", "duplicate", "old_id", "unrelated"])
+def test_unconfirmed_patterns_leave_single_app_forecast(chain, change):
+    q, inv, now, needs = chain
+    events = q.state["failures"]
+    if change == "unrelated":
+        needs.clear()
+    elif change == "old_id":
+        events[-1]["target"] = "previous"
+    elif change == "duplicate":
+        events[-1]["at"] = events[-2]["at"]
+    else:
+        events[-1]["at"] = events[2]["at"] + {"same": 0, "late": 601, "reversed": -60}[change]
+    assert incidents.plan(q, inv, now, needs)
+    assert not q.state["learning"]["incident"]["peers"]
+
+
+@pytest.mark.parametrize("change", ["removed", "replaced", "disconnected", "healthy"])
+def test_group_needs_continuous_observation(chain, change):
+    q, inv, now, needs = chain
+    assert incidents.plan(q, inv, now, needs)
+    assert incidents.defer(q, now)
+    if change == "removed":
+        del q.state["rules"]["two"]
+        assert not incidents.active(q, now)
+    if change == "replaced":
+        inv["projects"][0]["containers"][1]["id"] = "new"
+    if change == "disconnected":
+        needs.clear()
+    for step in range(1, 11):
+        incidents.observe(q, inv, now + step * 120, needs)
+    expected = {"removed": "Interrupted", "healthy": "Stayed running"}
+    assert incidents.summary(q, now + 1200)["status"] == expected.get(change, "Unknown")
+    assert not q.state["learning"].get("incidentHistory")
+
+
+def test_broad_hold_respects_forecast_cooldown_and_learning_controls(case):
+    q, inv, now = case
+    q.metrics["ram"] = q.state["prefs"]["ram"] - 3
+    model = q.state.setdefault("learning", {})
+    model["incidentHistory"] = [dict(
+        target="one", name="music", condition="memory",
+        slot=incidents.quarter(now + 300), until=now + 3600,
+    )]
+    prevention.ease_load(q, now, [])
+    assert q.hold_until == 0
+    model.clear()
+    q.state["learningPaused"] = now
+    prevention.ease_load(q, now, [])
+    assert q.hold_until == 0
+    del q.state["learningPaused"]
+    prevention.ease_load(q, now, [])
+    assert q.hold_until == now + prevention.HOLD
