@@ -578,6 +578,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         handled=handled(q, now),
         causes=q.causes,
         repairs=dict(
+            priorityChecks=resources.priority_checks(q, now),
             forecast=incident_plan.summary(q, now),
             cooldowns=incident_plan.resting(q, now),
             memoryChecks=prevention.memory_checks(q, now),

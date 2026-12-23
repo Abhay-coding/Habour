@@ -237,7 +237,10 @@ def fill(app, base):
         "name": "Photos", "target": "photos", "condition": "cpu",
         "at": now - 3600, "day": today.isoformat(), "slot": 32, "until": now + 6 * DAY,
     }]
-    q.state["rules"]["photos"] = {"name": "Photos"}
+    q.state["rules"]["photos"] = {"name": "Photos", "report": {
+        "priorityRestored": now - 600, "priorityAttempts": 0, "attempts": 0,
+        "resolved": now - 120, "started": now - 650, "diagnosis": "Health check failed",
+    }}
     q.state["prevent"] = True
     q.refresh_holds["photos"] = {
         "name": "Photos", "status": "Deferred",

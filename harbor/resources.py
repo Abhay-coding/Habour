@@ -175,6 +175,38 @@ def apply(target, value):
         raise ValueError("Docker did not keep the new priority")
 
 
+def priority_holds(q, now):
+    """Give an app two minutes at normal priority before trying a restart."""
+    holds = {}
+    for target, row in q.state.get("background", {}).items():
+        if row.get("since"):
+            holds[target] = "Restore processor priority before restarting"
+    for target, rule in q.state["rules"].items():
+        report = rule.get("report", {})
+        restored = report.get("priorityRestored")
+        if restored and not report.get("resolved") and 0 <= now - restored < 120:
+            holds[target] = "Checking health after restoring processor priority"
+    return holds
+
+
+def priority_checks(q, now):
+    checks = []
+    for rule in q.state["rules"].values():
+        report = rule.get("report", {})
+        restored = report.get("priorityRestored")
+        if not restored or not 0 <= now - restored < DAY:
+            continue
+        status = "Checking app health"
+        if report.get("resolved"):
+            status = "Stability verified"
+        elif rule.get("alert") or report.get("paused"):
+            status = "Needs attention"
+        elif report["attempts"] > report["priorityAttempts"]:
+            status = "Restart needed"
+        checks.append({"name": rule["name"], "status": status, "at": restored})
+    return checks
+
+
 class Balancer:
     """Lower approved background apps while something important needs the processor."""
 
@@ -205,7 +237,14 @@ class Balancer:
                 q.save()
         reason = "" if q.state.get("paused") else self.pressing(q, now)
         self.calm = None if reason else self.calm or now
-        for target, row in list(chosen.items()):
+        # Undo changes on failing apps before considering any new reductions.
+        ordered = sorted(
+            list(chosen.items()),
+            key=lambda pair: (
+                not (pair[1].get("since") and trends.failing(running[pair[0]]))
+            ),
+        )
+        for target, row in ordered:
             failing = trends.failing(running[target])
             if row.get("since") and (
                 row.get("remove")
@@ -225,7 +264,12 @@ class Balancer:
             key = "shares:" + row["name"]
             if (
                 reason
+                and now >= row.get("retryAfter", 0)
                 and not row.get("since")
+                and not (
+                    q.state["rules"].get(target, {}).get("report")
+                    and not q.state["rules"][target]["report"].get("resolved")
+                )
                 and not failing
                 and running[target].get("state") == "running"
                 and not prevention.given_up(q, key, now)
@@ -238,6 +282,16 @@ class Balancer:
             return False
         try:
             engine.resolve(target, False)
+            if value != LOWERED:
+                current = shares(target)
+                if current == value:
+                    return True
+                if current != LOWERED:
+                    # An external change supersedes Harbor's saved priority.
+                    with q.lock:
+                        q.state["background"].pop(target, None)
+                        q.save("Stopped managing a manually changed processor priority")
+                    return False
             apply(target, value)
             return True
         finally:
@@ -275,7 +329,16 @@ class Balancer:
             return  # Tried again at the next check.
         with q.lock:
             row.pop("since", None)
+            report = q.state["rules"].get(target, {}).get("report")
+            if report and not report.get("resolved"):
+                report.update(
+                    priorityRestored=int(now),
+                    priorityAttempts=report["attempts"],
+                    interrupted=True,
+                )
+                row["retryAfter"] = int(now + OBSERVE)
             if harmed:
+                row["retryAfter"] = int(now + OBSERVE)
                 self.strike(q, row, now)
             if row.get("remove"):
                 q.state["background"].pop(target, None)
@@ -285,6 +348,8 @@ class Balancer:
             f"Returned {row['name']} to normal priority",
             f"{row['name']} had a problem right after the change."
             if harmed
+            else "Checking app health."
+            if report and not report.get("resolved")
             else "The server is calm again.",
             "Failed" if harmed else "Info",
             now=now,

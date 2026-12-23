@@ -152,6 +152,8 @@ def follow(q, target, rule, now):
         if report.get("owner")
         else "Restarted the app"
         if report["attempts"]
+        else "Restored processor priority"
+        if report.get("priorityRestored")
         else ALONE
     )
     if report.get("resolved"):

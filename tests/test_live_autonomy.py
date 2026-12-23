@@ -19,6 +19,7 @@ from harbor import (
     incidents,
     learning,
     prevention,
+    recovery,
     repairs,
     resources,
     server,
@@ -333,6 +334,38 @@ def test_server_limit_holds_fourth_container_without_a_retry(live):
     assert q.state["rules"][containers[-1]]["attempts"] == 0
     budget = client.get("/api/v1/autonomy").json["repairs"]["budget"]
     assert budget["used"] == 3 and budget["waiting"] == ["app-3"]
+
+
+@pytest.mark.skipif(
+    os.getenv("HARBOR_TEST_DOCKER") != "1", reason="Needs isolated Docker engine"
+)
+def test_priority_rollback_precedes_a_due_restart(live):
+    app, _, run = live
+    q, engine = app.extensions["compute"], app.extensions["engine"]
+    target = run("--cpu-shares", "512", "--health-cmd", "test ! -f /bad",
+                 "--health-interval", "1s", "--health-retries", "1")
+    started = prevention.started_at(target)
+    assert started
+    now = int(time.time())
+    q.metrics = {"busy": True}
+    q.state["rules"][target] = {"name": "app", "attempts": 0, "due": now}
+    resources.approve(q, engine, target, True)
+    balancer = resources.Balancer()
+    balancer.step(q, engine, engine.overview(False), now)
+    assert resources.shares(target) == resources.LOWERED
+    docker("exec", target, "touch", "/bad")
+    deadline = time.monotonic() + 30
+    while recovery.classification(target)[0] != "failure":
+        assert time.monotonic() < deadline
+        time.sleep(0.5)
+    inventory = engine.overview(False)
+    recovery.recover(engine, q.library, q.state["rules"], inventory, lambda *_: None,
+                     now + 60, holds=resources.priority_holds(q, now + 60))
+    balancer.step(q, engine, inventory, now + 60)
+    assert resources.shares(target) == 512
+    assert target in resources.priority_holds(q, now + 120)
+    assert prevention.started_at(target) == started
+    assert not q.state["rules"][target]["attempts"]
 
 
 @pytest.mark.skipif(

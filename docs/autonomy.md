@@ -93,6 +93,10 @@ Harbor tracks whether a prediction delayed background work and samples the appro
 
 Harbor pauses a forecast for seven days when the same app still fails on two separate days despite background delays in the same quarter hour under the same pressure. It uses observations from the last 14 days. A fully observed running window clears the earlier failure. Unknown outcomes and windows without a delay do not influence the decision. Activity → Repairs shows when the forecast can resume. Crash recovery and live host protections remain available. Resetting learning clears this history.
 
+### Processor priority recovery
+
+Harbor now restores an approved background app’s processor priority before spending a restart attempt when the app fails. It verifies the Docker setting, allows two minutes for recovery and uses the existing stability checks before reporting success. If you changed the priority yourself, Harbor leaves it alone and stops managing that priority. Two harmful adjustments suspend further reductions for two weeks. Open Activity → Repairs for the outcome.
+
 ### Before a preventive restart
 
 In v0.2.25, Harbor checks the approved container against the active deployment. It checks the app and its direct and indirect dependencies, the library drive and the app's expected Docker volumes. For services without Docker health checks, Harbor can confirm only that the container is running.

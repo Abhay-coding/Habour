@@ -48,9 +48,12 @@ function jobCard(job) {
 async function loadCompute(force = false) {
   const target = $("#compute");
   if (!target || demo || (!force && target.contains(document.activeElement))) return;
+  // A slower poll must not replace the result of a later queue action.
+  const request = Symbol();
+  target.computeRequest = request;
   try {
     const s = await api("compute");
-    if (!target.isConnected || (!force && target.contains(document.activeElement))) return;
+    if (target.computeRequest !== request || !target.isConnected || (!force && target.contains(document.activeElement))) return;
     computeState = s;
     const p = s.prefs;
     const waiting = s.jobs.filter(
@@ -173,7 +176,7 @@ async function loadCompute(force = false) {
       '<div class="title"><h2>Server history</h2></div>';
     icons();
   } catch (e) {
-    target.textContent = e.message;
+    if (target.computeRequest === request) target.textContent = e.message;
   }
 }
 
@@ -590,7 +593,7 @@ async function computeAction(key) {
   else await computePost(op, { id });
   modal.close();
   document.activeElement?.blur();
-  await loadCompute();
+  await loadCompute(true);
 }
 
 function player(query, title) {

@@ -20,6 +20,7 @@ from harbor import (
     protect,
     quiet,
     repairs,
+    resources,
     trends,
 )
 from harbor import incidents as incident_plan
@@ -465,7 +466,10 @@ def register(app, base, state, guard, identity, token, save, library):
                     rules,
                     inventory,
                     checkpoint,
-                    holds=causes.holds(found, inventory),
+                    holds={
+                        **(resources.priority_holds(queue, now) if live else {}),
+                        **causes.holds(found, inventory),
+                    },
                     advise=lambda name, text: repairs.advice(
                         queue, name, text, now, lessons
                     ),

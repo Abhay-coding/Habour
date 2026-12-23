@@ -320,6 +320,7 @@ const { chromium } = require("playwright");
           if (name === "repairs") {
             await p.locator("dialog").getByText("3 observations · Work delayed", {exact:false}).waitFor();
             await p.locator("dialog").getByText("Two failures despite delays", {exact:false}).waitFor();
+            await p.locator("dialog").getByText("Processor priority restored").waitFor();
             await p.locator("dialog").getByText("Incident prevention").waitFor();
             await p.locator("dialog").getByText("Memory and restarts").waitFor();
             await p.locator("dialog").getByText("Dependency postgres is missing or unhealthy. No restart attempt used.", {exact:false}).waitFor();
@@ -477,7 +478,11 @@ const { chromium } = require("playwright");
       await click("Save storage care");
       // Saving replaces the activity controls before returning focus.
       await p.locator('[data-action="compute:storage"]:focus').waitFor();
+      const queued = p.waitForResponse((r) =>
+        r.url().endsWith("/api/v1/compute") && r.request().method() === "POST" &&
+        r.request().postDataJSON().op === "index");
       await click("Index files");
+      if (!(await queued).ok()) throw Error("Index request failed");
       await click("Approve");
       await click("Pause");
       await click("Focus mode");

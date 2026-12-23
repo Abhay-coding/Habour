@@ -559,6 +559,10 @@ function repairsDialog() {
   dialog(
     "Repairs",
     restartSummary(r.budget) +
+    (r.priorityChecks?.length ? part("Processor priority restored", lines(r.priorityChecks.map((check) =>
+      "<strong>" + esc(check.name) + "</strong> · " + esc(check.status) +
+      "<small>Restored " + esc(date(check.at)) + "</small>"
+    ))) : "") +
     (r.forecast ? part("Incident prevention", lines([
       "<strong>" + esc(r.forecast.name) + "</strong> · " + esc(r.forecast.status) +
       "<small>" + esc(r.forecast.detail) + "</small>" +

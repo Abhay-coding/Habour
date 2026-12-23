@@ -134,6 +134,60 @@ def test_harmful_change_is_undone_and_not_repeated(shared):
     assert shares["job"] == 1024
 
 
+def test_restore_precedes_restart_and_keeps_retry_budget(shared, monkeypatch):
+    from harbor import recovery, repairs
+
+    _, q, engine, inventory, box, shares = shared
+    now = int(time.time())
+    q.playing = now + 2000
+    rule = {"name": "job", "attempts": 0, "due": now}
+    q.state["rules"]["job"] = rule
+    resources.approve(q, engine, "job", True)
+    balancer = resources.Balancer()
+    balancer.step(q, engine, inventory, now)
+    assert shares["job"] == resources.LOWERED
+    box["status"] = "unhealthy"
+    restart = Mock()
+    monkeypatch.setattr(recovery, "docker", restart)
+    monkeypatch.setattr(recovery, "check_dependencies", lambda *_: "")
+    monkeypatch.setattr(recovery, "classification", lambda _: (
+        ("failure", [], "Health check failed") if box["status"] == "unhealthy"
+        else ("healthy", [], "")
+    ))
+
+    def check(at):
+        recovery.recover(engine, q.library, q.state["rules"], inventory,
+                         lambda *_: None, at, holds=resources.priority_holds(q, at))
+        repairs.follow(q, "job", rule, at)
+
+    check(now + 60)
+    balancer.step(q, engine, inventory, now + 60)
+    assert shares["job"] == 1024
+    check(now + 120)
+    assert "job" not in resources.priority_holds(q, now + 180)
+    box["status"] = "Up"
+    for offset in range(180, 481, 60):
+        check(now + offset)
+        balancer.step(q, engine, inventory, now + offset)
+    restart.assert_not_called()
+    assert not rule["attempts"] and shares["job"] == 1024
+    assert resources.priority_checks(q, now + 480)[0]["status"] == "Stability verified"
+    assert repairs.rows(q, now + 480)[0]["action"] == "Restored processor priority"
+
+
+def test_manual_priority_change_is_preserved(shared):
+    _, q, engine, inventory, box, shares = shared
+    now = int(time.time())
+    q.playing = now + 2000
+    resources.approve(q, engine, "job", True)
+    balancer = resources.Balancer()
+    balancer.step(q, engine, inventory, now)
+    shares["job"] = 768
+    box["status"] = "unhealthy"
+    balancer.step(q, engine, inventory, now + 60)
+    assert shares["job"] == 768 and not q.state["background"]
+
+
 def test_pause_and_withdrawn_approval_restore_the_priority(shared):
     client, q, engine, inventory, box, shares = shared
     balancer = resources.Balancer()
