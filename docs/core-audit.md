@@ -1,8 +1,8 @@
 # Harbor core product audit
 
-[Roadmap](../ROADMAP.md#core-product-first) · [Acceptance criteria](../ROADMAP.md#build-order) · [Audited commit f887762](https://github.com/Abhay-coding/Habour/tree/f887762) · 24 December 2026
+[Original acceptance criteria](https://github.com/Abhay-coding/Habour/blob/50729b0/ROADMAP.md#build-order) · [Audited commit f887762](https://github.com/Abhay-coding/Habour/tree/f887762) · 24 December 2026
 
-**After the v0.2.35 audit**, the backup fixture was corrected and the software for 01–03 was completed within the scope below. 01, 02, 03, 04 and 06 await field validation. 05 is accepted for its defined scope. 03a, 04a and 07 still need development and testing. No new autonomy work is scheduled.
+**After the v0.2.35 audit**, the backup fixture was corrected and the software for 01–03a was completed within the scope below. 01, 02, 03, 03a, 04 and 06 await field validation. 05 is accepted for its defined scope. 04a and 07 still need development and testing. No new autonomy work is scheduled.
 
 The audit compared the roadmap with the implementation, automated checks and published artifacts. A browser at phone width tests the web layout. A mobile bundle export checks packaging of JavaScript. Neither demonstrates a signed app on a physical phone. The field trials below remain deferred.
 
@@ -67,7 +67,7 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 **Implemented.** [Backup](../harbor/backup.py), [recovery kits](../harbor/transfer.py), the [restore wizard](../harbor/restore.py) and [bulk-change protection](../harbor/protect.py) cover encrypted restic snapshots, retention, optional Btrfs capture, integrity checks, startup rehearsal, overdue alerts and restore preview to a new location. Local role and file restoration and corrupt-kit rejection have [test coverage](../tests/test_release.py).
 
-**Partial.** The [backup timer](cloud.md#protect-the-library-first) requires Linux setup, a separate repository and credentials. The wizard starts from a command. Recovery kits cover the internal Library and already-created app snapshots. They do not refresh running Docker volumes or include external mounts. A verified kit can therefore contain older app data. Show snapshot age and external coverage before describing a whole server as protected.
+**Supported scope.** The [backup timer](cloud.md#protect-the-library-first) requires Linux setup, a separate repository and credentials. The wizard starts from a command. Recovery kits cover the internal Library and already-created app snapshots. They do not refresh running Docker volumes or include external mounts. A verified kit can therefore contain older app data. Open **Files → Backups** to see the internal file count, last verification and restore check, external mount warning and app snapshots missing or older than 36 hours. Older reports need a fresh backup to record coverage.
 
 **Acceptance trial.** Restore a known older version from independent off-site storage on a clean host using a separately held secret. Compare file hashes, roles, app volumes and database records. Verify schedule and retention, missed-run alerts, mass-change pauses, corrupt data rejection and Btrfs cleanup after interruption. Document separate backup and restore procedures for external libraries.
 
@@ -111,4 +111,4 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 ## Closing a milestone
 
-Record the build, platform, device, scenario, expected result, actual result and evidence link for each open trial. Use **pass**, **fail** or **untested**. Keep the original acceptance criteria in the [roadmap](../ROADMAP.md#build-order) and update the summary and checkbox together when the evidence is complete. Smartwatch support remains outside these nine milestones.
+Record the build, platform, device, scenario, expected result, actual result and evidence link for each open trial. Use **pass**, **fail** or **untested**. Update the milestone summary when the evidence is complete. Smartwatch support remains outside these nine milestones.

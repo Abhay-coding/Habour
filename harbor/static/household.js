@@ -152,6 +152,29 @@ function operate(cmd, arg) {
   );
 }
 
+async function protectionPanel() {
+  const d = await api("protection");
+  const warning = d.check === "Failed" || d.check === "Unavailable";
+  const info = d.external ? "External Library · Set up a separate backup for this mount."
+    : d.files == null ? "Library coverage unknown. Run a new encrypted backup to record coverage."
+    : d.files + " Library files · Includes settings and available history at backup time.";
+  dialog("Backup coverage", '<div class="drive-panel"><div class="card"><b>' +
+    esc(warning ? "Restore check needs attention" : d.status) + "</b><p>" +
+    (d.verified ? "Last verified copy · " + date(d.verified) : "No verified copy yet") +
+    "</p><small>" + (d.check ? "Restore check · " + esc(d.check) + (d.checked ? " · " + date(d.checked) : "")
+      : "No separate startup check recorded") + "</small></div><p>" + info +
+    "</p><h3>App data</h3><small>Only saved snapshots are included. Running volumes can have newer changes.</small>" +
+    d.apps.map(app => '<p><b>' + esc(app.name) + "</b> · " +
+      (app.at ? date(app.at) : "No recorded snapshot") +
+      (!app.active ? " · Previously installed" : app.stale ? " · Refresh in Apps" : "") + "</p>").join("") +
+    (d.apps.length ? btn("Apps", "Review apps", "layout-grid") : "<p>No managed apps recorded</p>") +
+    "<h3>Next steps</h3><p>" + (warning ? "Check the repository and repeat verification before relying on this copy."
+      : d.status === "Paused for bulk changes" ? "Review changed files before approving a new backup."
+      : "Back up active apps first. Configure an independent restic repository on the host and verify a test restore before enabling the backup timer.") +
+    "</p><details><summary>Recover to a new folder</summary><p>Load your repository credentials on the recovery host. Run the command below and open its local link to verify a copy and preview files before restoring. Use a new destination.</p>" +
+    '<pre class="console">python -m harbor.restore recovered</pre></details></div>');
+}
+
 async function readiness() {
   dialog("Server checks", "<p>Checking hardware and services…</p>");
   const target = $("dialog p");
@@ -186,6 +209,7 @@ async function readiness() {
         )
         .join("") +
       '</dl><details><summary>Recover a backup</summary><p>On the recovery host, load your private backup settings and run this in the Harbor environment. Choose a new destination and open the terminal link on that host.</p><pre class="console">python -m harbor.restore recovered</pre></details><p>For private access, connect both devices to your private network and check the HTTPS address from your phone.</p>' +
+      btn("protection", "Backups", "shield-check", "outline") +
       btn("readiness", "Check again", "refresh-cw", "outline"),
   );
 }

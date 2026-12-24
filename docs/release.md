@@ -74,7 +74,7 @@ For a closed Windows installation, see [Approved updates](windows.md#approved-up
 | WAN | Test restricted access, phone revocation, outages and recovery | 07 | tests/test_release.py covers heartbeat transitions | Network and phones pending |
 | CASA | Compare settings, localization, apps, storage, shortcuts and failure paths with running CasaOS v0.4.15 | 01, 07 | Component inventory and user trials outstanding | Unknown |
 
-The separate scheduled backup, personal cloud and physical hardware requirements in the [roadmap](../ROADMAP.md) remain release gates.
+The separate scheduled backup, personal cloud and physical hardware requirements in the [core audit](core-audit.md) remain release gates.
 
 
 ## Release checks still needed

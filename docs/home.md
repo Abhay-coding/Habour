@@ -1,6 +1,6 @@
 # Get to know Harbor
 
-[Core roadmap](../ROADMAP.md#core-product-first) · [Test evidence](core-audit.md)
+[Test evidence](core-audit.md)
 
 Start on **Home → Try the demo**. Atlas is a sample server. You can try sharing, uploading, restoring and choosing a computer without sending a file or changing the network. **Set up my server** leaves the tour and starts real setup.
 

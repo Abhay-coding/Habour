@@ -59,6 +59,23 @@ def status(base):
     return report
 
 
+def coverage(library):
+    """Describe the last restored kit, never infer its contents from live volumes."""
+    report = status(library.base)
+    recorded = report.get("coverage") or {}
+    apps = recorded.get("apps", {})
+    active = {p.parent.name for p in (library.base / "projects").glob("*/current.json")}
+    rows = []
+    for name in sorted(active | set(apps)):
+        match = re.fullmatch(r"snap-(\d{1,12})-[a-f0-9]+", apps.get(name, ""))
+        at = int(match[1]) if match else None
+        rows.append(dict(name=name, active=name in active, at=at,
+                         stale=not at or not 0 <= time.time() - at <= 36 * 3600))
+    return dict(status=report["status"], verified=report["verified"],
+                check=report.get("recheck"), checked=report.get("checked"),
+                external=bool(library.mount), files=recorded.get("files"), apps=rows)
+
+
 def duplicate_groups(library):
     """Review matching content in the last verified backup without modifying files."""
     baseline = library.base / "last-inventory.json"
@@ -191,6 +208,11 @@ def backup(home, approve=False, keep=30):
                     status="Verified",
                     verified=int(time.time()),
                     snapshot=snap,
+                    coverage=dict(
+                        apps=meta["apps"],
+                        files=sum(k.startswith("Library/") and v is not None
+                                  for k, v in meta["files"].items()),
+                    ),
                     restoreBytes=summary.get("total_bytes_processed"),
                 ),
             )

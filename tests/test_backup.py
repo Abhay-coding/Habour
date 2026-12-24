@@ -21,6 +21,28 @@ from harbor.restore import wizard
 from harbor.server import create_app
 
 
+def test_coverage_reports_external_storage_and_stale_apps(tmp_path, monkeypatch):
+    from harbor.backup import coverage
+    from harbor.storage import Library
+
+    monkeypatch.delenv("HARBOR_MOUNT", raising=False)
+    library = Library(tmp_path)
+    library.mount = "external"
+    for name in ("media", "new"):
+        folder = tmp_path / "projects" / name
+        folder.mkdir(parents=True)
+        (folder / "current.json").write_text('"active"')
+    (tmp_path / "backup.json").write_text(json.dumps(dict(
+        status="Verified", verified=time.time(), snapshot="old",
+        coverage=dict(files=2, apps={"media": "snap-1000-abcdef"}))))
+    (tmp_path / "backup-check.json").write_text(json.dumps(dict(
+        snapshot="old", result="Failed", at=1001)))
+    result = coverage(library)
+    assert result["external"] and result["check"] == "Failed"
+    assert [app["at"] for app in result["apps"]] == [1000, None]
+    assert all(app["stale"] for app in result["apps"])
+
+
 def test_change_guard(tmp_path):
     old = {f"Library/{i}": "original" for i in range(80)}
     assert suspicious(old, {})
@@ -66,6 +88,7 @@ def test_encrypted_roundtrip(tmp_path, monkeypatch):
     for i in range(20):
         (library / str(i)).write_text("before")
     assert backup(home)
+    assert status(home)["coverage"] == {"apps": {}, "files": 20}
     original = status(home)["snapshot"]
     assert scheduled(home) == "Waiting for an idle server"
     (home / "backup-window.json").write_text(

@@ -85,6 +85,7 @@ function fileHeader() {
   const tab = (id, label, glyph) => btn(id, label, glyph,
     (view || "root") === id ? "current-place" : "");
   return '<div class="file-banner card"><div><small>Library storage</small><div id="file-space"></div></div>' +
+    (demo ? "" : btn("protection", "Backups", "shield-check", "outline")) +
     btn("storage", "Drives", "hard-drive", "outline") + '</div>' +
     '<div class="places">' + tab("root", "Library", "folder") +
     (demo ? "" : tab("gallery", "Photos", "images") + tab("links", "Shared files", "link")) +

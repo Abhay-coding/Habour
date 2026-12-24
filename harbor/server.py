@@ -23,7 +23,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from harbor import autonomy, network, points
 from harbor.admin import register
 from harbor.backup import duplicate_groups
-from harbor.backup import status as backup_status
+from harbor.backup import coverage, status as backup_status
 from harbor.cloud import register_cloud
 from harbor.compute import register_compute
 from harbor.engine import write
@@ -577,6 +577,8 @@ def create_app(directory=None):
                 )
             if role != "owner":
                 abort(401)
+            if action == "protection":
+                return jsonify(coverage(library))
             if action == "readiness":
                 library.check()
                 host = metrics(library.root)

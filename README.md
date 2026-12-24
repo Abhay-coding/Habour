@@ -50,6 +50,6 @@ Your phone starts with read-only access. You choose which controls to allow in *
 - [Windows setup, automatic startup and troubleshooting](docs/windows.md)
 - [Connect a second computer to help with background work](docs/workers.md)
 - [Run from source, install on Linux or run tests](docs/development.md)
-- [Mobile app source](mobile/) · [Release checklist](docs/release.md) · [Roadmap](ROADMAP.md)
+- [Mobile app source](mobile/) · [Release checklist](docs/release.md) · [Product status](docs/core-audit.md)
 
 </details>

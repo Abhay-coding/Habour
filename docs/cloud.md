@@ -2,6 +2,8 @@
 
 ## Protect the Library first
 
+Open **Files → Backups** to check the last verified copy. An app snapshot older than 36 hours needs review even if the kit was verified today. Use **Apps → Back up** on each active app before the next encrypted run. A mounted Library needs a separate backup. For recovery, expand **Recover to a new folder** for the host wizard command described below.
+
 The optional Linux backup timer uses a **dedicated** [restic repository](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html) on independent storage. Keep the password separately and test recovery with disposable data. Harbor never enables the timer automatically.
 
 1. Install restic and rerun the Harbor installer to stage the backup units. As the service user, configure RESTIC_REPOSITORY and RESTIC_PASSWORD_FILE for an encrypted repository. Use a private remote backend for off-site copies. Run `restic init` only for an empty repository. Put the same settings in a root-owned mode 0600 `/etc/harbor-backup.env`. The password file must be readable by the harbor user. Keep credentials outside the Library, temporary storage and Git.

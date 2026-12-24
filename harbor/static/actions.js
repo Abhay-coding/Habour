@@ -281,6 +281,7 @@ async function action(command) {
         (demo ? btn("queue", "Queued job", "timer") : "") +
         "</div>",
     );
+  if (cmd === "protection") return protectionPanel();
   if (cmd === "storage") {
     const d = demo
       ? {
