@@ -165,6 +165,8 @@ def fill(app, base):
         now=now - 90000,
     )
     q.metrics = dict(samples[-1], at=now)
+    q.demand = dict(signal="Playback", start=now + 180, at=now, end=now + 480,
+                    hits=4, days=5, applied=True)
     q.last = now
     q.state["learning"] = dict(
         results=[

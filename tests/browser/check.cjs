@@ -317,6 +317,9 @@ const { chromium } = require("playwright");
         for (const name of ["learned", "hardware", "energy", "resources", "protection", "repairs", "timeline"]) {
           await p.locator('#autonomy [data-action="auto:' + name + '"]:visible').first().click();
           await p.locator("dialog[open]").waitFor();
+          if (name === "resources") {
+            await p.locator("dialog").getByText("Seen on 4 of 5 comparable days.").waitFor();
+          }
           if (name === "repairs") {
             await p.locator("dialog").getByText("Coordinated recovery").waitFor();
             await p.locator("dialog").getByText("Check order · Postgres → Music").waitFor();

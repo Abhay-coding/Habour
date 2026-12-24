@@ -121,6 +121,7 @@ def register_compute(app, base, guard, state, identity, library, metrics):
         elif op == "settings":
             with q.lock:
                 q.state["prefs"] = settings(d.get("prefs"))
+                q.demand = None
                 if q.state["prefs"]["focus"]:
                     incident_plan.cancel(q, time.time())
                 q.plan_at = q.idle_at = q.window_end = None

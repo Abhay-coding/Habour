@@ -21,6 +21,17 @@ The scheduler samples host conditions roughly every five seconds. It yields on b
 
 Keep HARBOR_HOME private. It contains compute.json, index.sqlite and cached videos under renditions. Finished copies are pruned as newer jobs displace old history. They can take substantial disk space. Original access and file metadata are checked again before playback. These files are local working data, not independent backups.
 
+### Short routines
+
+Imagine you often start a video at 6:15 pm and finish before 6:30. A whole hour can look quiet even when those few minutes matter. Harbor can save room by waiting to index files or start an automatic conversion. Open **Activity → Resources → Short routines** during a reservation to see the expected activity, how often it happened and whether any work actually waited.
+
+With server care and smart scheduling enabled, Harbor compares the next five-minute interval with the same local time on weekdays or weekends over the past two weeks. It looks for a quiet reading followed by two active readings for playback, focused work, CPU or memory use at your configured limit. CPU and memory readings taken while Harbor runs a job are excluded. Learning pauses and resets exclude those samples.
+
+- At least three dates and 75% of comparable dates must match. Two consecutive observed misses retire the prediction. The latest comparable date must be within a week.
+- The reservation starts up to five minutes early and ends five minutes after the expected start. After an actual delay, Harbor waits 30 minutes before applying another short reservation in that server session. Normal live safeguards still apply.
+- Manual jobs, prioritized work and running conversions keep their usual protections. This prediction only changes local scheduling. It cannot change Docker limits or restart an app.
+- Pause learning, turn off smart scheduling or reset learning to release the reservation. Stale readings and existing busy-hour reservations take precedence.
+
 ## Service recovery
 
 Enable **Activity → Recovery** for an individual running Harbor-managed container. Docker management must be enabled as described in the [app guide](apps.md). A replacement container gets a different ID and needs separate approval.

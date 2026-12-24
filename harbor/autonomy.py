@@ -12,6 +12,7 @@ from harbor import (
     causes,
     chains,
     coordination,
+    demand,
     energy,
     habits,
     health,
@@ -146,6 +147,8 @@ def switch(q, key, enabled):
         abort(400, "Unknown automation.")
     with q.lock:
         q.state[row[1]] = enabled
+        if key in ("care", "predictive") and not enabled:
+            q.demand = None
         if key in ("prevent", "predictive") and not enabled:
             incident_plan.cancel(q, time.time())
         if key == "predictive":
@@ -176,6 +179,7 @@ def pause(q, enabled):
         if enabled:
             q.state["paused"] = int(time.time())
             incident_plan.cancel(q, time.time())
+            q.demand = None
             q.reserve_until = q.hold_until = q.draining = 0
             q.close_window()
             q.pool.expire(time.time())
@@ -362,6 +366,7 @@ def forget(q):
         with q.db:
             q.db.execute("DELETE FROM habits")
         q.known = {}
+        q.demand = None
         q.plan_at = q.idle_at = q.window_end = None
         q.reserve_until = 0
         q.save("Usage predictions reset")
@@ -619,6 +624,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
         resources=dict(
             host=resources.allocation(q, now),
             ahead=q.ahead,
+            demand=demand.current(q, now),
             apps=[
                 dict(
                     i,
@@ -1066,6 +1072,7 @@ def change(q, pilot, data):
                 learning.pause(q.state, not data["enabled"], time.time())
                 if not data["enabled"]:
                     incident_plan.cancel(q, time.time())
+                    q.demand = None
                     q.reserve_until = 0
                 q.save("Learning " + ("resumed" if data["enabled"] else "paused"))
         elif op == "reset-learning":

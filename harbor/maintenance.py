@@ -11,7 +11,7 @@ from pathlib import Path
 
 from werkzeug.exceptions import HTTPException
 
-from harbor import coordination, laptop, learning, playback, predictive
+from harbor import coordination, demand, laptop, learning, playback, predictive
 from harbor.storage import linked
 
 DAY = 86400
@@ -203,6 +203,7 @@ def alerts(q, now, window=None):
             and 0 <= now - q.last <= 600
         ):
             q.reserve_until = max(q.reserve_until, routine["at"] + 3600)
+        demand.update(q, history, now)
         if q.reserve_until > now and reserved <= now:
             q.explain(
                 "Scheduling",

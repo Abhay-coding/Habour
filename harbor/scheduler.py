@@ -19,6 +19,7 @@ from harbor import (
     care,
     causes,
     coordination,
+    demand,
     energy,
     habits,
     incidents,
@@ -196,6 +197,8 @@ class Scheduler:
         self.next_disk_check = self.next_cleanup = 0
         self.cleanup_wait = None
         self.reserve_until = 0
+        self.demand = None
+        self.demand_applied_at = None
         self.care = care.Care()
         self.hardware = None
         self.state.setdefault("care", True)
@@ -952,6 +955,8 @@ class Scheduler:
                 and incidents.defer(self, now)
             ):
                 reason = "Waiting for a predicted app failure window to pass"
+            if not reason and flexible and not (media and old[0] == "Running"):
+                reason = demand.defer(self, now)
             if not reason and not self.slot.acquire():
                 reason = "Backup verification in progress"
             if reason:
