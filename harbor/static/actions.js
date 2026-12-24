@@ -65,7 +65,8 @@ function fileRows(rows, recent = false) {
               date(f.expiresAt)
           : f.view
             ? f.path
-            : "",
+            : !recent && query ? folderOf(f) || "Library"
+            : f.dir && account.shares.includes(f.path) ? "SMB configured" : "",
         "<time>" +
           date(f.deletedAt ?? f.at) +
           "</time><small>" +
@@ -89,60 +90,16 @@ async function browse() {
     : api("files?" + new URLSearchParams({ path, q: query, view }));
 }
 let version = 0;
-async function showFiles() {
-  const id = ++version;
-  page.innerHTML =
-    '<div class="tools">' +
-    btn("root", "Library", "folder", !view ? "outline" : "") +
-    btn(
-      "versions",
-      "Versions",
-      "history",
-      view === "versions" ? "outline" : "",
-    ) +
-    btn("trash", "Recycle bin", "trash-2", view === "trash" ? "outline" : "") +
-    (demo
-      ? ""
-      : btn("gallery", "Photos", "images") +
-        btn("links", "Shared files", "link")) +
-    btn("storage", "Drives", "hard-drive") +
-    "</div>" +
-    '<div class="tools">' +
-    (path || view ? btn("back", "", "arrow-left", "", "Back") : "") +
-    "<b>" +
-    esc(view === "trash" ? "Recycle bin" : view || path || "All files") +
-    "</b>" +
-    (!view
-      ? btn("find", "Search", "search") +
-        btn("mkdir", "New folder", "folder-plus", "outline") +
-        btn("upload", "Upload", "upload", "primary")
-      : "") +
-    (query ? btn("clear", query, "x") : "") +
-    "</div>" +
-    (view === "trash"
-      ? '<p class="muted tools">Items are permanently deleted after 30 days. Select an item to restore it.</p>'
-      : "") +
-    '<div id="results">Loading…</div>';
-  icons();
-  const rows = await browse();
-  if (section !== "Files" || id !== version) return;
-  files = rows;
-  $("#results").innerHTML =
-    view === "trash" && !files.length
-      ? '<div class="card empty">Your recycle bin is empty</div>'
-      : fileRows(files);
-  icons();
-}
 async function mutate(op, f, more = {}) {
   const data = { op, path: f.path, ...more };
   if (!demo) {
-    if (op === "upload") {
-      const form = new FormData();
-      Object.entries(data).forEach(([k, v]) => form.append(k, v));
-      await api("file", form);
-    } else await api("file", data);
+    if (op === "upload") return startUpload(data);
+    await api("file", data);
   } else {
     const dest = data.to || f.path;
+    if (op === "move" && !f.view && f.dir && account.shares.includes(f.path))
+      throw Error("Remove the SMB share first.");
+    if (scene === "offline") throw Error("Atlas is offline. Switch to Healthy to try again.");
     if (scene === "full" && ["upload", "mkdir", "archive"].includes(op))
       throw Error("Disk full. Change the scenario in Activity.");
     if (
@@ -165,7 +122,11 @@ async function mutate(op, f, more = {}) {
       delete f.deletedAt;
       delete f.expiresAt;
     }
-    if (op === "move") {
+    if (op === "move" || op === "restore") {
+      if (f.dir) {
+        for (const child of demoFiles.filter(x => !x.view && x.path.startsWith(f.path + "/")))
+          child.path = dest + child.path.slice(f.path.length);
+      }
       f.path = dest;
       f.name = dest.split("/").pop();
     }
@@ -182,29 +143,21 @@ async function mutate(op, f, more = {}) {
     }
     account.events.unshift({ text: op + " · " + f.name, at: now() });
   }
+  if (op === "mkdir" || op === "upload") query = "";
   modal.close();
   await refresh();
   notify(
     (demo ? "Demo · " : "") +
       (op === "share" && !demo
         ? "SMB configuration saved. Reload Samba on the host."
-        : "Done"),
+        : ({ mkdir:"Folder created", upload:"File uploaded", move:"Moved to Library / " + more.to,
+             restore:"Restored to Library / " + more.to, archive:"ZIP created", trash:"Moved to recycle bin",
+             share:"Sharing updated" })[op]),
   );
 }
 function fileMenu(f) {
-  if (f.view)
-    return dialog(
-      "Restore " + f.name,
-      (f.expiresAt
-        ? "<p>Moved here " +
-          date(f.deletedAt) +
-          " · Restore before " +
-          date(f.expiresAt) +
-          "</p>"
-        : "") + field("to", "Restore to", "text", f.path),
-      "Restore",
-      (d) => mutate("restore", f, { id: f.id, ...d }),
-    );
+  activeFile = f;
+  if (f.view) return chooseDestination(f);
 
   const url = "/api/v1/download?path=" + encodeURIComponent(f.path);
   dialog(
@@ -338,36 +291,25 @@ async function action(command) {
               type: "ext4",
               total: m.capacity,
               used: m.taken,
+              free: libraryFree(),
             },
           ],
           blocks: [],
           library: "/data/Library",
         }
       : await api("drives");
-    return dialog(
-      "Storage",
-      "<p>Library · " +
-        esc(d.library) +
-        "</p>" +
-        list(
-          d.rows.map(
-            (x) =>
-              "<p>" +
-              esc(x.name) +
-              " · " +
-              esc(x.path) +
-              "<br><small>" +
-              esc(x.type) +
-              " · " +
-              size(x.used) +
-              " of " +
-              size(x.total) +
-              "</small></p>",
-          ),
-        ) +
-        driveDetails(d) +
-        btn("Files", "Browse files", "folder"),
-    );
+    return drivePanel(d);
+  }
+  if (cmd === "dismissTransfer") {
+    uploading = undefined;
+    $("#transfer")?.remove();
+    return;
+  }
+  if (cmd === "retryFiles") return showFiles();
+  if (cmd === "crumb") {
+    path = path.split("/").slice(0, Number(arg)).join("/");
+    query = "";
+    return showFiles();
   }
   if (cmd === "search") {
     dialog(
@@ -590,10 +532,15 @@ async function action(command) {
     return dialog("New folder", field("name", "Folder name"), "Create", (d) =>
       mutate("mkdir", { path: join(d.name), name: d.name }),
     );
+  if (cmd === "upload" && uploading?.busy)
+    return dialog("An upload is in progress", "<p>Wait for the current file to finish before starting another.</p>" +
+      btn("Activity", "View activity", "activity"));
   if (cmd === "upload")
     return dialog(
       "Upload to " + (path || "Library"),
-      field("file", "File · up to 1 GB", "file") +
+      "<p>Library / " + esc(path || "All files") + " · " + size(libraryFree()) + " free</p>" +
+        field("file", "Choose one file · under 1 GB including form data", "file") +
+        "<small>Keep this tab open. You can follow the transfer in Activity.</small>" +
         check("replace", "Save previous version if file exists"),
       "Upload",
       (d) =>
@@ -620,20 +567,15 @@ async function action(command) {
     return render();
   }
   if (cmd === "preview") return openPreview(f);
-  if (cmd === "move")
-    return dialog(
-      "Move or rename",
-      field("to", "Destination relative to Library", "text", f.path),
-      "Move",
-      (d) => mutate("move", f, d),
-    );
+  if (cmd === "move") return chooseDestination(f);
   if (cmd === "share")
     return dialog(
       demo ? "Sample folder sharing" : "SMB configuration",
       demo ? "<p>Demo · " + (account.shares.includes(f.path) ? "Remove access to " : "Give read-only access to ") +
-        esc(f.name) + ". Your network settings stay unchanged.</p>" : "<p>" +
-        esc(f.name) +
-        " · Read only for the harbor user. Requires Samba setup and reload on the server.</p>",
+        esc(f.name) + ". Your network settings stay unchanged.</p>" :
+        "<p>" + (account.shares.includes(f.path) ? "Remove read-only access to " : "Give the harbor account read-only access to ") +
+        esc(f.name) + "?</p><p>On the server, configure the Samba account and include Harbor’s samba.conf. Check the configuration with testparm and reload Samba after every change.</p>" +
+        "<small>Access may continue until reload. Verify with a second device before reusing this folder name.</small>",
       "Confirm",
       () => mutate("share", f),
     );
@@ -646,7 +588,9 @@ async function action(command) {
       "Move to recycle bin",
       () => mutate("trash", f),
     );
-  if (cmd === "archive") return mutate("archive", f);
+  if (cmd === "archive")
+    return dialog("Create ZIP", "<p>Save " + esc(f.path) + ".zip beside the original in Library. The original stays in place.</p>",
+      "Create ZIP", () => mutate("archive", f));
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-action]");

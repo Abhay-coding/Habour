@@ -230,6 +230,7 @@ function login(mode, setupCode) {
   const setup = mode === "setup",
     recover = mode === "recover";
   if (!demo) {
+    uploading = undefined;
     $("aside").innerHTML = "";
     $("header").innerHTML = "";
     page.innerHTML = btn("login", "Sign in", "lock");
@@ -533,6 +534,7 @@ function render() {
   if (section === "Devices" && !demo) loadWorkers();
   if (section === "Activity")
     page.innerHTML =
+      transferPanel() +
       (health() !== "All systems operational"
         ? row("stats", "triangle-alert", health(), "Review server status")
         : "") +

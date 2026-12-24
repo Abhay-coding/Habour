@@ -1,0 +1,60 @@
+.file-browser, .drive-panel, .picker, #destination, .transfer {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.file-banner, .places, .file-path, .file-browser .empty, .picker, .drive-panel, .transfer {
+  display: flex;
+  gap: 10px;
+}
+.file-banner, .places, .file-path { align-items: center; flex-wrap: wrap; }
+.file-banner {
+  justify-content: space-between;
+  padding: 18px 22px;
+  background: linear-gradient(110deg, var(--selected), var(--panel) 80%);
+}
+.file-banner > div { flex: 1; min-width: 130px; max-width: 520px; }
+.capacity { margin-top: 5px; }
+.capacity small { display: inline-block; white-space: nowrap; margin-left: 4px; }
+.capacity b { font-size: 18px; }
+.capacity meter, .transfer progress {
+  display: block;
+  width: 100%;
+  height: 12px;
+  margin-top: 6px;
+  accent-color: var(--accent);
+}
+.capacity meter::-webkit-meter-bar { border: none; background: var(--line); }
+.capacity meter::-webkit-meter-optimum-value { background: var(--accent); }
+.capacity.low meter::-webkit-meter-optimum-value { background: #ed9459; }
+.places { gap: 4px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.places button { color: var(--mute); }
+.places .current-place, .clear-search { background: var(--selected); color: var(--accent); }
+.file-path { gap: 3px; padding: 8px 0; }
+.file-path .crumb { padding-inline: 7px; color: var(--mute); max-width: 100%; }
+.file-path .crumb:last-child { color: var(--text); font-size: 17px; }
+.file-browser select { width: auto; margin: 0 0 0 auto; min-height: 44px; }
+.file-count, .file-hint { color: var(--mute); font-size: 14px; margin: 14px 0; }
+.file-browser .empty, .picker, .drive-panel, .transfer { flex-direction: column; }
+.file-browser .empty { padding: 36px 18px; align-items: center; text-align: center; }
+.file-browser .empty svg { color: var(--accent); }
+.file-browser .row > svg:first-child:is(.lucide-folder,.lucide-folder-open) { color: var(--accent); }
+.file-browser .row > svg.lucide-image { color: var(--purple); }
+.picker, .transfer, .drive-panel .card { padding: 14px; background: var(--side); border-radius: 14px; }
+.picker, .transfer, .drive-panel { margin: 14px 0; }
+.picker button { justify-content: flex-start; width: 100%; text-align: left; }
+#folder-options { overflow: auto; max-height: 26vh; }
+#destination { display: block; margin: 12px 0; }
+.drive-panel p, .drive-panel h3 { margin: 4px 0; }
+.drive-panel summary { cursor: pointer; padding: 12px 0; border-top: 1px solid var(--line); }
+.drive-panel p { color: var(--mute); }
+@media (max-width: 680px) {
+  .file-banner { padding: 14px; }
+  .places button, #file-tools button { padding-inline: 9px; gap: 6px; }
+  .places { padding: 10px 0; }
+  .file-browser select { margin-left: auto; }
+  .file-browser .capacity small { display: block; margin-left: 0; }
+  #file-tools { margin-bottom: 8px; }
+  #file-tools .file-count { flex: 1; min-width: 80px; }
+  .file-browser .row time { display: none; }
+  #file-tools { gap: 6px; }
+}

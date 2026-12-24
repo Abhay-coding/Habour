@@ -6,7 +6,7 @@
 
 ## Core product first
 
-**Autonomy development is paused after milestone 27.** The nine core milestones below are a separate checklist. **01 and 02 are implemented and ready for field trials.** Across all nine milestones, one is accepted, four await field validation and four have remaining development work. A release is a preview until the release checks pass.
+**Autonomy development is paused after milestone 27.** The nine core milestones below are a separate checklist. **01–03 are ready for field trials within the supported scope.** Across all nine milestones, one is accepted, five await field validation and three have remaining development work. A release is a preview until the release checks pass.
 
 [Home walkthrough and trial plan](docs/home.md) · [Full audit and test evidence](docs/core-audit.md) · [Original acceptance criteria](#build-order) · [Autonomy history](#autonomy-roadmap)
 
@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | [01 · Design](docs/core-audit.md#01-design) | Guided demo, sample sharing, camera copy, restore, job placement and phone triage | Confirm target inventory and run the reference comparison | First-time users, accessibility and timed phone triage |
 | [02 · Live Home](docs/core-audit.md#02-live-home) | Setup, recovery, live status, resizable and sortable charts, search, themes and phone pairing | Field validation | Host reboot, OS reduced motion and two physical phones with one host offline |
-| [03 · Files and storage](docs/core-audit.md#03-files-and-storage) | Files, versions, 30-day bin, disk inventory and SMB configuration | Mounts, pooling, cloud drives and Samba reload require host setup | Disposable media, connection loss, denied writes and interrupted transfers |
+| [03 · Files and storage](docs/core-audit.md#03-files-and-storage) | [Files](docs/files.md), folder picker, upload progress, versions, 30-day bin, drive inventory and SMB configuration | Field validation with host-managed mounts, pooling, cloud drives and Samba | Disposable media, connection loss, denied writes and interrupted transfers |
 | [03a · Data protection](docs/core-audit.md#03a-data-protection) | Encrypted backup, verification, restore wizard and bulk-change checks | External mounts need separate backup and app snapshots must be current | Off-site restore, Btrfs and complete clean-host recovery |
 | [04 · Apps and administration](docs/core-audit.md#04-apps-and-administration) | Docker apps, updates, rollback, logs, phone commands and alerts | **Field validation** for the supported catalog and controls | Two servers, actual push delivery, reboot and interrupted commands |
 | [04a · Personal cloud](docs/core-audit.md#04a-personal-cloud) | Photos, camera uploads, private file links, phone inbox and text | Two-way sync is a host command. No dashboard folder selection or general device-to-device send | Physical camera resume, conflicts, deletion and revocation |
@@ -26,8 +26,8 @@
 
 The [backup test defect](docs/core-audit.md#backup-test-finding) is fixed. Real-world testing remains deferred.
 
-1. **Files and storage (03).** Make drive setup and sharing clearer, including host steps, permissions and recovery after interrupted transfers.
-2. **Protection and sync (03a and 04a).** Show snapshot age and backup coverage, then finish folder selection and sync controls.
+1. **Data protection (03a).** Show snapshot age, which folders are covered and how to restore them.
+2. **Personal cloud (04a).** Finish folder selection and sync controls after backup coverage is clear.
 3. **Deferred field trials (01–07).** Run the [Home trials](docs/home.md#deferred-acceptance-sessions), then use disposable disks, two hosts and physical phones for the remaining checks. Keep 07 open until release checks pass.
 
 ## The experience comes first

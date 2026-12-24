@@ -182,3 +182,60 @@ def test_home_widget_order_and_widths_survive_restart(client, tmp_path):
         assert restarted.get("/api/v1/home").json["prefs"] == dict(widgets=widgets, motion=True)
     finally:
         app.extensions["compute"].db.close()
+
+
+def test_upload_space_and_interruption(client, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    assert client.upload(b"first", 5).status_code == 200
+    monkeypatch.setattr(server.psutil, "disk_usage", lambda path: SimpleNamespace(free=6))
+    result = client.upload(b"second", 6)
+    assert result.status_code == 409 and "free space" in result.json["error"]
+    assert client.upload(b"x", "wrong").status_code == 400
+    assert client.upload(b"", 1).status_code == 400
+    assert (tmp_path / "Library" / "f").read_bytes() == b"first"
+    assert not list((tmp_path / "Library").glob(".harbor-*"))
+    assert not client.get("/api/v1/files?view=versions").json
+
+
+def test_missing_mount_before_upload_commit(client, tmp_path, monkeypatch):
+    from flask import abort
+    from werkzeug.datastructures import FileStorage
+    from harbor.storage import Library
+
+    assert client.upload(b"first", 5).status_code == 200
+    save = FileStorage.save
+
+    def disconnected(library):
+        abort(503, "Storage mount missing.")
+
+    def interrupt(file, destination):
+        save(file, destination)
+        monkeypatch.setattr(Library, "check", disconnected)
+
+    monkeypatch.setattr(FileStorage, "save", interrupt)
+    assert client.upload(b"replacement", 11).status_code == 503
+    assert (tmp_path / "Library" / "f").read_bytes() == b"first"
+    assert not list((tmp_path / "Library").glob(".harbor-*"))
+    assert not list((tmp_path / ".harbor-history").iterdir())
+
+
+def test_failed_share_keeps_previous_config(client, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    assert client.file("mkdir", "Docs").status_code == 200
+    assert client.file("share", "Docs").status_code == 200
+    previous = (tmp_path / "samba.conf").read_bytes()
+    replace = Path.replace
+
+    def deny_config(path, target):
+        if path.name == "samba.tmp":
+            raise PermissionError()
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", deny_config)
+    result = client.file("share", "Docs")
+    assert result.status_code == 403
+    assert client.get("/api/v1/home").json["shares"] == ["Docs"]
+    assert (tmp_path / "samba.conf").read_bytes() == previous
+    assert client.file("trash", "Docs").status_code == 409

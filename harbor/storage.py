@@ -266,17 +266,19 @@ class Library:
         if op == "share":
             if not p.is_dir() or not re.fullmatch(r"[A-Za-z0-9 _.-]+", rel):
                 abort(400, "Choose a top-level folder with a simple name.")
-            if rel in state["shares"]:
-                state["shares"].remove(rel)
+            shares = list(state["shares"])
+            if rel in shares:
+                shares.remove(rel)
             else:
-                state["shares"].append(rel)
+                shares.append(rel)
             config = "".join(
                 f"[Harbor-{name}]\npath = {self.root / name}\nread only = yes\nguest ok = no\nvalid users = harbor\nwide links = no\n\n"
-                for name in state["shares"]
+                for name in shares
             )
             tmp = self.base / "samba.tmp"
             tmp.write_text(config, encoding="utf8")
             tmp.replace(self.base / "samba.conf")
+            state["shares"] = shares
             return "SMB configuration updated for " + rel
         if op == "upload":
             if p.exists() and (not p.is_file() or data.get("replace") != "yes"):
@@ -284,14 +286,26 @@ class Library:
                     409,
                     "Name already used. Enable versioned replacement or rename your file.",
                 )
+            if not p.parent.is_dir():
+                abort(409, "Upload folder unavailable. Choose another folder.")
+            try:
+                expected = int(data.get("size", -1))
+            except (ValueError, TypeError):
+                abort(400, "Invalid upload size.")
+            if expected < 0 or "file" not in files:
+                abort(400, "Select a file with a valid size.")
+            required = expected + (p.stat().st_size if p.exists() else 0)
+            if required > psutil.disk_usage(str(p.parent)).free:
+                abort(409, "Not enough free space for the upload and any previous version.")
             with tempfile.NamedTemporaryFile(
                 dir=p.parent, prefix=".harbor-", delete=False
             ) as out:
                 tmp = Path(out.name)
             try:
                 files["file"].save(tmp)
-                if tmp.stat().st_size != int(data.get("size", -1)):
+                if tmp.stat().st_size != expected:
                     abort(400, "Incomplete upload.")
+                self.check()
                 if p.exists():
                     self.remember(p, "versions")
                 self.check()
@@ -320,6 +334,7 @@ class Library:
                     if p.is_dir():
                         for child in self.items(p, True):
                             z.write(child, child.relative_to(p.parent))
+                self.check()
                 tmp.rename(dest)
             finally:
                 tmp.unlink(missing_ok=True)
@@ -349,6 +364,7 @@ class Library:
                         type=d.fstype,
                         total=usage.total,
                         used=usage.used,
+                        free=usage.free,
                     )
                 )
             except OSError:

@@ -82,6 +82,7 @@ def metrics(root):
         disk=disk.percent,
         capacity=disk.total,
         taken=disk.used,
+        free=disk.free,
         uptime=int(time.time() - psutil.boot_time()),
         temp=temp,
         services=[
@@ -200,6 +201,8 @@ def create_app(directory=None):
 
     @app.errorhandler(OSError)
     def unavailable(e):
+        if isinstance(e, PermissionError) and request.path in ("/api/v1/file", "/api/v1/files"):
+            return jsonify(error="Access denied. Check Harbor’s permissions on this folder."), 403
         return jsonify(
             error="Storage unavailable. Check free space, permissions and mounts."
         ), 503

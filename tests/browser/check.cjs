@@ -57,7 +57,7 @@ const { chromium } = require("playwright");
     await p.getByText("Recycle bin", { exact: true }).click();
     await p.getByText("Lost photo.jpg", { exact: true }).first().click();
     await p.getByText("Restore", { exact: true }).click();
-    await p.getByText("Library", { exact: true }).click();
+    await tap("Library");
     await p.getByText("Lost photo.jpg", { exact: true }).first().waitFor();
     if (process.env.TEST_SETUP_CODE) {
       const click = (name) =>
@@ -249,10 +249,27 @@ const { chromium } = require("playwright");
       await click("Shared files");
       await p.getByText("Nothing here yet").first().waitFor();
       await click("Close");
+      await p.route("**/api/v1/files?*", route => route.abort(), {times:1});
+      await click("Library");
+      await p.getByText("Cannot open this location").waitFor();
+      if (await p.locator("#file-tools [data-action=upload]").count())
+        throw Error("Unavailable folders must not offer uploads");
+      await click("Try again");
+      await p.locator("#file-sort").waitFor();
+      await click("Drives");
+      await p.getByText("Library location").waitFor();
+      await p.getByText("USB or network drive").click();
+      await click("Close");
       await click("New folder");
       await p.fill("[name=name]", "Docs");
       await click("Create");
       await p.getByText("Docs", { exact: true }).first().waitFor();
+      let resumeUpload;
+      const held = new Promise(resolve => { resumeUpload = resolve; });
+      await p.route("**/api/v1/file", async route => {
+        await held;
+        await route.continue();
+      }, {times:1});
       await click("Upload");
       await p.setInputFiles("[type=file]", {
         name: "note.txt",
@@ -260,9 +277,50 @@ const { chromium } = require("playwright");
         buffer: Buffer.from("hello harbor"),
       });
       await p.locator("dialog .primary").click();
+      await click("Activity");
+      await p.locator("#transfer progress").waitFor();
+      resumeUpload();
+      await p.getByText("Upload complete").waitFor();
+      await click("Files");
       await p.getByText("note.txt", { exact: true }).first().click();
       await click("Preview");
       await p.getByText("hello harbor").waitFor();
+      await click("Close");
+      await p.getByText("Upload complete").waitFor();
+      await click("Dismiss");
+      for (const width of [1440,768,360]) {
+        await p.setViewportSize({width,height:900});
+        await p.screenshot({path:"test-results/files"+width+".png"});
+        if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
+          throw Error("Files overflow " + width);
+      }
+      await p.selectOption("#file-sort", "size");
+      await p.locator("#results .row").filter({hasText:"note.txt"}).click();
+      await click("Move or rename");
+      await p.locator("#folder-options button").filter({hasText:"Docs"}).click();
+      await p.getByText("Save as · Library / Docs / note.txt").waitFor();
+      await click("Move");
+      await p.locator("#results .row").filter({hasText:"Docs"}).click();
+      await click("Open folder");
+      await p.locator("#results .row").filter({hasText:"note.txt"}).click();
+      await click("Move or rename");
+      await click("Up one level");
+      await click("Move");
+      await p.getByText("This folder is empty").waitFor();
+      await click("All files");
+      await click("Search this folder");
+      await p.fill("[name=q]", "note");
+      await click("Find");
+      await p.getByText("1 item including subfolders").waitFor();
+      await click("note");
+      await p.getByText("Docs", {exact:true}).first().click();
+      await click("Create ZIP");
+      await p.locator("dialog .primary").click();
+      await p.getByText("Docs.zip",{exact:true}).waitFor();
+      await click("Versions");
+      await p.getByText("No previous versions yet").waitFor();
+      await click("Library");
+      await p.getByText("Docs",{exact:true}).first().click();
       await click("Close");
       await p.getByText("note.txt", { exact: true }).first().click();
       await click("Move to recycle bin");

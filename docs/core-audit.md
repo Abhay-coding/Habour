@@ -2,7 +2,7 @@
 
 [Roadmap](../ROADMAP.md#core-product-first) · [Acceptance criteria](../ROADMAP.md#build-order) · [Audited commit f887762](https://github.com/Abhay-coding/Habour/tree/f887762) · 24 December 2026
 
-**After the v0.2.35 audit**, the backup fixture was corrected and the software for 01 and 02 was completed. 01, 02, 04 and 06 await field validation. 05 is accepted for its defined scope. 03, 03a, 04a and 07 still need development and testing. No new autonomy work is scheduled.
+**After the v0.2.35 audit**, the backup fixture was corrected and the software for 01–03 was completed within the scope below. 01, 02, 03, 04 and 06 await field validation. 05 is accepted for its defined scope. 03a, 04a and 07 still need development and testing. No new autonomy work is scheduled.
 
 The audit compared the roadmap with the implementation, automated checks and published artifacts. A browser at phone width tests the web layout. A mobile bundle export checks packaging of JavaScript. Neither demonstrates a signed app on a physical phone. The field trials below remain deferred.
 
@@ -55,7 +55,11 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 **Implemented.** [Library](../harbor/storage.py) and [file controls](../harbor/static/actions.js) cover browsing, search, preview, upload, download, moves, ZIP creation, optional versions, a 30-day recycle bin and read-only SMB configuration. Disk and partition inventory, health reporting and missing-mount checks exist. [Recycle tests](../tests/test_recycle.py) cover retention, recovery and unsafe paths.
 
-**Partial.** The [Linux helper](../scripts/harbor-storage.py) mounts existing host entries, pools mounted branches and uses configured rclone remotes. USB, network and cloud setup still depend on the host. Partition visibility does not provide a partition editor. Samba needs an authenticated account, inclusion of the generated configuration and a reload. Ordinary uploads are single requests limited to 1 GiB including overhead. The camera upload path is separate. Long file operations lack a general persistent transfer queue with progress in Activity.
+**Core 03 follow-up.** The [Files walkthrough](files.md) covers the new [file browser](../harbor/static/files.js), capacity display, sorting, breadcrumbs, folder picker, upload progress in Files and Activity, and recovery after a failed folder request. [Browser tests](../tests/browser/check.cjs) exercise these workflows with temporary data, including holding an upload during navigation and retrying a failed listing. [Server tests](../tests/test_server.py) cover space for versioned uploads, incomplete data, simulated mount loss before commit and denied configuration writes.
+
+**Verification for 03.** All 25 focused server, recycle bin and cloud cases passed. The Windows regression run excluding the two live integration files had 615 passes and five environment skips. One FFmpeg transcode was still running at its deadline and passed on an isolated rerun. Chrome flows passed, including layout checks at 360, 768 and 1440 px.
+
+**Supported scope.** The [Linux helper](../scripts/harbor-storage.py) mounts existing host entries, pools mounted branches and uses configured rclone remotes. USB, network and cloud setup still depend on the host. Partition visibility does not provide a partition editor. Samba needs an authenticated account, inclusion of the generated configuration and a reload. Ordinary uploads are single requests limited to 1 GiB including overhead. The camera upload path is separate. Upload progress lasts for the current tab. Resuming after interruption and a persistent queue for other operations remain follow-up improvements.
 
 **Acceptance trial.** Use disposable USB and pooled disks, SMART, SMB, a network mount and a cloud remote. Interrupt a write, deny access, fill the disk and disconnect a mount. Verify content and destination after recovery, no fallback writes to the underlying folder, and loss of access after removing a share.
 

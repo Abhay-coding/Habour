@@ -27,7 +27,7 @@ Keep the launcher open and the computer awake. If you close the browser, choose 
 
 | When you want to… | Open | What you'll find |
 | --- | --- | --- |
-| Find a photo or share a folder | [Files](docs/cloud.md) | Albums, sharing controls and backups |
+| Find a photo or share a folder | [Files](docs/files.md) | Uploads, recovery, drives and [photo backups](docs/cloud.md) |
 | Check on a slow laptop | [Activity](docs/compute.md) | What's using resources and which tasks can wait |
 | Run your own apps | [Apps](docs/apps.md) | Install and manage apps with Docker |
 | See why an app restarted | [Activity → Repairs](docs/autonomy.md) | What Harbor tried, what recovered and what needs your attention |
