@@ -1,5 +1,11 @@
 # Apps and administration
 
+## Review an app before installing
+
+In **Apps**, select **Review install** or **Import Compose**. Choose a project name, edit the configuration and select **Review changes**. Check the server, images, ports, volume paths and CPU and memory limits. The summary shows environment keys only. Treat the editor and exported YAML as sensitive.
+
+Harbor checks port availability without starting containers. **Edit configuration** keeps your draft. Updates flag volumes that will be detached. The final action checks ports again and can still fail if the host changed. Check the app’s update report before retrying a failed deployment.
+
 ## Enable the integrations
 
 Update the Python dependencies with `python -m pip install -r requirements.txt`. An existing systemd deployment needs the updated files from `deploy/install.sh`. Restart Harbor after updating. The demo uses simulated installs. Sign in as the owner for the live catalog.

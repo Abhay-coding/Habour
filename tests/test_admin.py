@@ -40,6 +40,20 @@ def phone(client, monkeypatch):
     return p
 
 
+def test_review_is_private_and_read_only(client, phone, tmp_path):
+    data = dict(name="demo", compose="services: {web: {image: 'nginx:1', environment: {KEY: secret}}}")
+    assert manage(phone, "review", **data).status_code == 403
+    response = manage(client, "review", **data)
+    assert response.json["services"][0]["variables"] == ["KEY"]
+    assert b"secret" not in response.data
+    assert not (tmp_path / "projects" / "demo").exists()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        data["compose"] = f"services:\n  web:\n    image: nginx:1\n    ports: ['{sock.getsockname()[1]}:80']"
+        assert manage(client, "review", **data).status_code == 409
+
+
 def test_phone_scope(client, phone, monkeypatch):
     engine = client.application.extensions["engine"]
     summary = phone.get("/api/v1/manage").json

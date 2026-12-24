@@ -110,6 +110,14 @@ const { chromium } = require("playwright");
       }
       await click("Review install");
       await p.locator("textarea").waitFor();
+      const originalYaml = await p.locator("textarea").inputValue();
+      await p.fill("textarea", "services:\n  demo:\n    image: alpine:3.22\n    environment:\n      TOKEN: private-value");
+      await click("Review changes");
+      await p.getByText("Environment keys · TOKEN").waitFor();
+      if ((await p.locator("dialog").innerText()).includes("private-value")) throw Error("Secret in review");
+      await click("Edit configuration");
+      if (!(await p.locator("textarea").inputValue()).includes("private-value")) throw Error("Lost draft");
+      await p.fill("textarea", originalYaml);
       await click("Close");
       await click("Add source");
       await p.fill("[name=name]", "sample");

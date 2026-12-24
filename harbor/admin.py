@@ -223,6 +223,8 @@ def register(app, base, state, guard, identity, token, save, library):
                 "autonomy",
             ):
                 abort(403)
+            if op == "review":
+                return jsonify(engine.review(d))
             if op not in ("logs", "export"):
                 user, until = tickets.pop(d.get("ticket"), (None, 0))
                 if user != token() or until < time.time():

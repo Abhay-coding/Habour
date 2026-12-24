@@ -180,7 +180,28 @@ async function runAdmin(data) {
     throw e;
   }
 }
-async function manage(key) {
+function appReview(plan, proposal, host, back) {
+  const updating = proposal.op === "update";
+  const services = plan.services.map(s =>
+    '<div class="card"><b>' + esc(s.name) + '</b><p>' + esc(s.image) + '</p>' +
+    '<small>Local ports · ' + esc(s.ports.join(", ") || "None") + '</small><p>Storage · ' +
+    esc(s.mounts.join(", ") || "No persistent volumes") + '</p><small>CPU · ' +
+    esc(s.cpu ?? "No limit") + " / Memory · " + esc(s.memory ?? "No limit") + "</small>" +
+    (s.variables.length ? "<p>Environment keys · " + esc(s.variables.join(", ")) + "</p>" : "") + "</div>"
+  ).join("");
+  dialog("Review " + proposal.name, '<div class="drive-panel"><b>Server · ' + esc(m.host) +
+    '</b><small>Ports are local to this server. Only use images you trust.</small>' + services +
+    (plan.removed.length ? '<p role="alert">Volumes no longer attached · ' + esc(plan.removed.join(", ")) + "</p>" : "") +
+    (updating ? "<p>The app will stop for a backup. Harbor checks the replacement and attempts rollback if startup fails.</p>" : "") +
+    '</div><button type="button" class="outline" id="edit-proposal">Edit configuration</button>',
+    updating ? "Back up & update" : "Install app", () => {
+      if (host !== panel.host) throw Error("Server changed. Refresh Apps.");
+      return runAdmin(proposal);
+    });
+  $("#edit-proposal").onclick = back;
+}
+
+async function manage(key, draft) {
   const [op, index, extra] = key.split("/");
   if (op === "refresh") return loadManager();
   if (op === "project") return project(index);
@@ -198,7 +219,7 @@ async function manage(key) {
   const p = panel.projects[index];
   const post = (data) => api("manage", { ...data, host: panel.host });
   if (["install", "update", "export", "import", "source"].includes(op)) {
-    let value =
+    let value = draft ? draft.compose :
       op === "install"
         ? panel.catalog[index]
         : op === "update" || op === "export"
@@ -233,7 +254,7 @@ async function manage(key) {
             "name",
             source ? "Catalog name" : "Project name",
             "text",
-            op === "install" ? index : "",
+            draft?.name ?? (op === "install" ? index : ""),
           )) +
         '<label>Compose YAML<textarea rows="12" required name="compose" spellcheck="false" placeholder="services:">' +
         esc(value) +
@@ -242,13 +263,15 @@ async function manage(key) {
         (updating
           ? "<p>Harbor stops the app, backs up its data and checks the replacement for 15 seconds after startup. If checks fail, Harbor removes the replacement and attempts to restart the previous services.</p>"
           : ""),
-      source ? "Save source" : updating ? "Back up & update" : "Install app",
-      (d) =>
-        runAdmin({
-          ...d,
-          name: updating ? p.name : d.name,
-          op: source ? "source" : updating ? "update" : "install",
-        }),
+      source ? "Save source" : "Review changes",
+      async d => {
+        if (source) return runAdmin({...d, op:"source"});
+        const form = modal.querySelector("form"), host = panel.host;
+        const proposal = {...d, name: updating ? p.name : d.name, op: updating ? "update" : "install"};
+        const plan = await post({...proposal, op:"review", update:updating});
+        if (modal.open && form.isConnected && panel.host === host)
+          appReview(plan, proposal, host, () => manage(key, proposal));
+      },
     );
   }
   if (["backup", "restore", "uninstall"].includes(op))

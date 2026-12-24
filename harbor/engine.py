@@ -334,6 +334,25 @@ class Engine:
             if self.check_services(folder, doc["services"]) != first:
                 abort(502, "A service restarted during update verification.")
 
+    def review(self, data):
+        """Check the proposed layout without creating a project or calling Docker."""
+        name = slug(data.get("name"))
+        current = self.active(name)
+        if bool(current) != (data.get("update") is True):
+            abort(409, "Project changed or name already used. Refresh Apps.")
+        previous = json.loads((current / "compose.json").read_text()) if current else None
+        doc = parse(data.get("compose"))
+        preflight(doc, previous)
+        return dict(
+            removed=sorted(set(previous["volumes"]) - set(doc["volumes"])) if previous else [],
+            services=[
+                dict(name=key, image=service["image"], ports=service.get("ports", []),
+                     mounts=service.get("volumes", []), cpu=service.get("cpus"),
+                     memory=service.get("mem_limit"), variables=sorted(service.get("environment", {})))
+                for key, service in doc["services"].items()
+            ],
+        )
+
     def deploy(self, name, op, data):
         path = self.root / name
         path.mkdir(exist_ok=True)

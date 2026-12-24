@@ -77,6 +77,8 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 **Scope limits.** Custom sources are pasted templates. The supported Compose subset and existing-container ownership limits are documented in [Apps](apps.md). Terminal access runs individual commands. Host power requires explicit Linux integration. Official running PostgreSQL services get SQL exports. Other databases need their own consistency checks. Docker tests passed for the two shipped examples. [Admin tests](../tests/test_admin.py) cover port conflicts, permissions and simulated power request replay.
 
+**Review before deployment.** The owner can check installs and updates without touching Docker. Automated tests cover occupied ports, restricted phone access, draft editing and omission of environment values from the review.
+
 **Acceptance trial.** Use two servers and prove only the selected host receives a command. Verify alerts for low space and failed apps, deep links, denial of notifications, quiet hours, lock-screen privacy, widget freshness and biometrics with passcode fallback. Drop the connection during a command, confirm no replay, and verify a deliberate test-host reboot by reconnecting and checking uptime.
 
 ## 04a Personal cloud
