@@ -8,7 +8,9 @@
     <link rel="stylesheet" href="/static/style.css" />
     <script defer src="/static/lucide.min.js"></script>
     <script defer src="/static/landscape.js"></script>
+    <link rel="stylesheet" href="/static/home.css" />
     <script defer src="/static/app.js"></script>
+    <script defer src="/static/home.js"></script>
     <script defer src="/static/manage.js"></script>
     <script defer src="/static/compute.js"></script>
     <script defer src="/static/autonomy.js"></script>
@@ -19,12 +21,13 @@
   </head>
   <body>
     <script defer src="/static/actions.js"></script>
-    <aside></aside>
+    <a class="skip-link" href="#page">Skip to content</a>
+    <aside aria-label="Navigation"></aside>
     <main>
       <header></header>
-      <section id="page">Connecting to Harbor…</section>
+      <section id="page" tabindex="-1">Connecting to Harbor…</section>
     </main>
-    <dialog></dialog>
+    <dialog aria-labelledby="dialog-title"></dialog>
     <div id="toast" role="status"></div>
   </body>
 </html>

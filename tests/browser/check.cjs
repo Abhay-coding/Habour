@@ -27,6 +27,32 @@ const { chromium } = require("playwright");
           throw Error(label + width);
       }
     }
+    const tap = name => p.getByRole("button", { name, exact:true }).first().click();
+    await tap("Try the demo");
+    await p.locator('[data-action="tourShare"]').click();
+    await tap("Share via SMB");
+    await tap("Confirm");
+    await tap("Try the demo");
+    await p.locator('[data-action="tourPlace"]').click();
+    await p.locator('[data-action="tourWorker"]').click();
+    await tap("View activity");
+    await p.getByText(/Video assigned to Cedar/).first().waitFor();
+    await p.locator("aside").getByText("Home", {exact:true}).click();
+    await tap("Try the demo");
+    await tap("Try camera uploads Copy a sample photo over Wi-Fi");
+    await tap("Try upload");
+    await p.getByText("Morning light.jpg", {exact:true}).waitFor();
+    await tap("Try the demo");
+    await p.locator('[data-action="queue"]').click();
+    await p.getByText(/Atlas is streaming/).waitFor();
+    await tap("Test scenarios");
+    await tap("Offline");
+    await p.getByText(/Unreachable/).waitFor();
+    await tap("Change scenario");
+    await tap("Full disk");
+    await p.getByText("Disk nearly full").waitFor();
+    await tap("Change scenario");
+    await tap("Healthy");
     await p.locator('[data-action="Files"]').first().click();
     await p.getByText("Recycle bin", { exact: true }).click();
     await p.getByText("Lost photo.jpg", { exact: true }).first().click();
@@ -43,6 +69,35 @@ const { chromium } = require("playwright");
       await p.fill("[name=password]", "test-only-password");
       await click("Create owner");
       await click("Saved");
+      await click("Customize");
+      await click("Move Storage up");
+      await click("Move Storage up");
+      await p.selectOption("#widget-disk", "full");
+      await p.selectOption("#widget-ram", "hidden");
+      await p.getByLabel("Animated wallpaper").check();
+      for (const width of [360,768,1440]) {
+        await p.setViewportSize({width,height:900});
+        await p.screenshot({path:"test-results/layout"+width+".png"});
+        if (await p.locator("dialog").evaluate(d => d.scrollWidth > d.clientWidth))
+          throw Error("Layout editor overflow");
+      }
+      await click("Save changes");
+      await p.locator(".tile-full").waitFor();
+      await p.emulateMedia({reducedMotion:"reduce"});
+      await p.reload();
+      await p.locator(".hero canvas").waitFor();
+      const labels = await p.locator(".metric .label").allTextContents();
+      if (labels.join(",") !== "Storage,CPU usage") throw Error("Lost home layout " + labels);
+      if (await p.locator(".hero canvas").evaluate(c => getComputedStyle(c).animationName !== "none"))
+        throw Error("Wallpaper moved under reduced motion");
+      await p.keyboard.press("Control+k");
+      await p.locator("#term").fill("upload");
+      await p.locator('dialog [data-action="upload"]').waitFor();
+      await p.keyboard.press("Escape");
+      await click("Customize");
+      await click("Reset layout");
+      await click("Save changes");
+      await p.locator(".metric").nth(2).waitFor();
       await click("Apps");
       await p.getByText("App catalog").waitFor();
       await p.waitForTimeout(5100);

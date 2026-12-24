@@ -468,6 +468,20 @@ def create_app(directory=None):
                 app.extensions["clips"].pop(str(data.get("id")), None)
                 save("Phone access revoked")
             elif action == "prefs":
+                widgets = data.get("widgets")
+                if "widgets" in data and (
+                    not isinstance(widgets, list)
+                    or len(widgets) != 3
+                    or not all(
+                        isinstance(item, dict)
+                        and set(item) == {"key", "size"}
+                        and item["key"] in ("cpu", "ram", "disk")
+                        and item["size"] in ("standard", "wide", "full", "hidden")
+                        for item in widgets
+                    )
+                    or len({item["key"] for item in widgets}) != 3
+                ):
+                    abort(400, "Choose each dashboard widget once.")
                 state["prefs"] = {
                     k: v
                     for k, v in data.items()
@@ -483,6 +497,9 @@ def create_app(directory=None):
                     )
                     and isinstance(v, (bool, str))
                 }
+                if widgets is not None:
+                    state["prefs"]["widgets"] = widgets
+                    state["prefs"].pop("wide", None)
                 save()
             elif action == "apps":
                 apps = data.get("apps")
@@ -525,6 +542,16 @@ def create_app(directory=None):
                     backup=backup_status(base),
                     server_id=state["server_id"],
                 )
+                if result["role"] in ("owner", "trusted", "operator") and app.extensions["engine"].enabled:
+                    snapshot = app.extensions.get("app_health")
+                    if not snapshot or not 0 <= time.time() - snapshot["at"] <= 180:
+                        result["services"].append(dict(name="App health", status="Awaiting check"))
+                    elif not snapshot["online"]:
+                        result["services"].append(dict(name="Docker", status="Unavailable"))
+                    else:
+                        result["services"].extend(
+                            dict(name=name, status="Needs attention") for name in snapshot["issues"]
+                        )
                 if result["role"] in ("owner", "trusted"):
                     pilot = app.extensions["autonomy"]
                     result["attention"] = dict(

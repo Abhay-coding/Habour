@@ -80,7 +80,7 @@ async function memberHome() {
     esc(account.role) +
     '</p><p id="health">' +
     esc(health()) +
-    '</p><div class="grid">' +
+    '</p><div class="grid dashboard-grid">' +
     metrics() +
     '</div><div id="services"></div>';
   icons();

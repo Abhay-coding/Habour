@@ -4,7 +4,98 @@
 
 **Starting assumptions** — A web dashboard and dedicated Android and iOS apps share a versioned API. Start on the local network with one always-on Linux server running Docker Compose, one backend and a persistent job queue. The phone can manage multiple independent servers before they share compute.
 
+## Core product first
+
+**Autonomy development is paused after milestone 27.** The nine core milestones below are a separate checklist. **01 and 02 are implemented and ready for field trials.** Across all nine milestones, one is accepted, four await field validation and four have remaining development work. A release is a preview until the release checks pass.
+
+[Home walkthrough and trial plan](docs/home.md) · [Full audit and test evidence](docs/core-audit.md) · [Original acceptance criteria](#build-order) · [Autonomy history](#autonomy-roadmap)
+
+| Core milestone | What works today | Remaining work | Test needed for acceptance |
+| --- | --- | --- | --- |
+| [01 · Design](docs/core-audit.md#01-design) | Guided demo, sample sharing, camera copy, restore, job placement and phone triage | Confirm target inventory and run the reference comparison | First-time users, accessibility and timed phone triage |
+| [02 · Live Home](docs/core-audit.md#02-live-home) | Setup, recovery, live status, resizable and sortable charts, search, themes and phone pairing | Field validation | Host reboot, OS reduced motion and two physical phones with one host offline |
+| [03 · Files and storage](docs/core-audit.md#03-files-and-storage) | Files, versions, 30-day bin, disk inventory and SMB configuration | Mounts, pooling, cloud drives and Samba reload require host setup | Disposable media, connection loss, denied writes and interrupted transfers |
+| [03a · Data protection](docs/core-audit.md#03a-data-protection) | Encrypted backup, verification, restore wizard and bulk-change checks | External mounts need separate backup and app snapshots must be current | Off-site restore, Btrfs and complete clean-host recovery |
+| [04 · Apps and administration](docs/core-audit.md#04-apps-and-administration) | Docker apps, updates, rollback, logs, phone commands and alerts | **Field validation** for the supported catalog and controls | Two servers, actual push delivery, reboot and interrupted commands |
+| [04a · Personal cloud](docs/core-audit.md#04a-personal-cloud) | Photos, camera uploads, private file links, phone inbox and text | Two-way sync is a host command. No dashboard folder selection or general device-to-device send | Physical camera resume, conflicts, deletion and revocation |
+| [05 · Adaptive compute](docs/core-audit.md#05-adaptive-compute) | **Accepted** for playback, scheduling, forecasts and approved recovery | Maintain regression coverage | Retest on target hardware under 07 |
+| [06 · Trusted workers](docs/core-audit.md#06-trusted-workers) | Approved video handoff, placement history and fallback | **Field validation** for video workers. Separate GPU enrollment remains outside this implementation | Two computers, wake, disconnect, revoke and late results |
+| [07 · Release](docs/core-audit.md#07-release) | Preview EXE, recovery mechanisms, household roles and monitoring | Close reference gaps, package Linux updates and prepare native distribution | Full restore, restricted remote access and hardware acceptance |
+
+### Next work, in order
+
+The [backup test defect](docs/core-audit.md#backup-test-finding) is fixed. Real-world testing remains deferred.
+
+1. **Files and storage (03).** Make drive setup and sharing clearer, including host steps, permissions and recovery after interrupted transfers.
+2. **Protection and sync (03a and 04a).** Show snapshot age and backup coverage, then finish folder selection and sync controls.
+3. **Deferred field trials (01–07).** Run the [Home trials](docs/home.md#deferred-acceptance-sessions), then use disposable disks, two hosts and physical phones for the remaining checks. Keep 07 open until release checks pass.
+
+## The experience comes first
+
+**Home · Apps · Files · Devices · Activity** stay in the same order across web layouts. The native phone companion opens on paired servers for quick checks. Settings live under the profile. Search spans apps, files and actions within the user's permissions.
+
+- **Home** offers a minimal view and a desktop layout with resizable widgets, themes and optional dynamic wallpapers. Put pinned apps and recent files first. Show one quiet status line when healthy. When something needs attention, name the impact and offer a specific next action.
+- **Navigation** defaults to beginner mode. Advanced mode reveals detailed controls without changing permissions. Use one searchable command palette, live resource charts, an interactive map of devices and workloads, and a unified notification center in Activity.
+- **Apps and Files** show the destination, space required and permissions before changes. Long operations continue in Activity after navigation. Explain what survives an uninstall. Offer undo where possible.
+- **Devices and Activity** answer “Where is this running?” and “Why?” Show live or last-seen status, a plain-language reason and controls to pause, pin or change the policy.
+- **Visual standard** — Share typography, spacing, icons and light/dark colors across web and mobile. Use brief transitions to show what changed. Pair status colors with words. Support keyboard navigation, visible focus, reduced motion, static backgrounds and screen readers.
+
+## Mobile app · Check and control
+
+- **01 · Prototype** — Open Home to all paired servers, with problems first. Tap a server for uptime, CPU, RAM, GPU and temperature where available, free space, last verified backup and service health. Test whether someone can identify the affected server and failing app within 10 seconds.
+- **02–03 · Monitor** — Pair via a short-lived, single-use QR code. Store credentials in secure device storage and allow revocation per phone. Show last successful check, pull to refresh and label unreachable servers separately from confirmed failures. Test with two server instances and one disconnected.
+- **04 · Control and alerts** — Send opt-in push alerts for failed apps and low disk space. Tap through to the correct server, inspect logs, start, stop or restart an app, or reboot the host. Confirm disruptive actions by server and target, require reauthentication for reboot and verify recovery. Disable offline commands and never replay them on reconnect.
+- **04 · Quick checks** — Add named server profiles, biometric unlock with device passcode fallback, home-screen widgets with freshness timestamps and interactive notifications to acknowledge or open an incident. Keep sensitive details off the lock screen. Let the owner pause background work or suspend sharing in an emergency.
+- **05–07 · Away from home** — Show live upload and download progress, job controls and quiet hours. Offer private remote access and an independent heartbeat monitor for outage alerts. Test on physical Android and iOS devices over Wi-Fi and cellular, including revoked access, denied notifications and connection loss mid-command. Verify that a retry cannot trigger a second reboot.
+- **After 07 · Smartwatch** — Start with health summaries and alert acknowledgement. Verify stale readings are labeled and dismissing an alert leaves the service unchanged.
+
+## Build order
+
+These are the original delivery targets. Check a row only after its acceptance criteria are evidenced. See the [audit](docs/core-audit.md) for current results and the [development guide](docs/development.md) for test commands.
+
+| Done | Milestone | Deliver | Pass when |
+|---|---|---|---|
+| [ ] | 01 · Design prototype | Inventory hardware and priority apps. Map CasaOS workflows. Prototype setup, both Home layouts, app install, photo backup, file sharing, restore and job placement. | At 360, 768 and 1440 px, a first-time tester can open an app, share a folder, find a lost photo and explain a queued job without coaching. Test a full disk and an offline device. |
+| [ ] | 02 · Live Home | Linux installer, owner setup and recovery, sessions, permission checks, metrics, shortcuts, both Home layouts, themes, live charts, command palette, experience modes and unified Activity. | Reboot preserves widget sizes and settings. Reduced motion stops wallpaper animation. A disconnected host shows stale data. Signed-out requests cannot read private data or change the host. |
+| [ ] | 03 · Files and storage | Disk health, partitions, mounts, USB, pooling, network and cloud drives. Browse, search, preview, upload, download, move, archive, share via SMB, trash and version history. | Use disposable disks. Verify denied access, interrupted transfers and missing mounts. Never silently write to the underlying directory. |
+| [ ] | 03a · Data protection | Schedule backups to independent storage. Add retention, snapshots where supported, one-click restore with preview, encrypted off-site copies, automatic verification, suspicious file-change alerts and a disaster recovery wizard. | Detect a corrupt copy and simulated mass changes. Restore an older version and recover files and settings on a clean host using a separately stored recovery key. Compare hashes. |
+| [ ] | 04 · Apps and administration | Catalog and custom sources, one-click installs, Compose import/export, existing containers, ports, volumes, environment, limits, logs, terminal, updates, restart, uninstall and host power controls. | Install a media app and a multi-container app. Detect a port conflict, recover from a failed update and restore app data from backup. Confirm mobile controls affect only the selected server. |
+| [ ] | 04a · Personal cloud | Deliver the photo library, camera backup, two-way sync, device transfers and private sharing described below. | Resume a video upload without duplicates, preserve conflicting edits, restore a deleted file and reject expired links and transfers to revoked devices. |
+| [x] | 05 · Adaptive compute | [Playback, local queue, forecasts and opt-in recovery](docs/compute.md) | Direct playback, remux and transcode tested with generated videos. Simulated foreground pressure pauses and resumes indexing. A disposable Docker container verified recovery and manual stop. Simulated repeated failures verified the retry limit and incident. |
+| [ ] | 06 · Trusted workers | Pair and revoke workers, set availability and power policies, distribute jobs and show placement history on the device map. | Disconnect a worker mid-job. Recover with one published result. Revoked devices receive no further work. A failed wake falls back to another eligible device or queues the job. |
+| [ ] | 07 · Release | Close CasaOS gaps, validate hardware coverage, test upgrades and rollback, private remote access and household roles. | Restore apps, permissions and files to a clean machine. Pass the workflow checklist and repeat usability tests on real phones and desktop hardware. |
+
+**Release gates.** The first usable release requires 01 through 04, including 03a and local web and phone controls. Personal cloud requires 04a. Full release requires 07. The existing 05 check covers its listed compute criteria. Physical phone and hardware trials remain open under 07.
+
+## Personal cloud and recovery
+
+- **Photos and videos** — Offer a timeline, albums and automatic one-way camera-roll uploads. Respect Wi-Fi and charging preferences. Show pending items when background work pauses. Resume on reopen and verify the original before marking it uploaded. Deleting a phone copy must leave the server copy intact.
+- **Files** — Let users select folders for two-way sync. Preserve both versions on conflicts. Flag duplicate content for review without automatic deletion. Keep version history and a recoverable trash folder. Pause propagation on suspicious bulk changes and ask the owner to review.
+- **Sharing** — Offer expiring, revocable, password-protected links with read-only access by default. Show who can reach a link on the current network. Support direct file transfer and opt-in, short-lived clipboard sharing between paired devices. Exclude clipboard contents from logs and history.
+- **Recovery** — Distinguish “uploaded” from “backed up” and “restore verified.” Automatically test sample restores and alert on missed backups. Include app-consistent database exports and persistent volumes in 04. Test recovery before enabling sync in 04a. Keep an independent copy beyond the sync service's write access.
+
+## How compute decisions work
+
+1. **Avoid work first.** For media, check client codecs, resolution and bandwidth. Prefer direct play, then remux, then transcode if needed.
+2. **Filter before ranking.** Require explicit enrollment, fresh health data, compatible architecture and accelerators, authorized data access, free memory and disk, and acceptable power and temperature. Respect user limits. Queue with a reason if no device qualifies.
+3. **Protect daily use.** Reserve resources for core services. Prioritize interactive work over batch jobs. Rank eligible workers by expected completion time including transfer cost, then energy use. Apply a cooldown to prevent repeated switches.
+4. **Keep data predictable.** Keep databases and stateful apps pinned. Dispatch only approved, retry-safe jobs such as thumbnail generation. Use expiring assignments and reject late duplicate results. Never move private data to a worker without permission.
+5. **Use idle capacity.** Enroll laptops, desktops and GPUs individually. Yield when the owner resumes work or gaming. Respect battery limits and quiet hours. Wake supported machines only with opt-in and enough queued work to justify the energy cost. Show estimates separately from measured power.
+6. **Anticipate shortages.** Use historical trends to forecast disk exhaustion and recurring CPU, GPU or memory pressure. Show insufficient history when appropriate. Test forecasts against simulated growth and stable usage.
+7. **Bound automatic recovery.** Check dependencies and mounts first. Restart only approved services with increasing delays and a retry limit. Verify health after each attempt, log the outcome and escalate persistent failures. Never restart an intentionally stopped service.
+
+> Example shown in Activity — “Photo indexing paused while the TV is streaming. It will resume when CPU usage drops.” Actions include **Resume now** and **Change priority**.
+
+## What counts as complete
+
+- **Coverage** — Pin [CasaOS v0.4.15](https://github.com/IceWhaleTech/CasaOS/releases/tag/v0.4.15) and record its installed component versions. In 01, compare the [project](https://github.com/IceWhaleTech/CasaOS), [UI](https://github.com/IceWhaleTech/CasaOS-UI), [app manager](https://github.com/IceWhaleTech/CasaOS-AppManagement) and [storage service](https://github.com/IceWhaleTech/CasaOS-LocalStorage) with a running reference. Include settings, localization, shortcuts, hardware support and failure paths. Track third-party app compatibility separately from built-in features.
+- **Evidence** — Record each workflow as `ID | reference steps and outcome | milestone | test or recording | unknown / fail / pass`. The table above is a starting scope. Full parity requires every reference workflow to pass. Review later upstream changes separately.
+- **Every screen** — Check loading, empty, success, error, offline and permission-denied states where applicable. Target WCAG 2.2 AA, 44 px touch targets, no horizontal page overflow and immediate feedback for long operations.
+- **Every change** — Run automated tests and review screenshots at all three widths. Require confirmation for irreversible actions. Keep verbose development logs free of secrets. Record the next unfinished task here.
+
 ## Autonomy roadmap
+
+**Paused after 27.** This is the implementation history. Further autonomy milestones are on hold while the core product is the priority. Existing user settings and runtime protections stay unchanged.
 
 The owner sets boundaries once. Harbor handles recurring work locally, checks the outcome and asks for help when an action would exceed those boundaries. Leaving the dashboard closed must never prevent automatic care.
 
@@ -39,82 +130,3 @@ The owner sets boundaries once. Harbor handles recurring work locally, checks th
 | 27 · Routine feedback · v0.2.35 | [Shorten or skip reservations after missed predictions](docs/compute.md#checking-routine-predictions) and show what Harbor observed. | Verify cooldowns, missed readings, unrelated routines, reset and recovery after a match. Extended field testing remains pending. |
 
 **Boundaries for every stage.** Live heat, battery, storage and focus protections take precedence over historical predictions. Keep personal data and raw activity on the host. Never expand worker permissions, bypass pauses, delete original files, change OS power settings or reboot the machine based on a prediction. Keep restore tests separate from live data. Use current readings alone while learning.
-
-## The experience comes first
-
-**Home · Apps · Files · Devices · Activity** stay in the same order on desktop and mobile. Settings live under the profile. Search spans apps, files and actions within the user's permissions.
-
-- **Home** offers a minimal view and a desktop layout with resizable widgets, themes and optional dynamic wallpapers. Put pinned apps and recent files first. Show one quiet status line when healthy. When something needs attention, name the impact and offer a specific next action.
-- **Navigation** defaults to beginner mode. Advanced mode reveals detailed controls without changing permissions. Use one searchable command palette, live resource charts, an interactive map of devices and workloads, and a unified notification center in Activity.
-- **Apps and Files** show the destination, space required and permissions before changes. Long operations continue in Activity after navigation. Explain what survives an uninstall. Offer undo where possible.
-- **Devices and Activity** answer “Where is this running?” and “Why?” Show live or last-seen status, a plain-language reason and controls to pause, pin or change the policy.
-- **Visual standard** — Share typography, spacing, icons and light/dark colors across web and mobile. Use brief transitions to show what changed. Pair status colors with words. Support keyboard navigation, visible focus, reduced motion, static backgrounds and screen readers.
-
-## Mobile app · Check and control
-
-- **01 · Prototype** — Open Home to all paired servers, with problems first. Tap a server for uptime, CPU, RAM, GPU and temperature where available, free space, last verified backup and service health. Test whether someone can identify the affected server and failing app within 10 seconds.
-- **02–03 · Monitor** — Pair via a short-lived, single-use QR code. Store credentials in secure device storage and allow revocation per phone. Show last successful check, pull to refresh and label unreachable servers separately from confirmed failures. Test with two server instances and one disconnected.
-- **04 · Control and alerts** — Send opt-in push alerts for failed apps and low disk space. Tap through to the correct server, inspect logs, start, stop or restart an app, or reboot the host. Confirm disruptive actions by server and target, require reauthentication for reboot and verify recovery. Disable offline commands and never replay them on reconnect.
-- **04 · Quick checks** — Add named server profiles, biometric unlock with device passcode fallback, home-screen widgets with freshness timestamps and interactive notifications to acknowledge or open an incident. Keep sensitive details off the lock screen. Let the owner pause background work or suspend sharing in an emergency.
-- **05–07 · Away from home** — Show live upload and download progress, job controls and quiet hours. Offer private remote access and an independent heartbeat monitor for outage alerts. Test on physical Android and iOS devices over Wi-Fi and cellular, including revoked access, denied notifications and connection loss mid-command. Verify that a retry cannot trigger a second reboot.
-- **After 07 · Smartwatch** — Start with health summaries and alert acknowledgement. Verify stale readings are labeled and dismissing an alert leaves the service unchanged.
-
-## Build order
-
-Complete each row with evidence before checking it off. [Implementation and test guide](README.md)
-
-**01–03 implemented in part, acceptance open.** Automated checks cover 15 backend cases on Windows and Ubuntu, browser layouts at three widths, demo restore, owner setup, drive inspection, upload, preview, reload and sign-out. Android and iOS JavaScript bundles export successfully.
-
-**04 · Implementation available, hardware checks open.** [Operations guide](docs/apps.md). Windows and Ubuntu passed 29 backend tests. Docker Desktop passed two disposable project tests with a media server, database export, failed and successful updates, verified volume restore and removal. Chrome checks cover the owner catalog. Mobile bundles and Android prebuild succeeded. Physical pairing, push delivery, widgets, biometrics and actual Linux reboot recovery still need device tests. Power dispatch was simulated. The separate 03a and 04a milestones remain open.
-
-**06 · Software implemented, hardware checks open.** [Trusted workers](docs/workers.md) support pairing, availability windows, power limits, manual video handoff and local fallback. Loopback conversion and late-result rejection are covered. Automatic ranking, per-job permission lists, worker failover and the interactive device map are implemented. A real two-machine HTTPS trial and physical wake testing remain open.
-
-**03 · Recycle bin.** Deleted files and folders expire 30 days after deletion. Upgrade grace, restoration, interrupted cleanup and separate version retention are covered by automated tests.
-
-**03a and 04a · In progress.** [Personal cloud](docs/cloud.md) adds opt-in encrypted daily recovery kits with restore checks, bulk-change detection, conflict-preserving offline folder sync, resumable camera uploads, folder albums, expiring file links, a device inbox and temporary text transfers. The local recovery wizard, opt-in Btrfs capture, duplicate review, emergency controls and scheduled mobile uploads are implemented. Btrfs and mobile background operation still require physical validation.
-
-**07 · In progress.** [Release and recovery](docs/release.md) covers household roles, private HTTPS, an independent heartbeat, hardware checks, staged upgrades and offline recovery. A clean-directory restore has been exercised with files, permissions and a disposable Docker app. Automatic and manual rollback passed in a disposable Ubuntu systemd user unit. Production service recovery, cellular access, CasaOS parity and hardware usability trials remain open.
-
-**Current verification** — 74 Windows tests passed with Docker. Ubuntu passed 73 including encrypted wizard recovery and a temporary systemd service. Chrome exercised the dashboard and restore flow at 360, 768 and 1440 pixels. Android and iOS bundles exported. Simulated mobile checks covered Wi-Fi loss, charging, resume and duplicate suppression. Apple signing requires APPLE_TEAM_ID. The worker HTTPS test used loopback.
-
-**Next verification** — Compare with a running CasaOS reference, inventory target hardware and apps, run the first-time usability trial, pair physical phones with two HTTPS hosts and test a disconnected host. Verify service startup after reboot, physical disks, SMART, Samba, cloud drives and pooling on disposable storage. NVIDIA utilization is optional and tested with simulated readings. Verified backup readings depend on 03a. 03a is a separate milestone.
-
-| Done | Milestone | Deliver | Pass when |
-|---|---|---|---|
-| [ ] | 01 · Design prototype | Inventory hardware and priority apps. Map CasaOS workflows. Prototype setup, both Home layouts, app install, photo backup, file sharing, restore and job placement. | At 360, 768 and 1440 px, a first-time tester can open an app, share a folder, find a lost photo and explain a queued job without coaching. Test a full disk and an offline device. |
-| [ ] | 02 · Live Home | Linux installer, owner setup and recovery, sessions, permission checks, metrics, shortcuts, both Home layouts, themes, live charts, command palette, experience modes and unified Activity. | Reboot preserves widget sizes and settings. Reduced motion stops wallpaper animation. A disconnected host shows stale data. Signed-out requests cannot read private data or change the host. |
-| [ ] | 03 · Files and storage | Disk health, partitions, mounts, USB, pooling, network and cloud drives. Browse, search, preview, upload, download, move, archive, share via SMB, trash and version history. | Use disposable disks. Verify denied access, interrupted transfers and missing mounts. Never silently write to the underlying directory. |
-| [ ] | 03a · Data protection | Schedule backups to independent storage. Add retention, snapshots where supported, one-click restore with preview, encrypted off-site copies, automatic verification, suspicious file-change alerts and a disaster recovery wizard. | Detect a corrupt copy and simulated mass changes. Restore an older version and recover files and settings on a clean host using a separately stored recovery key. Compare hashes. |
-| [ ] | 04 · Apps and administration | Catalog and custom sources, one-click installs, Compose import/export, existing containers, ports, volumes, environment, limits, logs, terminal, updates, restart, uninstall and host power controls. | Install a media app and a multi-container app. Detect a port conflict, recover from a failed update and restore app data from backup. Confirm mobile controls affect only the selected server. |
-| [ ] | 04a · Personal cloud | Deliver the photo library, camera backup, two-way sync, device transfers and private sharing described below. | Resume a video upload without duplicates, preserve conflicting edits, restore a deleted file and reject expired links and transfers to revoked devices. |
-| [x] | 05 · Adaptive compute | [Playback, local queue, forecasts and opt-in recovery](docs/compute.md) | Direct playback, remux and transcode tested with generated videos. Simulated foreground pressure pauses and resumes indexing. A disposable Docker container verified recovery and manual stop. Simulated repeated failures verified the retry limit and incident. |
-| [ ] | 06 · Trusted workers | Pair and revoke workers, set availability and power policies, distribute jobs and show placement history on the device map. | Disconnect a worker mid-job. Recover with one published result. Revoked devices receive no further work. A failed wake falls back to another eligible device or queues the job. |
-| [ ] | 07 · Release | Close CasaOS gaps, validate hardware coverage, test upgrades and rollback, private remote access and household roles. | Restore apps, permissions and files to a clean machine. Pass the workflow checklist and repeat usability tests on real phones and desktop hardware. |
-
-**First usable release** follows 04, including 03a, with web and mobile controls on the local network. **Personal cloud** follows 04a. **Full release** follows 07. Check off each milestone only after its mobile and web tests pass.
-
-## Personal cloud and recovery
-
-- **Photos and videos** — Offer a timeline, albums and automatic one-way camera-roll uploads. Respect Wi-Fi and charging preferences. Show pending items when background work pauses. Resume on reopen and verify the original before marking it uploaded. Deleting a phone copy must leave the server copy intact.
-- **Files** — Let users select folders for two-way sync. Preserve both versions on conflicts. Flag duplicate content for review without automatic deletion. Keep version history and a recoverable trash folder. Pause propagation on suspicious bulk changes and ask the owner to review.
-- **Sharing** — Offer expiring, revocable, password-protected links with read-only access by default. Show who can reach a link on the current network. Support direct file transfer and opt-in, short-lived clipboard sharing between paired devices. Exclude clipboard contents from logs and history.
-- **Recovery** — Distinguish “uploaded” from “backed up” and “restore verified.” Automatically test sample restores and alert on missed backups. Include app-consistent database exports and persistent volumes in 04. Test recovery before enabling sync in 04a. Keep an independent copy beyond the sync service's write access.
-
-## How compute decisions work
-
-1. **Avoid work first.** For media, check client codecs, resolution and bandwidth. Prefer direct play, then remux, then transcode if needed.
-2. **Filter before ranking.** Require explicit enrollment, fresh health data, compatible architecture and accelerators, authorized data access, free memory and disk, and acceptable power and temperature. Respect user limits. Queue with a reason if no device qualifies.
-3. **Protect daily use.** Reserve resources for core services. Prioritize interactive work over batch jobs. Rank eligible workers by expected completion time including transfer cost, then energy use. Apply a cooldown to prevent repeated switches.
-4. **Keep data predictable.** Keep databases and stateful apps pinned. Dispatch only approved, retry-safe jobs such as thumbnail generation. Use expiring assignments and reject late duplicate results. Never move private data to a worker without permission.
-5. **Use idle capacity.** Enroll laptops, desktops and GPUs individually. Yield when the owner resumes work or gaming. Respect battery limits and quiet hours. Wake supported machines only with opt-in and enough queued work to justify the energy cost. Show estimates separately from measured power.
-6. **Anticipate shortages.** Use historical trends to forecast disk exhaustion and recurring CPU, GPU or memory pressure. Show insufficient history when appropriate. Test forecasts against simulated growth and stable usage.
-7. **Bound automatic recovery.** Check dependencies and mounts first. Restart only approved services with increasing delays and a retry limit. Verify health after each attempt, log the outcome and escalate persistent failures. Never restart an intentionally stopped service.
-
-> Example shown in Activity — “Photo indexing paused while the TV is streaming. It will resume when CPU usage drops.” Actions include **Resume now** and **Change priority**.
-
-## What counts as complete
-
-- **Coverage** — Pin [CasaOS v0.4.15](https://github.com/IceWhaleTech/CasaOS/releases/tag/v0.4.15) and record its installed component versions. In 01, compare the [project](https://github.com/IceWhaleTech/CasaOS), [UI](https://github.com/IceWhaleTech/CasaOS-UI), [app manager](https://github.com/IceWhaleTech/CasaOS-AppManagement) and [storage service](https://github.com/IceWhaleTech/CasaOS-LocalStorage) with a running reference. Include settings, localization, shortcuts, hardware support and failure paths. Track third-party app compatibility separately from built-in features.
-- **Evidence** — Record each workflow as `ID | reference steps and outcome | milestone | test or recording | unknown / fail / pass`. The table above is a starting scope. Full parity requires every reference workflow to pass. Review later upstream changes separately.
-- **Every screen** — Check loading, empty, success, error, offline and permission-denied states where applicable. Target WCAG 2.2 AA, 44 px touch targets, no horizontal page overflow and immediate feedback for long operations.
-- **Every change** — Run automated tests and review screenshots at all three widths. Require confirmation for irreversible actions. Keep verbose development logs free of secrets. Record the next unfinished task here.

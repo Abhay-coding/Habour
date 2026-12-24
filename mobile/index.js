@@ -37,7 +37,7 @@ async function request(url, options) {
     clearTimeout(timer);
   }
 }
-const current = (r) => r?.m && !r.error && Date.now() - r.time < 35000;
+const { current, ordered, status } = require("./status");
 
 function Overview({ profiles, results, refresh, button }) {
   const online = profiles.filter((p) => current(results[p.id]));
@@ -118,7 +118,7 @@ function App() {
           const m = await request(p.url + "/api/v1/metrics", {
             headers: { Authorization: "Bearer " + key },
           });
-          if (m.disk < 90 && m.services.every((s) => s.status === "Online"))
+          if (status({ m, time: Date.now() }).rank === 4)
             healthy++;
           setResults((old) => ({ ...old, [p.id]: { m, time: Date.now() } }));
           observe(p, true).catch(() => {});
@@ -220,33 +220,26 @@ function App() {
             {profiles.length > 0 && (
               <Overview profiles={profiles} results={results} refresh={refresh} button={button} />
             )}
-            {[...profiles]
-              .sort(
-                (a, b) =>
-                  Number(!!results[b.id]?.error) -
-                  Number(!!results[a.id]?.error),
-              )
-              .map((p) => {
-                const { m, time, error } = results[p.id] || {};
-                const issue =
-                  error ||
-                  (!m
-                    ? "Checking…"
-                    : m.disk >= 90
-                      ? "Low disk space"
-                      : m.services.find((x) => x.status !== "Online")?.name);
+            {ordered(profiles, results).map(({ profile: p, rank, label }) => {
+                const result = results[p.id];
+                const { m, time } = result || {};
+                const stale = !current(result);
                 return (
                   <View key={p.id} style={s.card}>
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: selected === p.id }}
+                      accessibilityHint="Show or hide this server’s details and available actions"
                       onPress={() => select(selected === p.id ? null : p.id)}
                     >
-                      <Text style={issue ? s.warn : s.green}>
-                        {issue || "Online"}
-                        {m?.attention?.paused ? " · Automation paused" : ""}
-                        {m?.attention?.pending ? " · " + m.attention.pending + " waiting" : ""}
+                      <Text style={rank === 4 ? s.green : s.warn}>
+                        {label}
+                        {!stale && m?.attention?.paused ? " · Automation paused" : ""}
+                        {!stale && m?.attention?.pending ? " · " + m.attention.pending + " waiting" : ""}
                       </Text>
                       <Text style={s.title}>{p.name || m?.host || p.url}</Text>
-                      <Text style={s.text}>{p.url}</Text>
+                      <Text style={s.address} numberOfLines={1}>{p.url}</Text>
+                      {stale && m && <Text style={s.warn}>Saved readings · Controls unavailable</Text>}
                       {m && (
                         <>
                           <Text style={s.text}>
@@ -291,14 +284,14 @@ function App() {
                           button={button}
                           text={s.text}
                           offline={
-                            !!error || !time || Date.now() - time > 35000
+                            stale
                           }
                         />
                         <Controls
                           key={"controls-" + p.id}
                           profile={p}
                           metric={m}
-                          stale={!!error || !time || Date.now() - time > 35000}
+                          stale={stale}
                           focus={focus}
                           save={(next) =>
                             save(
@@ -366,7 +359,8 @@ const s = StyleSheet.create({
   title: { fontSize: 28, fontWeight: "700", color: "#fff" },
   text: { color: "#c4cdcf", marginVertical: 8, fontSize: 16 },
   green: { color: "#6ce2bb", fontWeight: "700" },
-  warn: { color: "#ffd595" },
+  address: { fontSize: 14, marginVertical: 6, color: "#a3b0b7" },
+  warn: { color: "#ffd595", fontWeight: "600" },
   card: {
     backgroundColor: "#191e21",
     padding: 20,

@@ -126,7 +126,7 @@ function preview() {
   scene = "";
   path = view = query = "";
   account = {
-    name: "Abhay",
+    name: "Guest",
     apps: samples.map((name) => ({ name })),
     prefs: JSON.parse(localStorage.demoPrefs || "{}"),
     events: [
@@ -174,7 +174,7 @@ async function api(url, data) {
           },
           body: form ? data : JSON.stringify(data),
         }
-      : {},
+      : url === "metrics" ? { signal: AbortSignal.timeout(8000) } : {},
   );
   const body = await res.json();
   if (!res.ok) {
@@ -195,7 +195,7 @@ function notify(message) {
 }
 function dialog(title, body, submit, callback) {
   modal.innerHTML =
-    '<div class="between"><h2>' +
+    '<div class="between"><h2 id="dialog-title">' +
     esc(title) +
     "</h2>" +
     btn("close", "", "x", "", "Close") +
@@ -209,6 +209,7 @@ function dialog(title, body, submit, callback) {
       : body) +
     '<p class="error" role="alert"></p>';
   if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
   icons();
   const f = $("dialog form");
   if (f)
@@ -238,7 +239,7 @@ function login(mode, setupCode) {
     (mode === "login"
       ? '<label>Household name<input name="member" autocomplete="username" placeholder="Leave blank for owner"></label>'
       : "") +
-      (setup ? field("name", "Owner name") : "") +
+      (setup ? "<p>Give yourself an owner account to manage files, apps and connected devices. Next, you’ll get a recovery key to keep somewhere safe.</p>" + field("name", "Owner name") : "") +
       (!setupCode && (setup || recover)
         ? field(
             "code",
@@ -335,18 +336,18 @@ function health() {
   if (scene === "offline" || now() - last > 12)
     return "Unreachable · Last seen " + date(last);
   if (scene === "full" || m.disk >= 90) return "Disk nearly full";
-  if (m.services.some((s) => s.status !== "Online"))
-    return "Library unavailable";
+  const issue = m.services.find((s) => s.status !== "Online");
+  if (issue) return issue.name + " · " + issue.status;
   return "All systems operational";
 }
-function metric(key, label, sym, tone, value, desc) {
+function metric(key, label, sym, tone, value, desc, width) {
   let vals = historyData.map((h) => h[key]);
   let id = "g" + key,
     line = vals
       .map((v, i) => (i * 160) / (vals.length - 1 || 1) + "," + (76 - v * 0.72))
       .join(" ");
   let chart =
-    '<svg class="chart" viewBox="0 0 160 80" preserveAspectRatio="none"><defs><linearGradient id="' +
+    '<svg aria-hidden="true" class="chart" viewBox="0 0 160 80" preserveAspectRatio="none"><defs><linearGradient id="' +
     id +
     '" x2="0" y2="1"><stop stop-color="var(--tone)" stop-opacity=".35"/><stop offset="1" stop-color="var(--tone)" stop-opacity=".01"/></linearGradient></defs><polygon fill="url(#' +
     id +
@@ -357,7 +358,7 @@ function metric(key, label, sym, tone, value, desc) {
     '"/></svg>';
   if (key === "disk")
     chart =
-      '<svg class="chart" viewBox="0 0 130 82"><path d="M16 67 A49 49 0 0 1 114 67" fill="none" stroke="var(--line)" stroke-width="10" stroke-linecap="round"/><path d="M16 67 A49 49 0 0 1 114 67" fill="none" stroke="var(--tone)" stroke-width="10" stroke-linecap="round" pathLength="100" stroke-dasharray="' +
+      '<svg aria-hidden="true" class="chart" viewBox="0 0 130 82"><path d="M16 67 A49 49 0 0 1 114 67" fill="none" stroke="var(--line)" stroke-width="10" stroke-linecap="round"/><path d="M16 67 A49 49 0 0 1 114 67" fill="none" stroke="var(--tone)" stroke-width="10" stroke-linecap="round" pathLength="100" stroke-dasharray="' +
       value +
       ' 100"/></svg>';
   return (
@@ -366,7 +367,7 @@ function metric(key, label, sym, tone, value, desc) {
     '" style="--tone:var(--' +
     tone +
     ')" class="metric card ' +
-    (account.prefs.wide === key ? "wide" : "") +
+    "tile-" + width +
     '"><div class="label">' +
     icon(sym) +
     label +
@@ -380,32 +381,16 @@ function metric(key, label, sym, tone, value, desc) {
   );
 }
 function metrics() {
-  return (
-    metric(
-      "cpu",
-      "CPU usage",
-      "cpu",
-      "mint",
-      m.cpu,
-      m.cores + " cores" + (m.temp ? " · " + Math.round(m.temp) + "°C" : ""),
-    ) +
-    metric(
-      "ram",
-      "Memory",
-      "memory-stick",
-      "purple",
-      m.ram,
-      size(m.used) + " / " + size(m.total),
-    ) +
-    metric(
-      "disk",
-      "Storage",
-      "hard-drive",
-      "blue",
-      scene === "full" ? 99 : m.disk,
-      scene === "full" ? "99% used" : size(m.taken) + " / " + size(m.capacity),
-    )
-  );
+  const data = {
+    cpu: ["cpu", "mint", m.cpu,
+      m.cores + " cores" + (m.temp ? " · " + Math.round(m.temp) + "°C" : "")],
+    ram: ["memory-stick", "purple", m.ram, size(m.used) + " / " + size(m.total)],
+    disk: ["hard-drive", "blue", scene === "full" ? 99 : m.disk,
+      scene === "full" ? "99% used" : size(m.taken) + " / " + size(m.capacity)],
+  };
+  return widgetLayout(account.prefs)
+    .filter(item => item.size !== "hidden")
+    .map(({key, size}) => metric(key, widgetLabels[key], ...data[key], size)).join("");
 }
 function apps() {
   return (
@@ -443,8 +428,8 @@ function home() {
   return (
     '<div class="hero">' +
     (p.wall ? "" : '<canvas aria-hidden="true"></canvas>') +
-    '<div class="good" id="health"><span class="dot"></span> &nbsp;' +
-    health() +
+    '<div role="status" class="good" id="health"><span class="dot"></span> &nbsp;' +
+    esc(health()) +
     "</div><h2>" +
     esc(m.host) +
     "</h2><p>" +
@@ -453,13 +438,19 @@ function home() {
     ' &nbsp; · &nbsp; Uptime <span id="up">' +
     uptime() +
     "</span></p>" +
+    '<div class="hero-actions">' +
     btn("stats", "Server details", "arrow-up-right") +
-    "</div>" +
-    (p.minimal ? "" : '<div class="grid">' + metrics() + "</div>") +
+    (demo ? btn("tour", "Try the demo", "compass") :
+      !account.phones.length ? btn("pair", "Pair a phone", "smartphone") : "") +
+    '</div></div><div class="server-notice" id="server-notice">' + serverNotice() + '</div>' +
+    (p.minimal ? "" : '<div class="grid dashboard-grid">' + metrics() + "</div>") +
     title("Pinned apps", "Apps", "View all") +
     apps() +
     title("Recent files", "Files", "All files") +
-    fileRows(account.recent, true)
+    (account.recent.length ? fileRows(account.recent, true) :
+      '<div class="card first-upload"><strong>Your library is ready</strong>' +
+      '<small>Start with a copy of a photo or document.</small>' +
+      btn("upload", "Upload a file", "upload", "primary") + "</div>")
   );
 }
 function render() {
@@ -483,6 +474,8 @@ function render() {
     "</small></span>" +
     icon("chevrons-up-down") +
     "</button>";
+  $("aside .active")?.setAttribute("aria-current", "page");
+  document.title = section + " · Harbor";
   $("header").innerHTML =
     "<h1>" +
     section +
@@ -491,10 +484,11 @@ function render() {
     "<span>Search anything</span><kbd>Ctrl K</kbd></button>" +
     btn("Activity", "", "bell", "", "Notifications") +
     btn("settings", "", "sliders-horizontal", "", "Customize") +
-    (demo ? btn("setup", "Demo", "", "mobile good") : "");
+    (demo ? btn("setup", "Set up", "", "mobile good") : "");
   if (section === "Home") {
     page.innerHTML = home();
     landscape();
+    $("#health").classList.toggle("attention", health() !== "All systems operational");
   }
   if (section === "Apps") {
     page.innerHTML =

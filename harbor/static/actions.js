@@ -254,45 +254,6 @@ async function openPreview(f) {
     dialog(f.name, "<pre>" + esc(await b.slice(0, 100000).text()) + "</pre>");
   else dialog(f.name, "<p>No preview available for this format.</p>");
 }
-function settings() {
-  const p = account.prefs;
-  dialog(
-    "Customize Harbor",
-    '<div class="tools">' +
-      (demo
-        ? btn("setup", "Set up server", "server", "outline") +
-          btn("scenes", "Scenarios", "flask-conical")
-        : btn("logout", "Sign out", "log-out")) +
-      "</div>" +
-      check("light", "Light theme", p.light) +
-      check("minimal", "Minimal layout", p.minimal) +
-      check("wall", "Plain background", p.wall) +
-      check("motion", "Animated wallpaper", p.motion) +
-      check("advanced", "Advanced details", p.advanced) +
-      '<label>Wide widget<select name="wide">' +
-      ["", "cpu", "ram", "disk"]
-        .map(
-          (k, i) =>
-            '<option value="' +
-            k +
-            '" ' +
-            (p.wide === k ? "selected" : "") +
-            ">" +
-            ["None", "CPU", "Memory", "Storage"][i] +
-            "</option>",
-        )
-        .join("") +
-      "</select></label>",
-    "Save changes",
-    async (data) => {
-      if (demo) localStorage.demoPrefs = JSON.stringify(data);
-      else await api("prefs", data);
-      account.prefs = data;
-      modal.close();
-      render();
-    },
-  );
-}
 async function action(command) {
   const [cmd, arg] = command.split(":"),
     f = activeFile,
@@ -322,7 +283,9 @@ async function action(command) {
   }
   if (cmd === "close") return modal.close();
   if (["setup", "login", "recover"].includes(cmd)) return login(cmd);
-  if (cmd === "settings") return settings();
+  if (cmd === "settings") return customizeHome();
+  if (cmd === "retryHome") return refresh();
+  if (demo && cmd.startsWith("tour")) return demoTask(cmd);
   if (cmd === "logout") {
     await api("logout", {});
     account = {};
@@ -332,7 +295,7 @@ async function action(command) {
     return dialog(
       m.host,
       "<p>" +
-        health() +
+        esc(health()) +
         "</p><p>" +
         esc(m.system) +
         " · Uptime " +
@@ -342,7 +305,7 @@ async function action(command) {
         "% · RAM " +
         size(m.used) +
         " · Disk " +
-        m.disk +
+        (scene === "full" ? 99 : m.disk) +
         "%</p>" +
         (account.prefs.advanced
           ? "<p>" +
@@ -589,7 +552,7 @@ async function action(command) {
   if (cmd === "worker" || cmd === "queue")
     return dialog(
       "Media indexing",
-      "<p>Queued · Studio laptop is offline. Atlas is reserved for streaming. Indexing will resume when the laptop reconnects.</p>" +
+      "<p>Queued · Atlas is streaming a video. Library indexing stays on Atlas and will resume when playback stops.</p>" +
         btn("scenes", "Test scenarios", "sliders-horizontal"),
     );
   if (cmd === "scenes")
@@ -601,6 +564,7 @@ async function action(command) {
     );
   if (cmd === "scene") {
     scene = arg;
+    if (scene !== "offline") last = now();
     return action("Home");
   }
   if (["root", "back", "trash", "versions", "clear"].includes(cmd)) {
@@ -665,8 +629,9 @@ async function action(command) {
     );
   if (cmd === "share")
     return dialog(
-      "SMB configuration",
-      "<p>" +
+      demo ? "Sample folder sharing" : "SMB configuration",
+      demo ? "<p>Demo · " + (account.shares.includes(f.path) ? "Remove access to " : "Give read-only access to ") +
+        esc(f.name) + ". Your network settings stay unchanged.</p>" : "<p>" +
         esc(f.name) +
         " · Read only for the harbor user. Requires Samba setup and reload on the server.</p>",
       "Confirm",
@@ -691,17 +656,24 @@ document.addEventListener("keydown", (e) => {
   if (
     (e.ctrlKey || e.metaKey) &&
     e.key.toLowerCase() === "k" &&
-    !account.role &&
+    !modal.open && !account.role &&
     account.name
   ) {
     e.preventDefault();
     action("search");
   }
 });
+let checkingMetrics = false;
 setInterval(async () => {
-  if (!account.name || document.hidden) return;
+  if (!account.name || document.hidden || checkingMetrics) return;
+  checkingMetrics = true;
+  const session = account;
   try {
-    if (!demo) m = await api("metrics");
+    if (!demo) {
+      const next = await api("metrics");
+      if (session !== account) return;
+      m = next;
+    }
     else if (scene !== "offline") {
       m = {
         ...m,
@@ -715,19 +687,29 @@ setInterval(async () => {
       historyData.push(m);
       historyData = historyData.slice(-40);
     }
-  } catch {}
+  } catch {
+    if (session !== account) return;
+  } finally {
+    checkingMetrics = false;
+  }
   if ($("#up")) $("#up").textContent = uptime();
   if ($("#health")) {
-    $("#health").innerHTML = '<span class="dot"></span> &nbsp;' + health();
-    $("#health").style.color =
-      health() === "All systems operational" ? "" : "#ffd396";
+    const status = health();
+    if ($("#health").textContent.trim() !== status) {
+      $("#health").innerHTML = '<span class="dot"></span> &nbsp;' + esc(status);
+      $("#health").classList.toggle("attention", status !== "All systems operational");
+      if ($("#server-notice")) {
+        $("#server-notice").innerHTML = serverNotice();
+        icons();
+      }
+    }
   }
   if (
     section === "Home" &&
-    $(".grid") &&
-    !$(".grid").contains(document.activeElement)
+    $(".dashboard-grid") &&
+    !$(".dashboard-grid").contains(document.activeElement)
   ) {
-    $(".grid").innerHTML = metrics();
+    $(".dashboard-grid").innerHTML = metrics();
     icons();
   }
   if (

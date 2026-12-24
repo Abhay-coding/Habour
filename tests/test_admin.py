@@ -169,3 +169,25 @@ def test_emergency_controls(client, phone):
     client.post_json("permissions", id=phone.device, role="operator")
     assert manage(phone, "hold", scope="sharing", enabled=False).status_code == 403
     assert manage(client, "hold", scope="sharing", enabled=False).status_code == 200
+
+
+def test_app_health_is_fresh_and_scoped_to_authorized_roles(client, phone):
+    import time
+
+    app = client.application
+    app.extensions["engine"].enabled = True
+
+    def services(who):
+        return who.get("/api/v1/metrics").json["services"]
+
+    assert services(client)[-1]["status"] == "Awaiting check"
+    snapshot = app.extensions["app_health"] = dict(
+        at=time.time(), online=True, issues=["Photo library"]
+    )
+    assert services(phone)[-1] == dict(name="Photo library", status="Needs attention")
+    client.post_json("permissions", id=phone.device, role="viewer")
+    assert all(s["name"] != "Photo library" for s in services(phone))
+    snapshot["online"] = False
+    assert services(client)[-1] == dict(name="Docker", status="Unavailable")
+    snapshot["at"] -= 181
+    assert services(client)[-1]["status"] == "Awaiting check"

@@ -406,6 +406,16 @@ def register(app, base, state, guard, identity, token, save, library):
             return
         try:
             inventory = engine.overview(False)
+            # Reuse the monitor's Docker pass. Dashboard refreshes never poll Docker.
+            if engine.enabled:
+                app.extensions["app_health"] = {
+                    "at": now,
+                    "online": inventory["online"],
+                    "issues": [
+                        project["name"] for project in inventory["projects"]
+                        if project["status"] == "Needs attention"
+                    ],
+                }
             queue = app.extensions["compute"]
             needs = causes.dependencies(engine, inventory)
             found = queue.causes = causes.trace(

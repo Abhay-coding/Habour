@@ -162,3 +162,23 @@ def test_gpu_optional(monkeypatch):
         lambda *args, **kw: server.subprocess.CompletedProcess([], 0, "5\n51\n"),
     )
     assert server.gpu_usage() == 51
+
+
+def test_home_widget_order_and_widths_survive_restart(client, tmp_path):
+    widgets = [
+        dict(key="disk", size="full"),
+        dict(key="cpu", size="wide"),
+        dict(key="ram", size="hidden"),
+    ]
+    assert client.post_json("prefs", widgets=widgets, motion=True).status_code == 200
+    for invalid in (None, "cpu", widgets[:2], [widgets[0]] * 3,
+                    [*widgets[:2], dict(key="ram", size="bad")]):
+        assert client.post_json("prefs", widgets=invalid).status_code == 400
+    app = create_app(tmp_path)
+    try:
+        restarted = app.test_client()
+        restarted.environ_base["HTTP_X_HARBOR"] = "1"
+        assert restarted.post("/api/v1/login", json={"password": password}).status_code == 200
+        assert restarted.get("/api/v1/home").json["prefs"] == dict(widgets=widgets, motion=True)
+    finally:
+        app.extensions["compute"].db.close()
