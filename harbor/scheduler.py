@@ -23,6 +23,7 @@ from harbor import (
     energy,
     habits,
     incidents,
+    indexing,
     learning,
     maintenance,
     playback,
@@ -197,6 +198,7 @@ class Scheduler:
         self.next_disk_check = self.next_cleanup = 0
         self.cleanup_wait = None
         self.reserve_until = 0
+        self.pace = indexing.Pace()
         self.demand = None
         self.demand_applied_at = None
         self.care = care.Care()
@@ -667,7 +669,7 @@ class Scheduler:
                 )
                 self.save(event)
 
-    def index(self, j):
+    def index(self, j, batch):
         # Publish only completed scans. A cancelled refresh leaves search intact.
         alarm = None
         with self.db:
@@ -684,7 +686,10 @@ class Scheduler:
                 ).fetchone()[0]
                 self.cursor = 0
                 j["count"] = self.remaining
-            for _ in range(16 if self.care.limit else 64):
+            deadline = time.perf_counter() + indexing.MAX_SECONDS
+            for i in range(batch):
+                if i >= indexing.NORMAL and time.perf_counter() >= deadline:
+                    return
                 f = next(self.scanner, None)
                 if f is None and not self.remaining:
                     self.scanner = None
@@ -1001,7 +1006,15 @@ class Scheduler:
                         if j["state"] == "Waiting":
                             active = None
                     else:
-                        self.index(j)
+                        if old[0] != "Running" or self.scanner is None:
+                            self.pace.reset()
+                        batch = self.pace.choose(self, j, now)
+                        before = j.get("count", 0)
+                        started = time.perf_counter()
+                        self.index(j, batch)
+                        ended = time.perf_counter()
+                        if j["state"] == "Running" and self.scanner is not None:
+                            self.pace.record(j["count"] - before, ended, ended - started)
                 except (HTTPException, OSError, ValueError, sqlite3.Error):
                     if media:
                         self.stop_child()

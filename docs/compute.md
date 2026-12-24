@@ -32,6 +32,12 @@ With server care and smart scheduling enabled, Harbor compares the next five-min
 - Manual jobs, prioritized work and running conversions keep their usual protections. This prediction only changes local scheduling. It cannot change Docker limits or restart an app.
 - Pause learning, turn off smart scheduling or reset learning to release the reservation. Stale readings and existing busy-hour reservations take precedence.
 
+### Automatic indexing speed
+
+Harbor measures how quickly it indexes files during automatic scans. When the host is quiet, it compares five intervals at 64 entries per pass with five at 96. It keeps the larger batch only while throughput stays at least 15% higher. The comparison includes the wait between scheduler passes. **Activity → Resources** shows the measured speeds during a trial.
+
+A pass taking at least 100 milliseconds ends the trial. Harbor checks elapsed time before processing each extra entry. A single slow disk operation can still take longer. Host protections can reduce the batch to 16. Manual scans, priority jobs and paused learning skip tuning. The measurements stay in memory for the current scan.
+
 ## Service recovery
 
 Enable **Activity → Recovery** for an individual running Harbor-managed container. Docker management must be enabled as described in the [app guide](apps.md). A replacement container gets a different ID and needs separate approval.

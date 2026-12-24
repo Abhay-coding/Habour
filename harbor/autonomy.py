@@ -366,6 +366,7 @@ def forget(q):
         with q.db:
             q.db.execute("DELETE FROM habits")
         q.known = {}
+        q.pace.reset()
         q.demand = None
         q.plan_at = q.idle_at = q.window_end = None
         q.reserve_until = 0
@@ -625,6 +626,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
             host=resources.allocation(q, now),
             ahead=q.ahead,
             demand=demand.current(q, now),
+            indexing=q.pace.summary(q),
             apps=[
                 dict(
                     i,

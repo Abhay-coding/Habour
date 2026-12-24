@@ -418,6 +418,12 @@ function resourcesDialog() {
         "</div>"
       : note("Waiting for fresh readings.")) +
       (r.ahead ? "<p><b>" + esc(r.ahead) + ".</b> Harbor runs its own work gently until then.</p>" : "") +
+      (r.indexing ? part("Library indexing", lines([
+        "<strong>" + esc(r.indexing.phase) + " · " + esc(r.indexing.batch) + " entries per pass</strong>" +
+        (r.indexing.rate ? "<small>Standard speed " + esc(r.indexing.baseline) +
+          " files/s · Larger batches " + esc(r.indexing.rate) + " files/s</small>" : "") +
+        "<small>Harbor keeps larger batches only while indexing is at least 15% faster.</small>"
+      ])) : "") +
       (r.demand ? part("Short routines", lines([
         "<strong>" + esc(r.demand.signal) + " around " +
         esc(new Date(r.demand.start * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})) +
