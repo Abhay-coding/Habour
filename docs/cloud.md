@@ -36,7 +36,23 @@ For a dedicated Btrfs subvolume containing the whole internal Harbor home, set H
 - Choose **Share file** for a password-protected private HTTPS link or a specific paired phone. Links last 1–168 hours. Send passwords separately. A recipient must be able to reach the server. **Shared files** lists active grants and can revoke access. Downloaded copies cannot be recalled. The phone inbox is read-only. **Devices → phone → Send text** offers a single-use transfer for two minutes. The server holds text only in memory.
 - Operators and trusted phones can opt into push alerts and mute delivery from 22:00 to 07:00 server time. Unresolved incidents can alert after quiet hours.
 
+## Send between two phones
+
+Pair both phones to the same server and give them the **Trusted phone** role. Open that server on each phone.
+
+1. On the receiving phone, choose **Allow transfers for 5 minutes**. **Stop receiving** closes the window for new transfers.
+2. On the sender, choose **Find receiving phones**. Type a message or leave the field empty to choose a file. Check the receiving device and server before sending.
+3. On the recipient, use **Check inbox** for files or **Receive text** for a single-use message.
+
+Harbor relays transfers in server memory. Files up to 8 MiB are available for ten minutes. Text up to 4,096 characters expires after two minutes. Sending another message replaces pending text. A server restart clears transfers. Removing either phone or downgrading its trusted role cancels pending phone-to-phone deliveries. Files already saved on a device remain there.
+
 ## Two-way folder sync
+
+Set the server environment variable `HARBOR_SYNC_PEERS` to a JSON object such as `{"Office":"/srv/office/Docs"}`. Each entry permits the owner to read and write that folder through sync. Use dedicated, existing directories outside Harbor data. Verify mounts before starting Harbor and use a required mount dependency for network storage. Missing or linked paths are skipped at startup. Restart Harbor after configuring folders.
+
+Open **Files**, select a folder in the internal Library and choose **Sync folder**. Pause other writers first. Select an approved folder and preview the changes. **Send** copies to the peer, **Receive** copies into Harbor, and **Keep both** saves a conflict copy on both sides. Review within two minutes. The preview lists up to 100 changes and confirmation applies the entire count. If a file changes or confirmation expires, generate another preview. Sync is manual and can occupy the server while it compares large folders. Use verified independent backups for both sides. External Library mounts require separate protection and are excluded from dashboard sync.
+
+### Host command
 
 Stop writers on both sides. Set HARBOR_HOME and run `python -m harbor.sync Docs /mnt/private-peer/Docs` to preview changes between an existing Library subfolder and a trusted local or privately mounted folder. Verify the mount first. Add `--apply` to synchronize after a recent verified backup. Conflicts produce separate copies. Missing files are copied back instead of propagating deletion. Empty folders and continuous background sync are outside this command. Inspect large changes before passing `--approve-bulk`.
 

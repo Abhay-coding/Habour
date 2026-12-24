@@ -7,6 +7,7 @@ import os
 import secrets
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 from harbor import protect
@@ -46,9 +47,9 @@ def publish(source, target, expected, old):
         tmp.unlink(missing_ok=True)
 
 
-def sync(home, folder, peer, apply=False, approve=False):
+def sync(home, folder, peer, apply=False, approve=False, *, library=None, review=None, check_peer=None):
     home = home.resolve()
-    lib = Library(home)
+    lib = library or Library(home)
     local = lib.path(folder)
     peer = peer.resolve(strict=True)
     if (
@@ -75,13 +76,21 @@ def sync(home, folder, peer, apply=False, approve=False):
         raise ValueError("Review bulk changes and explicitly approve before syncing")
     if not approve and protect.active(home):
         raise ValueError("Harbor paused sync after bulk changes. Review them on the Autonomy page")
-    if apply and status(home)["status"] != "Verified":
+    if review:
+        review(hashlib.sha256(json.dumps([previous, a, b], sort_keys=True).encode()).hexdigest())
+    report = status(home)
+    if apply and (report["status"] != "Verified" or report.get("recheck") in ("Failed", "Unavailable")
+                  or not 0 <= time.time() - report["verified"] <= 36 * 3600):
         raise ValueError("A recent verified independent backup is required")
     actions = []
     for name in sorted(a.keys() | b.keys()):
         left, right, old = a.get(name), b.get(name), previous.get(name)
         if left == right:
             continue
+        if apply:
+            lib.check()
+            if check_peer:
+                check_peer()
         l, r = local / name, peer / name
         # Missing files are copied back. Sync never propagates a deletion.
         if right is None or (left is not None and right == old):

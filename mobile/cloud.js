@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AppState, Pressable, Text, View, Share } from "react-native";
+import { Alert, AppState, Pressable, Text, TextInput, View, Share } from "react-native";
 import * as Store from "expo-secure-store";
+import { File } from "expo-file-system";
 import * as Files from "expo-file-system/legacy";
 import * as Photos from "expo-media-library";
 import { headers, request, upload, schedule } from "./uploads";
@@ -10,6 +11,39 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
   const [inbox, setInbox] = useState([]),
     [message, show] = useState(""),
     [policy, setPolicy] = useState(null);
+  const [peers, setPeers] = useState([]), [note, setNote] = useState("");
+  async function peerAction(data) {
+    try {
+      const response = await request(p, "transfers", data);
+      if (!data) {
+        setPeers(response);
+        show(response.length ? "Choose a receiving phone." : "Ask the other phone to allow transfers first.");
+      } else if ("receive" in data) {
+        show(data.receive ? "Receiving for five minutes. Use Check inbox or Receive text." : "New transfers disabled.");
+      } else {
+        setPeers([]);
+        if (data.text) setNote("");
+        show(data.text ? "Text available for two minutes." : "File available in the other inbox for ten minutes.");
+      }
+    } catch (e) { show(e.message); }
+  }
+  async function sendTo(peer) {
+    try {
+      const data = { device: peer.id };
+      if (note.trim()) data.text = note;
+      else {
+        const picked = await File.pickFileAsync();
+        const file = Array.isArray(picked) ? picked[0] : picked;
+        if (!file) return;
+        if (!file.size || file.size > 8 * 1024 * 1024) throw Error("Select a nonempty file up to 8 MB.");
+        data.name = file.name;
+        data.file = await file.base64();
+      }
+      Alert.alert("Send to " + peer.name + " · " + peer.id.slice(-6) + "?",
+        (data.name || "Typed text") + " will pass through " + (p.name || p.url) + ".",
+        [{text:"Cancel", style:"cancel"}, {text:"Send", onPress:() => peerAction(data)}]);
+    } catch (e) { show(e.message); }
+  }
   const generation = useRef(0);
   const trusted = metric?.role === "trusted";
   const key = "camera." + p.id;
@@ -121,6 +155,21 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
           <Text style={text}>Download · {item.name}</Text>
         </Pressable>
       ))}
+      {trusted && <View>
+        <Text style={text}>Trusted phones · Files pass through this server for ten minutes. Text expires in two minutes.</Text>
+        {button("Allow transfers for 5 minutes", () => peerAction({receive:true}))}
+        {button("Stop receiving", () => peerAction({receive:false}))}
+        {button("Find receiving phones", () => peerAction())}
+        {peers.length > 0 && <TextInput
+          style={[text, {borderWidth:1, borderColor:"#82928f", padding:12}]}
+          accessibilityLabel="Text to send" placeholder="Type text or leave blank for a file"
+          placeholderTextColor="#879995" maxLength={4096} value={note} onChangeText={setNote}
+          autoCorrect={false} autoCapitalize="none" />}
+        {peers.map(peer => <View key={peer.id}>
+          {button((note.trim() ? "Send text to " : "Choose file for ") + peer.name + " · " + peer.id.slice(-6), () => sendTo(peer))}
+        </View>)}
+      </View>}
+      {!!message && <Text accessibilityLiveRegion="polite" style={text}>{message}</Text>}
       {trusted && policy && (
         <>
           <Text style={text}>
@@ -150,7 +199,6 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
             })}
         </>
       )}
-      {!!message && <Text style={text}>{message}</Text>}
     </View>
   );
 }

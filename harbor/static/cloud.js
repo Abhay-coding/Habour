@@ -1,3 +1,30 @@
+async function syncFolder(item) {
+  const peers = await api("sync");
+  if (!peers.length)
+    return dialog("Sync folder", "<p>Ask the server owner to configure HARBOR_SYNC_PEERS with trusted folders on this host. A recent verified backup is required before copying.</p>" +
+      btn("protection", "Check backups", "shield-check"));
+  dialog("Sync " + item.name,
+    "<p>Pause edits on both sides. Missing files are copied back. Conflicting edits keep both versions. Review the changes before copying.</p>" +
+    '<label>Sync with<select name="peer">' + peers.map(label => "<option>" + esc(label) + "</option>").join("") + "</select></label>",
+    "Preview sync", async ({peer}) => {
+      const request = {folder:item.path, peer};
+      const preview = await api("sync", request);
+      if (!preview.count) return dialog("Folders match", "<p>No files need copying.</p>");
+      dialog("Review sync", "<p>Library / " + esc(item.path) + " ↔ " + esc(peer) + "</p><p>" +
+        preview.count + " changes · Send copies to the other folder. Receive copies to Harbor.</p>" +
+        '<div class="drive-panel">' + preview.actions.map(([op,name]) =>
+          "<p><b>" + esc(op) + "</b> · " + esc(name) + "</p>").join("") + "</div>" +
+        (preview.count > 100 ? "<p>Showing the first 100. Confirmation applies all changes.</p>" : "") +
+        "<small>Requires a verified backup. Keep both folders idle until finished.</small>",
+        "Sync both folders", async () => {
+          await api("sync", {...request, ticket:preview.ticket});
+          modal.close();
+          await refresh();
+          notify("Folders match");
+        });
+    });
+}
+
 function shareFile(file) {
   dialog(
     "Share " + file.name,

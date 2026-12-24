@@ -448,6 +448,9 @@ def create_app(directory=None):
                             abort(400)
                         if device["kind"] == "browser" and access == "trusted":
                             abort(400)
+                        if access != "trusted":
+                            app.extensions["forget_phone"](device["id"])
+                            app.extensions["clips"].pop(device["id"], None)
                         device["role"] = access
                         device["control"] = access != "viewer"
                         device.pop("push", None)
@@ -468,6 +471,7 @@ def create_app(directory=None):
                     for key, v in state.get("links", {}).items()
                     if v["device"] != data.get("id")
                 }
+                app.extensions["forget_phone"](str(data.get("id")))
                 app.extensions["clips"].pop(str(data.get("id")), None)
                 save("Phone access revoked")
             elif action == "prefs":
@@ -545,6 +549,8 @@ def create_app(directory=None):
                     backup=backup_status(base),
                     server_id=state["server_id"],
                 )
+                # Coverage contains private project names. Only the owner panel needs it.
+                result["backup"].pop("coverage", None)
                 if result["role"] in ("owner", "trusted", "operator") and app.extensions["engine"].enabled:
                     snapshot = app.extensions.get("app_health")
                     if not snapshot or not 0 <= time.time() - snapshot["at"] <= 180:

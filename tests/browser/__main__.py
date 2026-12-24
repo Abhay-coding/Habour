@@ -13,9 +13,10 @@ from harbor.server import create_app
 from harbor.transfer import transfer
 from tests.browser.sample import fill
 
-with tempfile.TemporaryDirectory() as directory:
+with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as peer:
     os.environ.pop("HARBOR_URL", None)
     os.environ.pop("HARBOR_MOUNT", None)
+    os.environ["HARBOR_SYNC_PEERS"] = json.dumps({"Test peer": str(Path(peer).resolve())})
     app = create_app(directory)
     app.config["PRIVATE_URL"]="https://harbor.example"
     media = shutil.which("ffmpeg") and shutil.which("ffprobe")

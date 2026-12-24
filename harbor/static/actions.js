@@ -180,6 +180,7 @@ function fileMenu(f) {
             "share-2",
           )
         : "") +
+      (!demo && f.dir ? btn("syncFolder", "Sync folder", "refresh-cw") : "") +
       (!demo && !f.dir ? btn("sendFile", "Share file", "send") : "") +
       btn("move", "Move or rename", "move") +
       btn("archive", "Create ZIP", "archive") +
@@ -217,6 +218,7 @@ async function action(command) {
   if (cmd === "pool" && !demo) return poolAction(arg);
   if (cmd === "duplicates") return duplicates();
   if (cmd === "gallery") return gallery();
+  if (cmd === "syncFolder") return syncFolder(f);
   if (cmd === "sendFile") return shareFile(f);
   if (cmd === "links") return sharedFiles();
   if (cmd === "withdraw") {

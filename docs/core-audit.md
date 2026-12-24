@@ -2,7 +2,7 @@
 
 [Original acceptance criteria](https://github.com/Abhay-coding/Habour/blob/50729b0/ROADMAP.md#build-order) · [Audited commit f887762](https://github.com/Abhay-coding/Habour/tree/f887762) · 24 December 2026
 
-**After the v0.2.35 audit**, the backup fixture was corrected and the software for 01–03a was completed within the scope below. 01, 02, 03, 03a, 04 and 06 await field validation. 05 is accepted for its defined scope. 04a and 07 still need development and testing. No new autonomy work is scheduled.
+**After the v0.2.35 audit**, the backup fixture was corrected and the software for 01–04a was completed within the scope below. 01, 02, 03, 03a, 04, 04a and 06 await field validation. 05 is accepted for its defined scope. 07 still needs development and testing. No new autonomy work is scheduled.
 
 The audit compared the roadmap with the implementation, automated checks and published artifacts. A browser at phone width tests the web layout. A mobile bundle export checks packaging of JavaScript. Neither demonstrates a signed app on a physical phone. The field trials below remain deferred.
 
@@ -85,7 +85,7 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 **Implemented.** [Photo timeline and sharing](../harbor/static/cloud.js), [cloud endpoints](../harbor/cloud.py) and [phone uploads](../mobile/uploads.js) provide folder albums, resumable checked uploads, Wi-Fi and charging policies, duplicate review, read-only password links, expiration, revocation, a phone inbox and temporary text delivery. [Cloud tests](../tests/test_cloud.py) exercise access and resume behavior.
 
-**Partial.** [Two-way sync](../harbor/sync.py) is an explicit command between existing folders with writers stopped. It requires a recent verified backup for apply, preserves conflicts and copies missing files back. There is no continuous sync or dashboard folder picker. The file inbox and text flow run from the owner to a paired phone. General phone-to-phone sending is absent. Duplicate review uses the last verified backup.
+**Supported scope.** Select a Library folder and preview [two-way sync](../harbor/sync.py) against an approved host folder. Confirmation requires a recent verified backup and unchanged inventories. Sync is manual with writers stopped. It preserves conflicts and copies missing files back. Duplicate review uses the last verified backup. [Trusted phones](../mobile/cloud.js) can exchange small files and text through the server after the recipient opts in. [Automated cases](../tests/test_personal_cloud.py) cover preview expiry and changed files, replay, changed storage, recipient scope, transfer expiry and revocation.
 
 **Acceptance trial.** After 03a verification, interrupt a large video on both phones, resume in the background and on reopen, compare bytes and confirm one copy. Remove the phone original and verify the server copy. Test conflicting edits, bulk changes, deleted-file restore, expired links, revoked transfers, clipboard expiry and privacy under real network changes.
 
