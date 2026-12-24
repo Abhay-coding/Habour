@@ -1,5 +1,6 @@
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import time
@@ -8,6 +9,7 @@ import pytest
 
 from harbor.backup import (
     backup,
+    rehearse,
     restore,
     scheduled,
     snapshots,
@@ -16,6 +18,7 @@ from harbor.backup import (
     verify_latest,
 )
 from harbor.restore import wizard
+from harbor.server import create_app
 
 
 def test_change_guard(tmp_path):
@@ -26,6 +29,16 @@ def test_change_guard(tmp_path):
         json.dumps(dict(status="Verified", verified=time.time() - 37 * 3600))
     )
     assert status(tmp_path)["status"] == "Backup overdue"
+
+
+def test_rehearsal_rejects_incomplete_owner_settings(tmp_path, monkeypatch):
+    monkeypatch.delenv("HARBOR_MOUNT", raising=False)
+    (tmp_path / "Library").mkdir()
+    (tmp_path / "state.json").write_text(
+        '{"name":"owner","auth":{},"password":"test-only"}'
+    )
+    with pytest.raises(ValueError, match="Settings are lost"):
+        rehearse(tmp_path)
 
 
 @pytest.mark.skipif(not shutil.which("restic"), reason="Needs restic")
@@ -39,10 +52,17 @@ def test_encrypted_roundtrip(tmp_path, monkeypatch):
     subprocess.run(["restic", "init"], check=True)
     home = tmp_path / "home"
     library = home / "Library"
-    library.mkdir(parents=True)
-    (home / "state.json").write_text(
-        '{"name":"owner","auth":{},"password":"test-only"}'
-    )
+    monkeypatch.delenv("HARBOR_MOUNT", raising=False)
+    app = create_app(home)
+    try:
+        response = app.test_client().post(
+            "/api/v1/setup",
+            json=dict(name="Owner", password=secrets.token_hex(20), code=app.config["SETUP_CODE"]),
+            headers={"X-Harbor": "1"},
+        )
+        assert response.status_code == 200
+    finally:
+        app.extensions["compute"].db.close()
     for i in range(20):
         (library / str(i)).write_text("before")
     assert backup(home)
