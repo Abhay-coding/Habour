@@ -319,6 +319,7 @@ const { chromium } = require("playwright");
           await p.locator("dialog[open]").waitFor();
           if (name === "resources") {
             await p.locator("dialog").getByText("Seen on 4 of 5 comparable days.").waitFor();
+            await p.locator("dialog").getByText("Missed twice.", {exact:false}).waitFor();
           }
           if (name === "repairs") {
             await p.locator("dialog").getByText("Coordinated recovery").waitFor();

@@ -626,6 +626,7 @@ def extended(q, base, engine, rows, history, now, gaps_report):
             host=resources.allocation(q, now),
             ahead=q.ahead,
             demand=demand.current(q, now),
+            demandResult=demand.feedback(q, now),
             indexing=q.pace.summary(q),
             apps=[
                 dict(

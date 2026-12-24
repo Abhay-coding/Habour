@@ -169,6 +169,7 @@ def fill(app, base):
                     hits=4, days=5, applied=True)
     q.last = now
     q.state["learning"] = dict(
+        shortResults=[dict(at=now - DAY, signal="Focused work", misses=2)],
         results=[
             dict(
                 at=now - i * 5 * 3600,

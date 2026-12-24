@@ -202,6 +202,13 @@ def entries_complete(name, data):
         )
         and all(power.get(k) is None or typed(power[k], t) for k, t in POWER.items())
         and valid_incidents(learned)
+        and isinstance(learned.get("shortResults", []), list)
+        and all(
+            fields_match(item, dict(at=int, signal=str, misses=int))
+            and 0 <= item["misses"] <= 2
+            and 0 <= item["at"] <= 32503680000
+            for item in learned.get("shortResults", [])
+        )
         and isinstance(learned.get("results", []), list)
         and all(
             fields_match(row, dict(at=NUMBER)) for row in learned.get("results", [])

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from harbor import autonomy, demand, maintenance
+from harbor import autonomy, demand, maintenance, points
 from tests.test_compute import HOST
 from tests.test_server import client as client
 
@@ -157,3 +157,83 @@ def test_monitor_plans_without_changing_hourly_reservations(routine, monkeypatch
     maintenance.alerts(q, now)
     assert q.reserve_until == 0
     assert demand.current(q, now)["signal"] == "Playback"
+
+
+def watch(q, start, *, playing=False, gap=False):
+    q.playing = start + 120 if playing else 0
+    for t in range(int(start), int(start) + 301, 15):
+        if gap and start + 30 < t < start + 120:
+            continue
+        q.observe(dict(HOST, at=t), t)
+
+
+def test_miss_shortens_lead_then_match_clears_it(routine):
+    q, history, now = routine
+    demand.update(q, history, now)
+    assert demand.defer(q, now)
+    start = q.demand["start"]
+    watch(q, start)
+    assert demand.feedback(q, start + 300)["misses"] == 1
+    assert points.entries_complete("compute.json", q.state)
+    later = now + 3 * 86400  # Following Monday.
+    q.metrics["at"] = later
+    demand.update(q, history, later)
+    assert not demand.defer(q, later)
+    q.metrics["at"] += 60
+    assert demand.defer(q, later + 60)
+    watch(q, q.demand["start"], playing=True)
+    assert demand.feedback(q, later + 500)["misses"] == 0
+    autonomy.forget(q)
+    assert not demand.feedback(q, later + 500)
+
+
+def test_two_misses_pause_only_matching_routine(routine):
+    q, history, now = routine
+    for offset in (0, 3):
+        at = now + offset * 86400
+        q.metrics["at"] = at
+        demand.update(q, history, at)
+        q.metrics["at"] += 60
+        assert demand.defer(q, at + 60)
+        watch(q, q.demand["start"])
+    model = q.state["learning"]
+    last = model["shortResults"][-1]
+    assert last["misses"] == 2
+    assert demand.prior(model, "Memory demand", last["at"] + 86400) is None
+    assert demand.prior(model, "Playback", last["at"] + 86400 + 300) is None
+    assert demand.prior(model, "Playback", last["at"] + 5 * 86400) is None
+    both = [dict(row, busy=row["playing"]) for row in history]
+    alternative = demand.forecast(both, model, q.state["prefs"], now + 4 * 86400)
+    assert alternative["signal"] == "Focused work"
+    for offset in (4, 10):
+        at = now + offset * 86400
+        q.metrics["at"] = at
+        shifted = [dict(row, at=row["at"] + (7 * 86400 if offset == 10 else 0)) for row in history]
+        demand.update(q, shifted, at)
+        assert bool(q.demand) == (offset == 10)
+
+
+@pytest.mark.parametrize("mode", ["gap", "unused", "late", "interrupted", "own_load"])
+def test_uncertain_delays_are_not_misses(routine, mode):
+    q, history, now = routine
+    demand.update(q, history, now)
+    start = q.demand["start"]
+    if mode == "own_load":
+        q.demand["signal"] = "CPU demand"
+        q.jobs.append({"state": "Running"})
+    if mode != "unused":
+        at = start + 15 if mode == "late" else now
+        q.metrics["at"] = at
+        assert demand.defer(q, at)
+    if mode == "interrupted":
+        autonomy.switch(q, "predictive", False)
+    watch(q, start, gap=mode == "gap")
+    assert not demand.feedback(q, start + 300)
+
+
+def test_invalid_feedback_cannot_be_restored(routine):
+    q, history, now = routine
+    q.state.setdefault("learning", {})["shortResults"] = [
+        dict(at=int(now), signal="Playback", misses=3)
+    ]
+    assert not points.entries_complete("compute.json", q.state)

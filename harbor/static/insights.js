@@ -429,8 +429,16 @@ function resourcesDialog() {
         esc(new Date(r.demand.start * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"})) +
         "</strong><small>Seen on " + esc(r.demand.hits) + " of " + esc(r.demand.days) +
         " comparable days.</small><small>" +
+        (r.demand.misses ? "Shorter wait after a missed prediction. " : "") +
         (r.demand.applied ? "Background work delayed" : "No work delayed yet") +
         " · Reservation ends " + esc(date(r.demand.end)) + "</small>"
+      ])) : "") +
+      (r.demandResult ? part("Last routine check", lines([
+        "<strong>" + esc(r.demandResult.signal) + " · " + esc(date(r.demandResult.at)) + "</strong>" +
+        "<small>" + ["Activity observed during the reservation.",
+          "No activity observed. Next time, Harbor will wait until one minute before this routine.",
+          "Missed twice. Reservations for this routine are paused for seven days."][r.demandResult.misses] +
+        "</small>"
       ])) : "") +
       part(
         "Background apps",

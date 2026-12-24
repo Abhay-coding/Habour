@@ -32,6 +32,14 @@ With server care and smart scheduling enabled, Harbor compares the next five-min
 - Manual jobs, prioritized work and running conversions keep their usual protections. This prediction only changes local scheduling. It cannot change Docker limits or restart an app.
 - Pause learning, turn off smart scheduling or reset learning to release the reservation. Stale readings and existing busy-hour reservations take precedence.
 
+### Checking routine predictions
+
+After Harbor actually delays work in advance, it watches the first five minutes of the expected routine. **Activity → Resources → Last routine check** shows the most recent result for up to a week. Two positive readings at least five seconds apart count as observed activity. That confirms the timing of the routine. It does not establish how much the delay helped.
+
+One miss cuts the next advance wait to one minute. Two misses pause reservations for seven days for that activity at that local time on the same type of day (weekday or weekend). Other activities remain eligible. A match restores the normal lead time. The last 14 days of results are stored locally and **Reset learning** clears them.
+
+Harbor discards unfinished checks on restart. It also skips scoring unused or late reservations, gaps over 30 seconds and CPU or memory observations affected by its own running jobs.
+
 ### Automatic indexing speed
 
 Harbor measures how quickly it indexes files during automatic scans. When the host is quiet, it compares five intervals at 64 entries per pass with five at 96. It keeps the larger batch only while throughput stays at least 15% higher. The comparison includes the wait between scheduler passes. **Activity → Resources** shows the measured speeds during a trial.

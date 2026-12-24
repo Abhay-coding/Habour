@@ -62,7 +62,13 @@ def forecast(history, model, prefs, now):
             continue
         if (local.date() - max(days)).days > 7:
             continue
-        choices.append(dict(signal=name, hits=hits, days=len(days), start=start))
+        previous = prior(model, name, start)
+        misses = previous["misses"] if previous else 0
+        if misses >= 2:
+            if start - previous["at"] < 7 * 86400:
+                continue
+            misses = 0
+        choices.append(dict(signal=name, hits=hits, days=len(days), start=start, misses=misses))
     return max(choices, key=lambda item: item["hits"], default=None)
 
 
@@ -83,8 +89,84 @@ def current(q, now):
     return None
 
 
+def prior(model, signal, start):
+    """Match the same local five-minute slot, separately for weekends."""
+    local = datetime.fromtimestamp(start)
+    for result in reversed(model.get("shortResults", [])):
+        at = result["at"]
+        if not 0 < start - at <= learning.WINDOW or result["signal"] != signal:
+            continue
+        past = datetime.fromtimestamp(at)
+        if (
+            past.date() < local.date()
+            and (past.weekday() >= 5) == (local.weekday() >= 5)
+            and (past.hour, past.minute) == (local.hour, local.minute)
+        ):
+            return result
+    return None
+
+
+def finish(q, now):
+    row = q.demand
+    q.demand = None
+    if (
+        not row.get("applied") or row.get("unknown") or "last" not in row
+        or not 0 <= now - row["last"] <= 30 or not enabled(q, now)
+    ):
+        return
+    model = q.state.setdefault("learning", {})
+    recent = [
+        r for r in model.get("shortResults", [])
+        if 0 < row["start"] - r["at"] <= learning.WINDOW
+    ]
+    misses = 0 if row.get("matched") else row.get("misses", 0) + 1
+    recent.append(dict(at=row["start"], signal=row["signal"], misses=misses))
+    model["shortResults"] = recent[-672:]
+    q.save()
+
+
+def observe(q, now):
+    """Only learn from a delay already in force when the predicted period starts."""
+    row = q.demand
+    if not row or not row["applied"]:
+        return
+    if now < row["at"] or now < row.get("last", row["at"]):
+        q.demand = None
+        return
+    if now < row["start"]:
+        return
+    if now >= row["end"]:
+        finish(q, now)
+        return
+    if row.get("unknown"):
+        return
+    if not enabled(q, now) or not 0 <= now - row.get("last", row["start"]) <= 30:
+        row["unknown"] = True
+        return
+    row["last"] = now
+    sample = dict(
+        q.metrics, playing=q.playing > now, focus=q.state["prefs"]["focus"],
+        working=any(j["state"] == "Running" for j in q.jobs),
+    )
+    observed = readings(sample, q.state["prefs"])[SIGNALS.index(row["signal"])]
+    if observed is None:
+        row["unknown"] = True
+    elif observed:
+        if now - row.setdefault("first", now) >= 5:
+            row["matched"] = True
+
+
+def feedback(q, now):
+    rows = q.state.get("learning", {}).get("shortResults", [])
+    if not rows or not 0 <= now - rows[-1]["at"] < 7 * 86400:
+        return None
+    return rows[-1]
+
+
 def update(q, history, now):
     """Keep one short reservation in memory. Live controls take over after expiry."""
+    if q.demand and now >= q.demand["end"]:
+        finish(q, now)
     if not enabled(q, now):
         q.demand = None
         return
@@ -94,17 +176,23 @@ def update(q, history, now):
     if q.demand_applied_at is not None and 0 <= now - q.demand_applied_at < 1800:
         q.demand = None
         return
-    row = forecast(history, q.state.get("learning", {}), q.state["prefs"], now)
-    q.demand = dict(row, at=now, end=row["start"] + STEP, applied=False) if row else None
+    model = q.state.get("learning", {})
+    row = forecast(history, model, q.state["prefs"], now)
+    q.demand = None
+    if not row:
+        return
+    q.demand = dict(row, at=now, end=row["start"] + STEP, applied=False)
 
 
 def defer(q, now):
     row = current(q, now)
-    if not row:
+    if not row or (row.get("misses") and now < row["start"] - 60):
         return ""
     label = row["signal"] if row["signal"] == "CPU demand" else row["signal"].lower()
     if not row["applied"]:
         row["applied"] = True
+        if now > row["start"]:
+            row["unknown"] = True
         q.demand_applied_at = now
         q.explain(
             "Scheduling", "Held background work for " + label,

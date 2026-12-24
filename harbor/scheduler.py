@@ -642,6 +642,7 @@ class Scheduler:
     def observe(self, m, now):
         with self.lock:
             self.metrics = m
+            demand.observe(self, now)
             if m.get("offline"):
                 self.scanner = None
             event = self.care.update(m, self.state["prefs"], now, self.state["care"])
