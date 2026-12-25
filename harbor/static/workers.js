@@ -1,6 +1,23 @@
 const workerButton = (op, label, symbol, style = "outline") =>
   btn("pool:" + op, label, symbol, style);
 const workerPost = (op, data = {}) => api("workers", { op, ...data });
+function workerEstimate(w) {
+  const estimate = w.estimate;
+  if (!estimate) return w.status;
+  if (estimate.reason) return estimate.reason;
+  const seconds = estimate.seconds;
+  const duration = seconds < 60 ? seconds + " sec" : Math.ceil(seconds / 60) + " min";
+  return "Estimated " + duration + " · " + (estimate.joules / 3600).toFixed(2) + " Wh";
+}
+
+function workerStatus(w) {
+  if (w.status === "Busy" && w.stats?.hot) return "Cooling down";
+  if (w.status === "Busy" && w.stats?.ram < 1024) return "Low memory";
+  if (w.status !== "Available") return w.status;
+  if (w.tasks.length) return "Working";
+  return w.resting ? "Automatic placement paused" : "Available";
+}
+
 function workerLine(w) {
   const stats = w.stats;
   return row(
@@ -8,8 +25,10 @@ function workerLine(w) {
     "laptop",
     w.name,
     [
-      w.status,
+      workerStatus(w),
       ...w.tasks,
+      w.start === w.end ? "All day" : w.start + ":00–" + w.end + ":00 server time",
+      w.battery ? "Battery allowed" : "Plugged in only",
       stats
         ? stats.cores +
           " cores · " +
@@ -30,12 +49,15 @@ async function loadWorkers() {
   try {
     const { workers, local, history } = await api("workers");
     if (!target.isConnected) return;
+    const ready = workers.filter(w => workerStatus(w) === "Available").length;
     target.innerHTML =
       '<div class="title"><h2>Trusted workers</h2>' +
       workerButton("pair", "Pair worker", "plus", "") +
       "</div>" +
       (workers.length
-        ? '<div class="topology" aria-label="Device map">' +
+        ? '<div class="topology" aria-label="Device map"><div class="between worker-summary"><b>' +
+          ready + " of " + workers.length + " available</b>" + workerButton("refresh", "Refresh workers", "refresh-cw", "") +
+          "</div>" +
           row(
             "Activity",
             "server",
@@ -66,6 +88,7 @@ async function loadWorkers() {
 }
 async function poolAction(command) {
   const [op, id, job] = command.split("/");
+  if (op === "refresh") return loadWorkers();
   if (op === "pair") {
     dialog("Pair a worker", '<p id="invite-start">Creating invitation…</p>');
     const start = $("#invite-start");
@@ -110,14 +133,15 @@ async function poolAction(command) {
     modal.close();
     return loadWorkers();
   }
-  const { workers } = await api("workers");
+  const video = op === "choose" || op === "auto" ? id : op === "send" ? job : null;
+  const { workers } = await api("workers" + (video ? "?video=" + encodeURIComponent(video) : ""));
   if (op === "choose") {
     return dialog(
       "Choose a worker",
       (workers.length
         ? workerButton("auto/" + id, "Choose automatically", "route", "primary")
         : "") +
-        "<p>Or send this video to one computer.</p>" +
+        (workers.length ? "<p>Or choose one computer. Estimates include transfer time and use your power settings. No video is sent until you approve.</p>" : "<p>Pair a trusted computer to process this video.</p>") +
         (workers.length
           ? list(
               workers.map((w) =>
@@ -125,8 +149,8 @@ async function poolAction(command) {
                   "pool:send/" + w.id + "/" + id,
                   "monitor",
                   w.name,
-                  w.status +
-                    (w.mac && w.status === "Offline" ? " · Wake enabled" : ""),
+                  workerEstimate(w) +
+                    (w.mac && w.status === "Offline" ? " · Can request wake" : ""),
                 ),
               ),
             )
@@ -142,7 +166,7 @@ async function poolAction(command) {
         esc(task.path) +
         "</p><p>Allow only checked computers to receive this original video. Harbor uses your speed and energy preferences and retries on another selection if needed. While this video waits locally, a selected computer can take it when free. Starting locally or pausing ends automatic placement.</p>" +
         workers
-          .map((w) => check(w.id, esc(w.name + " · " + w.status)))
+          .map((w) => check(w.id, esc(w.name + " · " + workerEstimate(w))))
           .join(""),
       "Approve & schedule",
       async (data) => {
@@ -163,7 +187,7 @@ async function poolAction(command) {
       "Send to " + w.name + "?",
       "<p>" +
         esc(task.path) +
-        "</p><p>This approves the job and sends the original file to " +
+        "</p><p>" + esc(workerEstimate(w)) + "</p><p>This approves the job and sends the original file to " +
         esc(w.name) +
         ". If the worker disconnects, Harbor will retry locally.</p>",
       "Approve & send",

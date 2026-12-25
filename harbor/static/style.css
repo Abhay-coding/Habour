@@ -808,6 +808,8 @@ video {
     display: none;
   }
 }
+.worker-summary { flex-wrap: wrap; gap: 4px; margin: 6px 0 12px; }
+.worker-summary b { color: var(--accent); }
 .topology .row {
   background: var(--panel);
   border: 1px solid var(--line);

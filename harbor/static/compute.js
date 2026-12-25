@@ -9,7 +9,7 @@ function jobDuration(seconds) {
 
 function jobGroup(job) {
   if (["Ready", "Failed", "Cancelled"].includes(job.state)) return "finished";
-  if (["Running", "Assigned"].includes(job.state)) return "running";
+  if (["Running", "Assigned", "Remote"].includes(job.state)) return "running";
   if (job.state === "Paused" || !job.approved) return "review";
   return "waiting";
 }

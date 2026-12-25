@@ -143,30 +143,33 @@ class Pool:
         del history[32:]
         self.q.save(message)
 
+    def comparison(self, j, key, now):
+        worker = self.workers[key]
+        stats = self.stats.get(key)
+        status = availability(worker, stats, now)
+        if status != "Available":
+            return dict(reason=status)
+        if any(task.get("assignment", {}).get("worker") == key for task in self.q.jobs):
+            return dict(reason="Already processing a video")
+        size = j["stamp"][0] + j["reserve"]
+        if stats["free"] < size + 512 * 1024**2:
+            return dict(reason="Not enough free space")
+        if self.shaky(key, now):
+            return dict(reason="Automatic placement paused after recent failures")
+        cores = min(16, stats["cores"]) * (1 - stats["cpu"] / 100)
+        transfer = size * 8 / (worker.get("mbps", 100) * 1e6)
+        work = j.get("duration", 60) * (0.04 if j["kind"] == "remux" else 4)
+        seconds = max(1, round((transfer + work / cores) * worker.get("pace", 1)))
+        return dict(seconds=seconds, joules=seconds * worker.get("watts", 65))
+
     def place(self, j, keys, now):
         choices = []
         for key in keys:
-            worker = self.workers.get(key)
-            stats = self.stats.get(key)
-            if (
-                not worker
-                or availability(worker, stats, now) != "Available"
-                or self.shaky(key, now)
-            ):
+            if key not in self.workers:
                 continue
-            if any(
-                task.get("assignment", {}).get("worker") == key for task in self.q.jobs
-            ):
-                continue
-            size = j["stamp"][0] + j["reserve"]
-            if stats["free"] < size + 512 * 1024**2:
-                continue
-            # Estimate wall time including transfer and software encoding.
-            cores = min(16, stats["cores"]) * (1 - stats["cpu"] / 100)
-            transfer = size * 8 / (worker.get("mbps", 100) * 1e6)
-            work = j.get("duration", 60) * (0.04 if j["kind"] == "remux" else 4)
-            seconds = max(1, round((transfer + work / cores) * worker.get("pace", 1)))
-            choices.append((seconds, seconds * worker.get("watts", 65), key))
+            estimate = self.comparison(j, key, now)
+            if "seconds" in estimate:
+                choices.append((estimate["seconds"], estimate["joules"], key))
         if not choices:
             return False
         j.pop("eligible", None)
@@ -507,8 +510,18 @@ def register_workers(app, q, owner):
         owner()
         with q.lock:
             if request.method == "GET":
+                rows = pool.listing()
+                if "video" in request.args:
+                    job = q.job(request.args["video"])
+                    if job["kind"] not in ("remux", "transcode") or job["state"] not in (
+                        "Suggested", "Queued", "Waiting", "Paused"
+                    ):
+                        abort(409, "This video is no longer waiting for placement.")
+                    now = time.time()
+                    for row in rows:
+                        row["estimate"] = pool.comparison(job, row["id"], now)
                 return jsonify(
-                    workers=pool.listing(),
+                    workers=rows,
                     history=q.state.get("placements", []),
                     local=[
                         j["kind"]

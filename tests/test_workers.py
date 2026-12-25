@@ -63,6 +63,22 @@ def assign(client, agent, j):
     agent.environ_base["HTTP_X_ASSIGNMENT"] = ticket
 
 
+def test_placement_preview_uses_scheduler_estimates(client, tmp_path):
+    agent = pair(client)
+    job = pending(client, tmp_path)
+    url = "/api/v1/workers?video=" + job["id"]
+    assert agent.get(url).status_code == 401
+    preview = client.get(url).json["workers"][0]["estimate"]
+    assert preview["seconds"] > 0 and preview["joules"] > 0
+    assert "assignment" not in job
+    agent.call("poll", **dict(STATS, free=1))
+    assert client.get(url).json["workers"][0]["estimate"]["reason"] == "Not enough free space"
+    agent.call("poll", **STATS)
+    assert client.post_json("workers", op="auto", id=job["id"], workers=[agent.key]).status_code == 200
+    assert str(preview["seconds"]) + "s" in job["reason"]
+    assert client.get(url).status_code == 409
+
+
 def test_worker_access(client, tmp_path):
     a = pair(client)
     b = pair(client)

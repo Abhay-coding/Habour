@@ -193,6 +193,8 @@ const { chromium } = require("playwright");
         .locator(".topology")
         .getByRole("button", { name: /Studio PC/ });
       await studio.waitFor();
+      await p.getByText("1 of 1 available").waitFor();
+      await click("Refresh workers");
       for (const width of [1440, 768, 360]) {
         await p.setViewportSize({ width, height: 900 });
         if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
@@ -216,6 +218,7 @@ const { chromium } = require("playwright");
         if (!planned.ok()) throw Error("Could not queue sample");
         await click("Activity");
         await click("Send to worker");
+        await p.locator("dialog").getByText(/Estimated .* Wh/).waitFor();
         await click("Choose automatically");
         await p.locator("dialog input[type=checkbox]").check();
         await click("Approve & schedule");
