@@ -863,6 +863,23 @@ video {
 .household p {
   overflow-wrap: anywhere;
 }
+.check-summary {
+  background: var(--selected);
+  padding: 16px;
+  border-radius: 14px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.check-summary.review {
+  background: var(--side);
+  border-left: 4px solid var(--purple);
+}
+.check-summary h3 { margin: 6px 0; }
+.check-summary ul { margin: 8px 0 0; padding-left: 18px; }
+.check-summary li + li { margin-top: 6px; }
+.check-summary + .list { padding-inline: 8px; }
+.check-summary + .list .row { gap: 8px; }
+.check-summary + .list .row small { margin-top: 4px; }
 .checks {
   display: grid;
   grid-template-columns: auto 1fr;

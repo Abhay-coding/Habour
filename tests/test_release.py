@@ -46,6 +46,19 @@ def test_household_access(client):
     assert guest.get("/api/v1/manage").status_code == 401
 
 
+def test_checks_keep_recovery_visible_when_storage_is_missing(client, tmp_path):
+    data = client.get("/api/v1/readiness").json
+    assert data["free"] >= 0 and data["disk"] is not None
+    assert data["update"]["version"]
+    assert data["protection"]["status"] == "Not configured"
+    assert not data["network"]["checked"]
+    (tmp_path / "Library").rename(tmp_path / "lost")
+    result = client.get("/api/v1/readiness")
+    assert result.status_code == 200
+    assert result.json["disk"] is None and result.json["free"] is None
+    assert not (tmp_path / "Library").exists()
+
+
 def test_clean_restore(client, tmp_path):
     home = tmp_path
     kit = tmp_path.with_name(tmp_path.name + "-kit")

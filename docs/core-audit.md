@@ -109,7 +109,9 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 **Implemented.** [Household roles and recovery](release.md), [private access monitoring](../harbor/network.py), [independent heartbeat](../harbor/heartbeat.py), [updates](../harbor/updates.py) and [Windows watchdog](../harbor/watchdog.py) have local or simulated coverage. Ubuntu rollback was exercised with a temporary user service. The Windows packaged crash and freeze checks passed.
 
-**Missing release deliverables.** The EXE is unsigned. The Linux updater expects a package absent from v0.2.35. No native mobile installer is attached. Configure signing and distribution, record supported hardware and app versions, and complete the five reference comparisons in the release checklist. Do not claim full CasaOS parity.
+**Release preparation.** [Server checks](release.md#check-your-server) now gives the owner a prioritized view of storage, backup coverage, update history, household permissions and private access. It keeps recovery guidance accessible when the Library disappears. The [packaging guide](release.md#linux-and-mobile-packaging) covers the Linux archive, optional Windows signing and native mobile profiles.
+
+**Still open.** The v0.2.35 release contains an unsigned EXE and lacks Linux and native mobile installers. Signing, distribution, supported hardware and app inventories, and the five reference comparisons remain open. Full CasaOS parity has not been established.
 
 **Acceptance trial.** Rebuild a clean machine from independent backups, verify real host startup after reboot and exercise upgrades and rollback on target systems. Test private access and independent outage alerts across Wi-Fi and cellular, including revocation and reconnect. Repeat 01 usability and accessibility checks on release builds.
 

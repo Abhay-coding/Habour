@@ -1,5 +1,17 @@
 # Release and recovery
 
+## Check your server
+
+Open **Devices → Server checks** as the owner. Start with the items at the top, then select a row for details.
+
+- **Library** shows free space or a missing drive. Reconnect the original mount before writing.
+- **Backups** reports the last verified copy and any failed restore check. **Recovery readiness** opens the drill results.
+- **Harbor** opens update settings and the last result. Check your backup before installing.
+- **Household** lets you review members and permissions. Review paired phones separately in Devices.
+- **Private access** distinguishes a configured address from a successful connection check. Verify access on your own phone before leaving home.
+
+Use **Check again** after changing the setup. Local checks cannot confirm a complete restore on a second computer.
+
 ## Access for your household
 
 In **Devices → Household** create a separate web sign-in for each person. Leave the household name blank for owner sign-in. A role change or removal ends that member's web sessions immediately. Phone grants are independent. Review each paired phone in Devices and revoke it separately. Owner recovery removes members, sessions, phone grants and workers.
@@ -91,7 +103,15 @@ The pinned [CasaOS v0.4.15 release](https://github.com/IceWhaleTech/CasaOS/relea
 | CASA-4 | Install, update, back up and remove an app | Apps and disposable Docker tests | Record catalog and third-party compatibility differences |
 | CASA-5 | Change layout, theme, shortcuts and language | Home and Settings | Review persistence, localization gaps and first-time users at all widths |
 
+## Linux and mobile packaging
+
+Run `sh deploy/package-linux.sh` from a committed revision. The script checks the installer, server and web entry point in the archive and verifies its checksum. The Linux updater expects both `harbor-linux.tar.gz` and `harbor-linux.tar.gz.sha256` in the corresponding versioned release.
+
+[Mobile build profiles](../mobile/eas.json) define internal preview builds and store builds. Configure the [platform credentials](apps.md) in the signing environment first. From `mobile`, select the preview profile for an internal Android APK or an iOS build for registered devices. Reserve the production profile for distribution with final identifiers, version numbers and signing. JavaScript bundle exports alone cannot be installed on phones.
+
 ## Windows release
+
+For a signed build, set `HARBOR_SIGNING_THUMBPRINT` to the code-signing certificate in the current user's personal certificate store. The script stops on an invalid signature. With no thumbprint the output is an unsigned preview. Set `HARBOR_BUILD_DIR` to keep a test build separate from the release directory.
 
 Run `./deploy/windows.ps1` in PowerShell on Windows x64 with Python 3.11 or 3.12 and Tk installed. The script builds in a separate environment, launches the packaged self-test and writes `dist/Harbor.exe` and its SHA-256 file. Publish both assets from the same commit. Verify the public download against the local hash. See [Windows setup](windows.md) for the first-run and pairing checks.
 

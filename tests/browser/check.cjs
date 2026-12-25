@@ -127,7 +127,22 @@ const { chromium } = require("playwright");
       await click("Devices");
       await click("Server checks");
       await p.getByText("HTTPS address", { exact: true }).waitFor();
-      await click("Backups");
+      for (const width of [1440, 768, 360]) {
+        await p.setViewportSize({width, height:900});
+        const checks = p.locator("dialog");
+        await checks.getByText("What needs attention").waitFor();
+        if (await checks.evaluate(d => d.scrollWidth > d.clientWidth)) throw Error("Server checks overflow");
+        await checks.screenshot({path:"test-results/checks"+width+".png"});
+      }
+      await p.locator('dialog [data-action="auto:updates"]').click();
+      await p.getByRole("heading", {name:"Harbor updates"}).waitFor();
+      await click("Close");
+      await click("Server checks");
+      await p.locator('dialog [data-action="auto:recovery"]').click();
+      await p.getByRole("heading", {name:"Recovery readiness"}).waitFor();
+      await click("Close");
+      await click("Server checks");
+      await p.locator('dialog [data-action="protection"]').click();
       await p.getByText("Backup coverage", {exact:true}).waitFor();
       await p.getByText("Recover to a new folder").click();
       await p.getByText("python -m harbor.restore recovered", {exact:true}).waitFor();

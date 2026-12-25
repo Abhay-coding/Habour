@@ -586,14 +586,31 @@ def create_app(directory=None):
             if action == "protection":
                 return jsonify(coverage(library))
             if action == "readiness":
-                library.check()
-                host = metrics(library.root)
+                try:
+                    library.check()
+                    host = metrics(library.root)
+                    available = True
+                except (OSError, HTTPException):
+                    # Keep recovery guidance available without substituting host disk figures.
+                    available = False
+                    host = metrics(base)
+                protection = coverage(library)
+                update = app.extensions["autonomy"].updater.view()
                 return jsonify(
+                    protection=protection,
+                    network=app.config["NETWORK"],
+                    update={key: update[key] for key in (
+                        "version", "policy", "checked", "error", "available", "blocked",
+                        "stage", "support", "last", "waiting"
+                    )},
+                    host=host["host"],
+                    checked=int(time.time()),
                     system=host["system"],
                     arch=platform.machine(),
                     cores=host["cores"],
                     ram=host["total"],
-                    free=host["capacity"] - host["taken"],
+                    free=host["free"] if available else None,
+                    disk=host["disk"] if available else None,
                     gpu=host["gpu"],
                     temperature=host["temp"],
                     media=all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")),

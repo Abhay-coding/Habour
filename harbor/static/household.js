@@ -178,38 +178,56 @@ async function protectionPanel() {
 async function readiness() {
   dialog("Server checks", "<p>Checking hardware and services…</p>");
   const target = $("dialog p");
-  const d = await api("readiness");
+  let d;
+  try {
+    d = await api("readiness");
+  } catch (error) {
+    if (target.isConnected && modal.open)
+      dialog("Server checks", "<p>" + esc(error.message) + "</p>" +
+        btn("readiness", "Try again", "refresh-cw", "primary"));
+    return;
+  }
   if (!target.isConnected || !modal.open) return;
+  const b = d.protection;
+  const issues = [];
+  if (d.free == null) issues.push("Reconnect the original Library drive before saving files.");
+  else if (d.disk >= 90) issues.push("Storage is nearly full. Review free space before uploading.");
+  if (b.external) issues.push("The external Library needs a separate backup.");
+  if (b.check === "Failed" || b.check === "Unavailable") issues.push("Check the backup repository before relying on it.");
+  if (b.status !== "Verified") issues.push("Backup · " + b.status);
+  if (b.apps.some(a => a.active && a.stale)) issues.push("Review missing or older app snapshots.");
+  if (d.network.outage) issues.push("Check private access before leaving your home network.");
+  if (d.update.last?.outcome === "Review required") issues.push("The last update needs review.");
   const rows = [
     ["Processor", d.system + " · " + d.arch + " · " + d.cores + " cores"],
     ["Memory", size(d.ram)],
-    [
-      "Backup",
-      (m.backup?.status || "Not configured") +
-        (m.backup?.verified
-          ? " · Last verified " + date(m.backup.verified)
-          : ""),
-    ],
-    ["Library", size(d.free) + " free"],
     ["GPU usage", d.gpu == null ? "Unavailable" : d.gpu + "%"],
-    [
-      "Temperature",
-      d.temperature == null ? "Unavailable" : Math.round(d.temperature) + " °C",
-    ],
+    ["Temperature", d.temperature == null ? "Unavailable" : Math.round(d.temperature) + " °C"],
     ["Video tools", d.media ? "Installed" : "Install FFmpeg and ffprobe"],
     ["Docker", d.docker ? "Connected" : "Disabled or unavailable"],
     ["HTTPS address", d.origin || "Local only"],
   ];
-  dialog(
-    "Server checks",
-    '<dl class="checks">' +
-      rows
-        .map(
-          ([name, value]) => "<dt>" + name + "</dt><dd>" + esc(value) + "</dd>",
-        )
-        .join("") +
-      '</dl><details><summary>Recover a backup</summary><p>On the recovery host, load your private backup settings and run this in the Harbor environment. Choose a new destination and open the terminal link on that host.</p><pre class="console">python -m harbor.restore recovered</pre></details><p>For private access, connect both devices to your private network and check the HTTPS address from your phone.</p>' +
-      btn("protection", "Backups", "shield-check", "outline") +
-      btn("readiness", "Check again", "refresh-cw", "outline"),
-  );
+  const access = d.origin
+    ? d.network.checked ? d.network.status + " · " + date(d.network.checked) : "HTTPS configured · Connection unverified"
+    : "Local only · Set up private HTTPS before pairing";
+  const last = d.update.last;
+  dialog("Server checks",
+    '<section class="check-summary' + (issues.length ? ' review' : '') + '"><small>' +
+    esc(d.host) + " · " + date(d.checked) + "</small><h3>" +
+    (issues.length ? "What needs attention" : "No immediate issues found") + "</h3>" +
+    (issues.length ? "<ul>" + issues.map(t => "<li>" + esc(t) + "</li>").join("") + "</ul>" : "") +
+    "</section>" +
+    list([
+      row("storage", "hard-drive", "Library", d.free == null ? "Unavailable" : size(d.free) + " free"),
+      row("protection", "shield-check", "Backups", (b.check === "Failed" ? "Restore check failed" : b.status) + (b.verified ? " · Last copy " + date(b.verified) : "")),
+      row("auto:recovery", "history", "Recovery readiness", "Review restore drills and recovery points"),
+      row("auto:updates", "download", "Harbor " + d.update.version,
+        (d.update.support || updateText(d.update)) + (last ? " · Last update: " + last.outcome : "")),
+      row("house:list", "users", "Household", "Review members and permissions"),
+    ]) +
+    '<h3>Private access</h3><p>' + esc(access) + '</p>' +
+    '<small>Check the address from a paired phone before relying on remote access.</small>' +
+    '<h3>Hardware and services</h3><dl class="checks">' +
+    rows.map(([key,value]) => "<dt>" + key + "</dt><dd>" + esc(value) + "</dd>").join("") +
+    '</dl>' + btn("readiness", "Check again", "refresh-cw", "outline"));
 }
