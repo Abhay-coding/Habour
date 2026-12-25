@@ -543,7 +543,7 @@ function render() {
           btn("queue", "Queued jobs", "timer", "outline") +
           btn("scenes", "Test scenarios", "sliders-horizontal", "outline") +
           "</div>"
-        : '<div id="autonomy">Loading automation…</div><div id="compute">Loading local compute…</div>') +
+        : '<div id="queue-glance"></div><div id="autonomy">Loading automation…</div><div id="compute">Loading local compute…</div>') +
       list(
         account.events.map(
           (e) =>

@@ -7,6 +7,36 @@ function jobDuration(seconds) {
   return seconds < 60 ? "under a minute" : "about " + Math.ceil(seconds / 60) + " min";
 }
 
+function jobGroup(job) {
+  if (["Ready", "Failed", "Cancelled"].includes(job.state)) return "finished";
+  if (["Running", "Assigned"].includes(job.state)) return "running";
+  if (job.state === "Paused" || !job.approved) return "review";
+  return "waiting";
+}
+
+function queueGlance(jobs, focus) {
+  const target = $("#queue-glance");
+  if (!target) return;
+  const groups = {running:"In progress", review:"Needs input", waiting:"Waiting", finished:"History"};
+  const counts = {running:0, review:0, waiting:0, finished:0};
+  for (const job of jobs) counts[jobGroup(job)]++;
+  const next = jobs.find(j => jobGroup(j) === "review") || jobs.find(j => jobGroup(j) === "waiting");
+  const note = focus ? "Focus mode is holding background work." :
+    next ? (next.kind === "index" ? "Library indexing" : next.path) + " · " + next.reason :
+    counts.running ? "Processing now. Select a group for details." : "No active jobs.";
+  if (target.querySelector(".queue-groups")) {
+    for (const [key, value] of Object.entries(counts))
+      target.querySelector('[data-action="compute:group/' + key + '"] strong').textContent = value;
+    target.querySelector("p").textContent = note;
+    return;
+  }
+  target.innerHTML = '<section class="card queue-summary"><div class="between"><h2>Work queue</h2>' +
+    computeButton("jump", "View queue", "arrow-down", "") + '</div><div class="queue-groups">' +
+    Object.entries(groups).map(([key, label]) => '<button data-action="compute:group/' + key +
+      '"><strong>' + counts[key] + '</strong>' + label + '</button>').join("") +
+    '</div><p class="muted">' + esc(note) + '</p></section>';
+}
+
 function jobCard(job) {
   const done = ["Failed", "Cancelled", "Ready"].includes(job.state);
   const index = job.kind === "index";
@@ -34,7 +64,9 @@ function jobCard(job) {
     "<div><h3>" +
     esc(index ? (job.routine ? "Daily index refresh" : "Library indexing") : job.path) +
     "</h3><small>" +
-    esc(job.kind + " · " + job.state + " · " + job.reason) +
+    esc(({index:"Index files", transcode:"Convert video", remux:"Repackage video"})[job.kind] || job.kind) +
+    (job.placement ? " · " + esc(job.placement) : "") + "<br>" +
+    esc(job.state + " · " + job.reason) +
     (!done && job.estimate && job.placement === "Local server" ? " · " + jobDuration(job.estimate) + " total" : "") +
     (index ? " · " + job.count + " files" : "") +
     '</small></div></div><div class="tools">' +
@@ -56,6 +88,7 @@ async function loadCompute(force = false) {
     if (target.computeRequest !== request || !target.isConnected || (!force && target.contains(document.activeElement))) return;
     computeState = s;
     const p = s.prefs;
+    queueGlance(s.jobs, p.focus);
     const waiting = s.jobs.filter(
       (j) => !["Cancelled", "Failed", "Ready"].includes(j.state),
     );
@@ -99,7 +132,7 @@ async function loadCompute(force = false) {
         "Private access",
         s.network.status,
       ) +
-      '<div class="between"><h2>Compute</h2>' +
+      '<div class="between"><h2 id="queue-heading" tabindex="-1">Compute</h2>' +
       computeButton("settings", "Preferences", "sliders-horizontal", "") +
       "</div>" +
       '<div class="tools">' +
@@ -176,12 +209,28 @@ async function loadCompute(force = false) {
       '<div class="title"><h2>Server history</h2></div>';
     icons();
   } catch (e) {
-    if (target.computeRequest === request) target.textContent = e.message;
+    if (target.computeRequest === request && target.isConnected) {
+      target.textContent = e.message;
+      $("#queue-glance").innerHTML = row("compute:retry", "refresh-cw", "Refresh queue", "Current jobs unavailable");
+    }
   }
 }
 
 async function computeAction(key) {
   const [op, id] = key.split("/");
+  if (op === "retry") return loadCompute(true);
+  if (op === "jump") {
+    const heading = $("#queue-heading");
+    heading.focus({preventScroll:true});
+    heading.scrollIntoView({block:"start"});
+    return;
+  }
+  if (op === "group") {
+    const selected = computeState.jobs.filter(job => jobGroup(job) === id);
+    const labels = {running:"In progress", review:"Needs input", waiting:"Waiting", finished:"History"};
+    return dialog(labels[id], selected.map(jobCard).join("") ||
+      '<p class="muted">No jobs in this group.</p>');
+  }
   if (op === "play") return player("id=" + id, "Adapted video");
   if (op === "recovery") {
     const s = await api("compute?services=1");

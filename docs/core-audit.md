@@ -93,6 +93,8 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 **Accepted for the original compute criteria.** [Playback](../harbor/playback.py), the [scheduler](../harbor/scheduler.py) and [recovery](../harbor/recovery.py) implement direct play, remux, conversion, local queues, resource limits, forecasts and bounded restarts. The [compute tests](../tests/test_compute.py) ran all three media paths with generated video. Disposable Docker recovery and automated manual-stop and retry safeguards passed.
 
+**Activity.** Open the work queue to filter running and assigned jobs, requests for approval, paused tasks, waiting work and history. The queue shows job location and reasons. **View queue** moves keyboard focus to the compute controls.
+
 **Remaining release coverage.** No missing feature was identified against the listed 05 pass criteria. Verify sustained playback, sensor accuracy, heat, battery and storage limits on the intended laptop under 07. A simulated pressure test cannot establish real hardware performance.
 
 ## 06 Trusted workers
