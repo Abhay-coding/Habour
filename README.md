@@ -8,7 +8,7 @@ Your files, your apps and your photos, running on a computer you already own.
 
 [**Download for Windows**](https://github.com/Abhay-coding/Habour/releases/latest/download/Harbor.exe) &nbsp;·&nbsp; [Install on Linux](docs/development.md#linux-host) &nbsp;·&nbsp; [Watch with sound](docs/media/harbor.mp4)
 
-<a href="docs/media/harbor.mp4"><img src="docs/media/harbor.webp" width="900" alt="A closed laptop with a sticky note saying old laptop opens to a sunrise. Harbor starts, restores a deleted photo, restarts an app at 3 a.m. and appears on a phone. The note now says home server."></a>
+<a href="docs/media/harbor.mp4"><img src="docs/media/harbor.webp" width="900" alt="An old laptop wakes up on a desk at night. Someone presses Start my server and the Harbor dashboard opens. A phone scans a code to connect, Harbor repairs a failed app at 3 a.m., and morning light reaches the desk. The best server is the one you already have."></a>
 
 <sub>A 24-second look at Harbor. The screens use sample data.</sub>
 
