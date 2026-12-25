@@ -4,7 +4,7 @@ An owner can send one pending video conversion to a computer they trust. The ser
 
 ## Pair a computer
 
-1. Set up a private HTTPS origin as described in the [server guide](../README.md#linux-host). The worker must trust its certificate. Plain HTTP is accepted only on loopback for local testing.
+1. Set up a private HTTPS origin as described in the [server guide](development.md#linux-host). The worker must trust its certificate. Plain HTTP is accepted only on loopback for local testing.
 2. On the second computer, use the same Harbor checkout, a Python virtual environment with `requirements.txt`, and a maintained FFmpeg build with H.264 and AAC encoders on PATH. The server needs FFmpeg and ffprobe as well.
 3. Sign in as the owner and open **Devices → Pair worker**. In an activated environment on the worker, run the following with your own private server address.
 

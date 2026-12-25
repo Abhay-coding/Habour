@@ -1,5 +1,7 @@
 # Get to know Harbor
 
+![Harbor dashboard with sample readings, app shortcuts and recent files](dashboard.png)
+
 [Test evidence](core-audit.md)
 
 Start on **Home → Try the demo**. Atlas is a sample server. You can try sharing, uploading, restoring and choosing a computer without sending a file or changing the network. **Set up my server** leaves the tour and starts real setup.

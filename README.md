@@ -2,55 +2,117 @@
 
 # Harbor
 
-**Turn a spare laptop into a home server.**
+### Turn a spare laptop into a home server.
 
-Keep files at home, check on your apps and see how your laptop is doing from your phone.
+Your files, your apps and your photos, running on a computer you already own.
 
-[**Download for Windows (64-bit)**](https://github.com/Abhay-coding/Habour/releases/latest/download/Harbor.exe) &nbsp; · &nbsp; [Setup guide](docs/windows.md) &nbsp; · &nbsp; [What's new](https://github.com/Abhay-coding/Habour/releases)
+[**Download for Windows**](https://github.com/Abhay-coding/Habour/releases/latest/download/Harbor.exe) &nbsp;·&nbsp; [Install on Linux](docs/development.md#linux-host) &nbsp;·&nbsp; [Watch with sound](docs/media/harbor.mp4)
+
+<a href="docs/media/harbor.mp4"><img src="docs/media/harbor.webp" width="900" alt="A closed laptop with a sticky note saying old laptop opens to a sunrise. Harbor starts, restores a deleted photo, restarts an app at 3 a.m. and appears on a phone. The note now says home server."></a>
+
+<sub>A 24-second look at Harbor. The screens use sample data.</sub>
 
 </div>
 
-![Harbor dashboard with sample readings, app shortcuts and recent files](docs/dashboard.png)
+## What is a home server?
+
+It's a computer that stays on at home and looks after things for you. It can keep your files, run your apps and be there when you check in from your phone. Companies rent you theirs by the month. That laptop in the drawer can do the same job.
+
+Harbor is the app that gets it there. You open one file, press **Start my server** and use everything else from a web page. There's no Harbor cloud account to create, and your files stay on your own drive.
 
 > [!IMPORTANT]
-> Harbor is an unsigned development preview. Windows may show an unknown publisher warning. Start with copies of files and keep a separate backup.
+> Harbor is an early preview. The Windows app isn't signed yet, so Windows may warn you about an unknown publisher. Start with copies of your files and keep a separate backup.
 
-## Your first five minutes
+## Get started in five minutes
 
-1. **Start Harbor.** Open [Harbor.exe](https://github.com/Abhay-coding/Habour/releases/latest/download/Harbor.exe) on your Windows PC and choose **Start my server**. No coding or Python installation needed.
-2. **Make it yours.** Your browser opens automatically. Create an owner account and save the recovery key somewhere other than this computer.
-3. **Try a file.** Upload a copy of a photo in **Files**. Delete it, then open **Recycle bin** to restore it. Harbor keeps deleted files for 30 days.
+1. **Start it.** Download [Harbor.exe](https://github.com/Abhay-coding/Habour/releases/latest/download/Harbor.exe) on a 64-bit Windows PC, open it and choose **Start my server**. You don't need Python or administrator access.
+2. **Make it yours.** Your browser opens by itself. Create an owner account, then save the recovery key somewhere other than this computer. It's shown only once.
+3. **Try it out.** Open **Files** and upload a copy of a photo. Delete it, then bring it back from the **Recycle bin**.
 
-Keep the launcher open and the computer awake. If you close the browser, choose **Open dashboard** in the launcher to get back in.
+Keep the Harbor window open and the computer awake, because closing the window stops the server. The [Windows guide](docs/windows.md) covers starting with Windows, checking your download and fixing problems.
 
-## What can Harbor do for me?
+## What it does for you
 
-| When you want to… | Open | What you'll find |
-| --- | --- | --- |
-| Find a photo or share a folder | [Files](docs/files.md) | Uploads, recovery, drives and [photo backups](docs/cloud.md) |
-| Check backups, updates and access | [Devices → Server checks](docs/release.md#check-your-server) | What needs attention and where to fix it |
-| Check on a slow laptop | [Activity](docs/compute.md) | What's using resources and which tasks can wait |
-| Run your own apps | [Apps](docs/apps.md) | Install and manage apps with Docker |
-| See why an app restarted | [Activity → Repairs](docs/autonomy.md) | What Harbor tried, what recovered and what needs your attention |
+### Keeps your files, even the ones you delete
 
-Harbor can restart apps you approve. For example, if several apps rely on the same database and it stops working, Harbor checks the database first. You can pause automation at any time.
+![Harbor's Files page after a deleted photo is restored to the library](docs/media/restore.jpg)
 
-## Check in from your phone
+Upload, search, sort and share from any browser that can reach your server. Deleted files wait in the recycle bin for 30 days. Run **Activity → Index files** once, and Harbor can also notice when a lot of files suddenly change or disappear. It then pauses folder sync and recycle bin cleanup until you've had a look.
 
-Use your phone's browser. You don't need to install a separate Harbor app.
+The library is an ordinary folder on your drive, so nothing is locked in a special format. For a second copy on another disk, Linux servers can run encrypted [restic](https://restic.net) backups that Harbor test-restores each time. [Files](docs/files.md) · [Photos and backups](docs/cloud.md)
 
-1. Connect both devices to the same private [Tailscale network](docs/windows.md#pair-a-phone).
-2. Choose **Enable private pairing** in the Windows launcher.
-3. Open **Devices → Pair phone → Use phone camera** on the dashboard. Scan the code and tap **Pair this device**.
+### Gets your apps running again
 
-Your phone starts with read-only access. You choose which controls to allow in **Devices**. Keep Harbor off the public internet.
+![A Harbor repair record. An app failed its health check at 3:04 a.m., Harbor restarted it and it is stable again](docs/media/repair.jpg)
 
-<details>
-<summary><strong>More guides and developer resources</strong></summary>
+When an app you've approved stops working, Harbor checks what it depends on, restarts it and watches to see that it stays up. If the database behind three apps goes down, Harbor deals with the database first. Every step is written down in plain words, and **Pause all** puts a stop to automatic work.
 
-- [Windows setup, automatic startup and troubleshooting](docs/windows.md)
-- [Connect a second computer to help with background work](docs/workers.md)
-- [Run from source, install on Linux or run tests](docs/development.md)
-- [Mobile app source](mobile/) · [Release checklist](docs/release.md) · [Product status](docs/core-audit.md)
+It won't keep trying forever. A server gets at most three automatic restarts in ten minutes, and an app that keeps failing is left for you to review. Apps run in [Docker](https://docs.docker.com/get-started/get-docker/), which is optional and off until you [turn it on](docs/apps.md#enable-the-integrations). Install from the small built-in catalog or bring your own Compose file. [Apps](docs/apps.md) · [Repairs](docs/autonomy.md#repairs)
 
-</details>
+### Goes easy on an old laptop
+
+Harbor keeps an eye on heat, memory, battery and disk space. Heavy jobs, such as converting a video, wait until the computer is cool and free. Over a few weeks it learns when you're usually busy and plans around that. If you have a faster PC, you can let it take the video work instead.
+
+These patterns come from small hourly summaries stored on your server. They never include file names or what you watched, and they aren't uploaded. [How it decides](docs/compute.md) · [Add a second computer](docs/workers.md)
+
+### Fits in your pocket
+
+![Harbor's home page on a phone, showing server health, memory, storage and apps](docs/media/phone.jpg)
+
+Open Harbor in your phone's browser to see whether everything is all right. Connect both devices to the same private [Tailscale](https://tailscale.com/download) network, choose **Enable private pairing** in the Harbor window, then scan the code under **Devices → Pair phone**.
+
+A new phone can only look. You decide what else it may do, and you can remove it at any time. Please don't open Harbor to the public internet. [Pair a phone](docs/windows.md#pair-a-phone)
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    phone["📱 Your phone"] -- "private network" --> harbor
+    browser["💻 Your browser"] --> harbor
+    subgraph laptop["The spare laptop"]
+        harbor["⛵ Harbor"] --> files["Files and history"]
+        harbor --> apps["Your apps<br/>(Docker, optional)"]
+        harbor --> care["Health checks<br/>and repairs"]
+    end
+    harbor -. "video jobs" .-> pc["🖥️ A faster PC<br/>(optional)"]
+```
+
+Harbor is one Python program that serves its own web page. It listens only on the laptop itself (`127.0.0.1:8787`) until you set up private access. Settings are JSON files and history is a SQLite database, so there's no separate database to run. The dashboard is plain JavaScript with no build step.
+
+## Run it from source
+
+You need Git and Python 3.11 or 3.12.
+
+```sh
+git clone https://github.com/Abhay-coding/Habour.git
+cd Habour
+python -m venv .venv
+```
+
+On Windows:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m harbor
+```
+
+On Linux:
+
+```sh
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m harbor
+```
+
+Then open [127.0.0.1:8787](http://127.0.0.1:8787). Until you set up an owner you'll see a demo server called Atlas, so you can click around without touching a real file. To run the tests, install `pytest` and use `python -m pytest -q tests`. The [developer guide](docs/development.md) has the rest.
+
+## Good to know
+
+**Is it ready for my only copy of something?** No. Automated tests pass on Windows and Linux, but long runs on real old laptops and checks on physical phones are still to come. The [product status](docs/core-audit.md) lists what has been checked and what hasn't.
+
+**Does it work without internet?** Yes, for the dashboard, files and apps you've already installed. You need a connection to download apps and updates, and to reach Harbor from outside your home.
+
+**Is there a phone app to install?** Not yet. The browser version works today, and the source for a companion app is in [mobile](mobile/).
+
+**Where do I ask for help or report a problem?** [Open an issue](https://github.com/Abhay-coding/Habour/issues) and say what you expected and what happened. Leave out passwords, recovery keys and pairing codes.
+
+[What's new](https://github.com/Abhay-coding/Habour/releases) · [Get to know the dashboard](docs/home.md) · [Backups, updates and recovery](docs/release.md)

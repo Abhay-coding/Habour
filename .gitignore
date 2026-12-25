@@ -76,6 +76,7 @@ node_modules/
 .expo/
 dist/
 test-results/
+brag-output*/
 coverage/
 playwright-report/
 blob-report/
