@@ -111,7 +111,7 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 **Release preparation.** [Server checks](release.md#check-your-server) now gives the owner a prioritized view of storage, backup coverage, update history, household permissions and private access. It keeps recovery guidance accessible when the Library disappears. The [packaging guide](release.md#linux-and-mobile-packaging) covers the Linux archive, optional Windows signing and native mobile profiles.
 
-**Still open.** The v0.2.38 packages are an unsigned EXE, a Linux archive and a signed Android app. The Android app has been paired on an emulator only. There is no native iPhone app. Checks on physical phones remain open. Signing, distribution, supported hardware and app inventories, and the five reference comparisons remain open. Full CasaOS parity has not been established.
+**Still open.** The v0.2.39 packages are an unsigned EXE, a Linux archive and a signed Android app. The Android app has been paired on an emulator only. There is no native iPhone app. Checks on physical phones remain open. Signing, distribution, supported hardware and app inventories, and the five reference comparisons remain open. Full CasaOS parity has not been established.
 
 **Acceptance trial.** Rebuild a clean machine from independent backups, verify real host startup after reboot and exercise upgrades and rollback on target systems. Test private access and independent outage alerts across Wi-Fi and cellular, including revocation and reconnect. Repeat 01 usability and accessibility checks on release builds.
 
