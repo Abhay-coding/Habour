@@ -6,6 +6,8 @@ import * as Network from "expo-network";
 import { AppState } from "react-native";
 import * as Tasks from "expo-task-manager";
 import * as Background from "expo-background-task";
+import { ask } from "./background";
+import { base, lost } from "./link";
 
 const task = "harbor-camera";
 const running = new Set();
@@ -18,19 +20,28 @@ export async function headers(p) {
     "Content-Type": "application/json",
   };
 }
-export async function request(p, route, data) {
-  const response = await fetch(p.url + "/api/v1/" + route, {
+export async function request(p, route, data, limit) {
+  const options = {
     headers: await headers(p),
     method: data ? "POST" : "GET",
     body: data ? JSON.stringify(data) : undefined,
+  };
+  const { ok, value } = await ask(
+    (await base(p)) + "/api/v1/" + route,
+    options,
+    limit,
+  ).catch((e) => {
+    lost(p);
+    throw e;
   });
-  const value = await response.json();
-  if (!response.ok) throw Error(value.error || "Transfer unavailable");
+  if (!ok) throw Error(value.error || "Transfer unavailable");
   return value;
 }
 
 export async function upload(p, policy, show, active, deadline = 0) {
   const background = deadline > 0;
+  // A lost connection must not hold the job, or later uploads, forever.
+  const limit = background ? 120000 : 0;
   const cursor = "cursor." + p.id;
   async function allowed() {
     if (background) {
@@ -91,7 +102,16 @@ export async function upload(p, policy, show, active, deadline = 0) {
         }
         const details = await Photos.getAssetInfoAsync(asset, {
           shouldDownloadFromNetwork: false,
+        }).catch((e) => {
+          if (/ACCESS_MEDIA_LOCATION/.test(e.message))
+            throw Error("Allow photo access to continue");
+          return null;
         });
+        // One unreadable photo must not stop the rest.
+        if (!details) {
+          skipped++;
+          continue;
+        }
         const uri = details.localUri || asset.uri;
         if (!uri.startsWith("file://")) {
           skipped++;
@@ -112,7 +132,7 @@ export async function upload(p, policy, show, active, deadline = 0) {
           size: info.size,
           md5: info.md5,
         };
-        let state = await request(p, "camera", file);
+        let state = await request(p, "camera", file, limit);
         while (!state.complete) {
           await allowed();
           const chunk = await Files.readAsStringAsync(uri, {
@@ -125,7 +145,7 @@ export async function upload(p, policy, show, active, deadline = 0) {
             ...file,
             chunk,
             offset: state.offset,
-          });
+          }, limit);
           show(
             "Uploading · " +
               Math.floor((100 * state.offset) / file.size) +

@@ -29,7 +29,10 @@ $app = Join-Path $work 'mobile'
 $temp = Join-Path $work 'temp'
 New-Item -ItemType Directory -Force $temp | Out-Null
 $env:TEMP = $env:TMP = $temp
-robocopy (Join-Path $project 'mobile') $app /MIR /XD android ios node_modules .expo dist /NFL /NDL /NJH /NJS /NP | Out-Null
+$source = Join-Path $project 'mobile'
+# Full paths, so the Android code inside mobile\modules is still copied.
+$skip = foreach ($root in $source, $app) { foreach ($name in 'android', 'ios') { Join-Path $root $name } }
+robocopy $source $app /MIR /XD @skip node_modules .expo dist /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw 'Cannot copy the phone app' }
 
 $version = [regex]::Match((Get-Content -Raw harbor/__init__.py), 'VERSION = "(\d+)\.(\d+)\.(\d+)"')

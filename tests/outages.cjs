@@ -13,8 +13,10 @@ async function test() {
   let registered = false,
     connected = true,
     run,
-    healthy = false;
+    healthy = false,
+    stuck = false;
   const notices = [];
+  const link = { home: false, near: () => link.around, check: async () => link.home, find: async () => null, trust: () => {} };
   const native = {
     "expo-secure-store": {
       getItemAsync: (k) => store.get(k),
@@ -41,26 +43,38 @@ async function test() {
       },
     },
     "react-native": { Platform: { OS: "ios" } },
+    expo: { requireOptionalNativeModule: (name) => name === "HarborLink" ? link
+      : ({ wait: async () => { if (!stuck) await new Promise(() => {}); } }) },
+    "expo-file-system/legacy": { createDownloadResumable: null },
+    "expo/fetch": { fetch: (...args) => send(...args) },
   };
   const context = vm.createContext({
     require: name => {
-      assert.equal(name, "./reachability");
-      return require("../mobile/reachability");
+      assert(["./reachability", "./route"].includes(name));
+      return require("../mobile/" + name.slice(2));
     },
-    setTimeout,
-    clearTimeout,
+    // No timers and no global fetch: both stand still when the app has no screen.
     AbortController,
-    fetch: async (url, opts) => {
+  });
+  const send = async (url, opts) => {
+      if (stuck)
+        return new Promise((_, fail) =>
+          opts.signal.addEventListener("abort", () => fail(Error("aborted"))),
+        );
       if (url === "https://monitor.invalid/home.json") {
         assert.equal(opts.credentials, "omit");
         assert(!opts.headers.Authorization);
         return {ok:true, json:() => ({at: Math.floor(Date.now()/1000), misses:0})};
       }
+      if (opts.headers) {
+        assert.equal(opts.headers.Authorization, "Bearer test-only");
+        assert.equal(url, (link.home ? "https://192.168.1.5:8788" : "https://harbor.t.ts.net:8443") + "/api/v1/status");
+        return { ok: healthy, json: () => (healthy ? { setup: false, signed: true } : { error: "Pair this phone again." }) };
+      }
       assert.equal(url, profile.url + "/api/v1/status");
       assert(!opts.headers);
       return { ok: healthy, json: () => ({ setup: false }) };
-    },
-  });
+  };
   const code = fs.readFileSync(
     require("node:path").join(__dirname, "../mobile/outages.js"),
     "utf8",
@@ -68,7 +82,10 @@ async function test() {
   const mod = new vm.SourceTextModule(code, { context });
   await mod.link(
     (name) =>
-      new vm.SyntheticModule(
+      name.startsWith("./") ? new vm.SourceTextModule(
+        fs.readFileSync(require("node:path").join(__dirname, "../mobile/" + name.slice(2) + ".js"), "utf8"),
+        { context },
+      ) : new vm.SyntheticModule(
         Object.keys(native[name]),
         function () {
           for (const [key, value] of Object.entries(native[name]))
@@ -81,6 +98,11 @@ async function test() {
   const { observe, scheduleOutages } = mod.namespace;
   await scheduleOutages();
   assert(registered);
+  stuck = true;
+  assert.equal(await run(), 1);
+  assert.equal(JSON.parse(store.get("reach.server1")).failures, 1);
+  store.delete("reach.server1");
+  stuck = false;
   let now = Date.now() - 90000;
   connected = false;
   await observe(profile, false, now);
@@ -119,6 +141,31 @@ async function test() {
   for (const offset of [0,15000,30000,45000]) await observe(profile,false,now+offset);
   assert.equal(notices.length,3);
   assert.match(notices[2].content.body,/monitor can reach/);
+  // Paired over Wi-Fi: leaving home is silent, a missing server at home is not.
+  const wifi = (id) => {
+    store.set(id, "test-only");
+    store.set("hosts", JSON.stringify([{ id, url: "https://192.168.1.5:8788", pin: "p".repeat(43), outages: true }]));
+    store.delete("reach." + id);
+  };
+  const missed = (id) => JSON.parse(store.get("reach." + id) || "{}").failures || 0;
+  wifi("a");
+  assert.equal(await run(), 1);
+  assert.equal(missed("a"), 0);
+  link.around = true;
+  await run();
+  assert.equal(missed("a"), 1);
+  link.home = true;
+  await run();
+  assert.equal(missed("a"), 0);
+  wifi("b");
+  link.home = link.around = false;
+  store.set("link.b", JSON.stringify({ away: "https://harbor.t.ts.net:8443" }));
+  await run();
+  assert.equal(missed("b"), 0);
+  healthy = false;
+  await run();
+  assert.equal(missed("b"), 0, "a revoked phone still reached the server");
+  assert.match(require("../mobile/reachability").connectionMessage(null, true), /off, asleep/);
   console.log("Phone outage and recovery checks passed");
 }
 test().catch((e) => {

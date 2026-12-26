@@ -7,9 +7,10 @@ function verdict(sample, now) {
   return "unknown";
 }
 
-function connectionMessage(result) {
+function connectionMessage(result, wifi = false) {
   if (result === "route") return "The monitor can reach Harbor. Check your phone’s private connection.";
   if (result === "outage") return "Both your phone and the monitor lost contact. Check the server and its network.";
+  if (wifi) return "Your phone cannot reach the server. It may be off, asleep or offline.";
   return "Your phone cannot reach the server. Check private access.";
 }
 

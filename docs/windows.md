@@ -1,12 +1,43 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.38). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.39). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Harbor opens in its own window. Create your owner account there and save the recovery key somewhere safe. If no window appears, choose **Open dashboard**. The window uses Chrome if that is your default browser, and Microsoft Edge otherwise. Without either, Harbor opens in a normal browser tab.
 
 Keep the launcher open or minimized. Closing it stops the server. The default address is `http://127.0.0.1:8787`. Data stays in `%LOCALAPPDATA%\Harbor\Data` when you replace the EXE. Existing source installations are separate. To reuse one, stop it, back up its data and set `HARBOR_HOME` to its data directory before launch.
 
 ## Pair a phone
+
+### Android on your home Wi-Fi
+
+No account and no Tailscale. The phone and this PC must be on the same network.
+
+1. In the dashboard open **Devices → Pair phone** and choose **Android on this Wi-Fi**.
+2. The first time, Harbor shows the network's name. Choose **Yes, this is home** only at home. If Windows asks about Harbor, choose **Allow**. This needs a Windows administrator account.
+3. Scan the code with the phone's camera. Tap **Get the app** and install it, then return to the page and tap **Finish in the app**.
+4. Check the server's name and tap **Connect**.
+
+The code works once, for 15 minutes, while its window is open. Access starts read-only.
+
+Harbor listens on port 8788 of that network only, and stops when the PC joins a network you haven't approved. Phones can pair and use phone actions there. The dashboard and sign-in are not reachable. The connection is encrypted with a key kept in `wifi.key` in the data folder. Phones trust that key only, so losing it means pairing them again. Backups and exports leave it out. **Devices → Phone access** turns this off.
+
+If the phone can't connect, open **Phone can't connect?** under the code. A **Cancel** in the Windows question stays in force until you allow Harbor in Windows Security.
+
+### Use it away from home
+
+This is optional and off until you turn it on. Do it once, on the PC itself. The phone needs nothing extra.
+
+1. Open **Devices → Phone access → Use Harbor away from home** and choose **Set it up**.
+2. If Tailscale is missing, choose **Install Tailscale**. Harbor downloads it from tailscale.com, about 170 MB, and runs it only if its checksum and signature are right. Choose **Yes** when Windows asks.
+3. Sign in with Google, Microsoft, Apple or GitHub on the page that opens.
+4. Allow **Funnel** on the next page. Harbor continues by itself.
+5. Open the Harbor app once at home so the phone learns the address. Turn off the phone's Wi-Fi and open Harbor again to check.
+
+Your server then has a public address. Only phones you paired get an answer. Pairing, sign-in and the dashboard are refused there. The address, such as `harbor.example.ts.net`, appears in a public list of certificates. If you already use Tailscale, your existing computer name is used, so rename it in Tailscale first if it is private.
+
+The PC must be on, awake and online. Tailscale limits the speed. Its sign-in expires after about six months unless you turn off key expiry for this computer in the Tailscale admin console. **Turn off** closes the address but leaves Tailscale installed.
+
+### iPhone, or through Tailscale
 
 1. Install [Tailscale](https://tailscale.com/download) on both devices and sign in to the same private network. In the Windows launcher choose **Enable private pairing**. If prompted, enable MagicDNS, HTTPS and [Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) for your network. Wait for **Private access ready**.
 2. In the dashboard open **Devices → Pair phone**. If the phone doesn't have Tailscale yet, scan the first code to get it. Then choose **My phone is connected** and scan the pairing code with your phone camera within two minutes. Keep the code private.
@@ -79,10 +110,10 @@ Open **Activity → Self-healing center** to review maintenance windows, service
 
 From v0.2.17 a running Harbor can [update itself](autonomy.md#harbor-updates) after you choose a policy. The script below remains the way to update v0.2.15 and v0.2.16, or a closed installation.
 
-The source checkout includes `deploy/update-windows.ps1`. Use this for a Windows installation in a directory only you can write to. Keep a separate verified backup of your data. Close Harbor first. Run the script from the checkout as your normal Windows user. This example installs the published v0.2.38 release into an existing copy at the path you supply.
+The source checkout includes `deploy/update-windows.ps1`. Use this for a Windows installation in a directory only you can write to. Keep a separate verified backup of your data. Close Harbor first. Run the script from the checkout as your normal Windows user. This example installs the published v0.2.39 release into an existing copy at the path you supply.
 
 ```powershell
-.\deploy\update-windows.ps1 -Installed "$HOME\Harbor\Harbor.exe" -Version v0.2.38 -Sha256 d1b2cd86862f6a880cb1c98c9064dadd9a45660d396bcb3c98c71c09af05b096
+.\deploy\update-windows.ps1 -Installed "$HOME\Harbor\Harbor.exe" -Version v0.2.39 -Sha256 0b28e8f327ca76bb1ffeeeab302599111daaefbff7e8f36ca8c419c1704fc4c1
 ```
 
 For another release, explicitly approve its version and SHA-256 from a trusted source. Harbor is unsigned. A matching hash checks the exact file you approved. It cannot establish the publisher’s identity. Add `-Downloaded "C:\Downloads\Harbor.exe"` to use an offline package. The supplied hash determines which bytes are allowed.

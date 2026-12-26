@@ -53,6 +53,7 @@
         "expo-media-library",
         {
           "photosPermission": "Copy your selected photos and videos to your trusted Harbor server.",
+          "isAccessMediaLocationEnabled": true,
           "granularPermissions": ["photo", "video"]
         }
       ],

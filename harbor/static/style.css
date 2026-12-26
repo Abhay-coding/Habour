@@ -1089,3 +1089,11 @@ select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent);
 .steps { display: grid; gap: 14px; margin: 14px 0; padding-left: 22px; line-height: 1.6; }
 .steps .button, .steps button { margin-top: 6px; }
 a.button { display: inline-flex; padding: 11px 16px; border-radius: 10px; text-decoration: none; }
+.choices { display: grid; margin-top: 16px; }
+.choices p { margin: 6px 0 18px; }
+.network-name { display: flex; align-items: center; gap: 10px; font-size: 18px; overflow-wrap: anywhere; }
+.help summary { cursor: pointer; padding: 10px 0; }
+.help ul { display: grid; gap: 8px; padding-left: 22px; line-height: 1.5; }
+.address { overflow-wrap: anywhere; }
+dialog progress { width: 100%; accent-color: var(--accent); }
+#away > button + button { margin-left: 8px; }

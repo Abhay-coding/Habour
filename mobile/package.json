@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "postinstall": "node patches/background-task.cjs",
     "start": "expo start",
     "bundle": "expo export --platform all",
     "android": "expo run:android",
@@ -31,6 +32,13 @@
     "react": "^19.1.0",
     "react-native": "^0.81.5",
     "react-native-android-widget": "^0.26.1"
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": ["expo-background-task"]
+      }
+    }
   },
   "overrides": {
     "@bacons/apple-targets": {

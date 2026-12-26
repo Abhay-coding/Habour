@@ -125,7 +125,7 @@ def test_app_scanner_accepts_the_same_code(client, pair):
 
 
 def test_tailscale_step_only_for_tailscale_addresses(client):
-    assert client.post_json("pair-ready").json == dict(ready=True, network=None)
+    assert client.post_json("pair-ready").json == dict(ready=True, network=None, wifi=None)
     client.application.config["PRIVATE_URL"] = "https://den.tail1.ts.net"
     reply = client.post_json("pair-ready").json
     assert reply["ready"] and reply["network"].startswith("data:image/png")

@@ -18,6 +18,7 @@ from tkinter import messagebox
 from waitress import create_server
 
 from harbor import VERSION, network, startup, watchdog, window
+from harbor.away import tie
 from harbor.server import create_app
 from harbor.updates import RESTART
 from harbor.worker import Denied, Worker, keep_working
@@ -212,6 +213,9 @@ class Desktop:
             return
         threading.Thread(target=self.http.run, daemon=True).start()
         self.port = self.http.effective_port
+        if "--self-test" not in sys.argv:
+            self.app.extensions["wifi"].start()
+            self.app.extensions["away"].start()
         if self.marker:
             if not watchdog.healthy(self.port):
                 self.http.close()
@@ -247,7 +251,7 @@ class Desktop:
         self.info = self.label(
             "Local dashboard verified. Recheck private access before connecting other devices."
             if self.restarting
-            else "Keep this window open. Finish setup in the dashboard, then enable pairing to connect a phone or another PC."
+            else "Keep this window open. Finish setup in the dashboard, then open Devices there to add an Android phone. iPhones and other PCs need private pairing."
         )
         if getattr(sys, "frozen", False) and "--self-test" not in sys.argv:
             self.login_control()
@@ -260,6 +264,7 @@ class Desktop:
     def update(self):
         """Hand over to the launcher, which replaces the package and starts it."""
         self.code = RESTART
+        self.stop_reach()
         self.stop_proxy()
         self.http.close()
         self.root.destroy()
@@ -378,11 +383,13 @@ class Desktop:
                 raise ValueError("Private address changed")
 
         def start():
-            return subprocess.Popen(
-                [exe, "serve", "--https=443", f"http://127.0.0.1:{self.port}"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+            return tie(
+                subprocess.Popen(
+                    [exe, "serve", "--https=443", f"http://127.0.0.1:{self.port}"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
             )
 
         def display(text):
@@ -415,6 +422,12 @@ class Desktop:
         self.app.config["PRIVATE_SESSION"] = True
         self.connect.config(text="Disable private access", state="normal")
         threading.Thread(target=run, daemon=True).start()
+
+    def stop_reach(self):
+        """Close the phone listeners. The owner's choices stay for next time."""
+        if self.app:
+            for name in ("wifi", "away"):
+                self.app.extensions[name].close()
 
     def stop_proxy(self):
         if self.proxy:
@@ -524,10 +537,37 @@ class Desktop:
         if self.marker and self.http:
             self.marker.unlink(missing_ok=True)
         self.worker_stop.set()
+        self.stop_reach()
         self.stop_proxy()
         if self.http:
             self.http.close()
         self.root.destroy()
+
+
+def check_wifi(folder):
+    """Prove that the package can encrypt a phone connection."""
+    import ssl
+
+    from harbor.wifi import Listener
+
+    def hello(environ, start):
+        start("200 OK", [("Content-Type", "text/plain"), ("Content-Length", "2")])
+        return [b"ok"]
+
+    listener = Listener(hello, "127.0.0.1", 0, folder)
+    try:
+        conn = http.client.HTTPSConnection(
+            "127.0.0.1",
+            listener.port,
+            timeout=8,
+            context=ssl._create_unverified_context(),
+        )
+        conn.request("GET", "/")
+        if conn.getresponse().read() != b"ok":
+            raise RuntimeError("Wi-Fi listener failed")
+        conn.close()
+    finally:
+        listener.close()
 
 
 def main():
@@ -589,6 +629,7 @@ def main():
             app.config["PRIVATE_URL"] = "https://test.invalid"
             if c.post("/api/v1/qr", json=dict(browser=True)).status_code != 200:
                 raise RuntimeError("QR generation failed")
+            check_wifi(tmp)
             if "#setup" in server_link(app, desktop.port):
                 raise RuntimeError("Setup did not persist")
             desktop.http.close()

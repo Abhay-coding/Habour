@@ -107,6 +107,16 @@ The pinned [CasaOS v0.4.15 release](https://github.com/IceWhaleTech/CasaOS/relea
 
 Run `sh deploy/package-linux.sh` from a committed revision. The script checks the installer, server and web entry point in the archive and verifies its checksum. The Linux updater expects both `harbor-linux.tar.gz` and `harbor-linux.tar.gz.sha256` in the corresponding versioned release.
 
+### Page for new phones
+
+The Wi-Fi pairing code opens `https://abhay-coding.github.io/Habour/`. Its files are in [`site`](../site). To publish them, push that folder to the `gh-pages` branch and select that branch once under **Settings → Pages**:
+
+```sh
+git subtree push --prefix site origin gh-pages
+```
+
+The page links to `Harbor.apk` in the latest release, so publish the page and a release with the app before announcing Wi-Fi pairing. Check it with `node tests/browser/site.cjs`.
+
 ### Android app
 
 Phones download `Harbor.apk` straight from the release that matches the server's version. Harbor looks for it only while someone is pairing.

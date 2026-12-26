@@ -59,9 +59,9 @@ These patterns come from small hourly summaries stored on your server. They neve
 
 ![Harbor's home page on a phone, showing server health, memory, storage and apps](docs/media/phone.jpg)
 
-Open Harbor in your phone's browser to see whether everything is all right. Connect both devices to the same private [Tailscale](https://tailscale.com/download) network, choose **Enable private pairing** in the Harbor window, then scan the code under **Devices → Pair phone**.
+On Android, scan the code under **Devices → Pair phone** while the phone is on your home Wi-Fi, then install the app it offers. You don't need an account. Turn on **Use Harbor away from home** if you want to reach it from other networks too. iPhones use the browser over a private [Tailscale](https://tailscale.com/download) network.
 
-A new phone can only look. You decide what else it may do, and you can remove it at any time. Please don't open Harbor to the public internet. [Pair a phone](docs/windows.md#pair-a-phone)
+A new phone can only look. You decide what else it may do, and you can remove it at any time. Please don't open the dashboard to the public internet yourself. [Pair a phone](docs/windows.md#pair-a-phone)
 
 ## How it fits together
 

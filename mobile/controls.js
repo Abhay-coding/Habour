@@ -12,6 +12,7 @@ import * as Store from "expo-secure-store";
 import * as Auth from "expo-local-authentication";
 import * as N from "expo-notifications";
 import Constants from "expo-constants";
+import { base, lost, place } from "./link";
 
 N.setNotificationHandler({
   handleNotification: async () => ({
@@ -298,10 +299,11 @@ export function Lock({ children }) {
 export async function control(p, data) {
   const key = await Store.getItemAsync(p.id);
   if (!key) throw Error("Pair again");
+  const address = await base(p);
   const cancel = new AbortController(),
     timer = setTimeout(() => cancel.abort(), 20000);
   try {
-    const response = await fetch(p.url + "/api/v1/manage", {
+    const response = await fetch(address + "/api/v1/manage", {
       method: data ? "POST" : "GET",
       headers: {
         Authorization: "Bearer " + key,
@@ -314,6 +316,9 @@ export async function control(p, data) {
     const result = await response.json();
     if (!response.ok) throw Error(result.error || "Access denied");
     return result;
+  } catch (e) {
+    if (e.name === "AbortError" || e instanceof TypeError) lost(p);
+    throw e;
   } finally {
     clearTimeout(timer);
   }
@@ -427,7 +432,7 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
   function confirm(op, c) {
     Alert.alert(
       op + " · " + (c?.name || m.host),
-      (p.name || m.host) + "\n" + p.url,
+      (p.name || m.host) + "\n" + place(p),
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -518,7 +523,7 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
               {status.autonomy && (
                 <Autonomy
                   data={status.autonomy}
-                  server={(p.name || m.host) + " · " + p.url}
+                  server={(p.name || m.host) + " · " + place(p)}
                   send={(extra) => submit("autonomy", null, extra)}
                 />
               )}
@@ -614,7 +619,7 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                           label + "?",
                           (p.name || m.host) +
                             " · " +
-                            p.url +
+                            place(p) +
                             (scope === "sharing"
                               ? "\nApplies to file links, phone transfers and uploads. SMB is separate."
                               : ""),
@@ -655,7 +660,7 @@ export function Controls({ profile: p, metric: m, stale, focus, save }) {
                           key={action}
                           label={action}
                           action={() =>
-                            Alert.alert(action + " " + j.kind + "?", p.url, [
+                            Alert.alert(action + " " + j.kind + "?", p.pin ? p.name : p.url, [
                               { text: "Cancel", style: "cancel" },
                               {
                                 text: "Confirm",

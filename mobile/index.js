@@ -18,6 +18,7 @@ import * as Store from "expo-secure-store";
 import { Lock, Controls, pauseEverywhere, useAlerts } from "./controls";
 import { schedule } from "./uploads";
 import { Cloud } from "./cloud";
+import { base, begin, distrust, forget, learn, lost, place } from "./link";
 import { publish } from "./widgets";
 import { enableOutages, observe, scheduleOutages } from "./outages";
 
@@ -40,6 +41,7 @@ async function request(url, options) {
 }
 const { current, ordered, status } = require("./status");
 const { parse, exchange } = require("./pairing");
+const { AWAY } = require("./route");
 // Links can arrive while the app is locked and this screen is not mounted.
 let latest = null, handled = null;
 Linking.addEventListener("url", ({ url }) => { latest = url; });
@@ -120,20 +122,26 @@ function App() {
       profiles.map(async (p) => {
         try {
           const key = await Store.getItemAsync(p.id);
-          const m = await request(p.url + "/api/v1/metrics", {
+          const m = await request((await base(p)) + "/api/v1/metrics", {
             headers: { Authorization: "Bearer " + key },
           });
+          learn(p, m.away).catch(() => {});
           if (status({ m, time: Date.now() }).rank === 4)
             healthy++;
           setResults((old) => ({ ...old, [p.id]: { m, time: Date.now() } }));
           observe(p, true).catch(() => {});
         } catch (e) {
-          if (e.message !== "Pair again") observe(p, false).catch(() => {});
+          // Being out of the house is not an outage.
+          const known = e.message === "Pair again" || e.message === AWAY;
+          if (!known) {
+            lost(p);
+            observe(p, false).catch(() => {});
+          }
           setResults((old) => ({
             ...old,
             [p.id]: {
               ...old[p.id],
-              error: e.message === "Pair again" ? e.message : "Unreachable",
+              error: known ? e.message : "Unreachable",
             },
           }));
         }
@@ -156,6 +164,7 @@ function App() {
   }, [profiles]);
   async function connect(found) {
     try {
+      if (found.pin) await begin(found);
       const { path, body } = exchange(found, Platform.OS + " phone");
       const { token } = await request(found.url + path, {
         method: "POST",
@@ -168,15 +177,24 @@ function App() {
       });
       // A link can open the app before its saved servers are on screen.
       const saved = JSON.parse((await Store.getItemAsync("hosts")) || "[]");
-      await save([...saved.filter((p) => p.url !== found.url), { url: found.url, id }]);
-      for (const p of saved.filter((p) => p.url === found.url)) {
+      // Pairing again replaces the old entry, even after its address changed.
+      const same = (p) => (found.pin ? p.pin === found.pin : p.url === found.url);
+      const added = found.pin
+        ? { url: found.url, id, pin: found.pin, name: found.name }
+        : { url: found.url, id };
+      await save([...saved.filter((p) => !same(p)), added]);
+      for (const p of saved.filter(same)) {
+        await forget(p, found.where);
         await Store.deleteItemAsync(p.id);
         await Store.deleteItemAsync("reach." + p.id);
       }
     } catch (e) {
+      if (found.pin) distrust(found);
       Alert.alert(
         "Pairing failed",
-        "Check that Tailscale is on, then scan a new code from Devices → Pair phone on your server.",
+        found.pin
+          ? (/reach|Wi-Fi/.test(e.message) ? e.message : "Scan a new code from Devices → Pair phone on your server.")
+          : "Check that Tailscale is on, then scan a new code from Devices → Pair phone on your server.",
       );
     }
   }
@@ -198,7 +216,7 @@ function App() {
       const found = parse(link);
       Alert.alert(
         "Connect to this server?",
-        found.url + "\n\nOnly connect to a server you recognize.",
+        (found.name || found.url) + "\n\nOnly connect to a server you recognize.",
         [
           { text: "Cancel", style: "cancel" },
           { text: "Connect", onPress: () => connect(found) },
@@ -247,7 +265,7 @@ function App() {
           <>
             {profiles.length === 0 && (
               <Text style={s.text}>
-                Open Devices → Pair phone on your server to connect.
+                Open Devices → Pair phone on your server, then scan its code.
               </Text>
             )}
             {profiles.length > 0 && (
@@ -271,7 +289,7 @@ function App() {
                         {!stale && m?.attention?.pending ? " · " + m.attention.pending + " waiting" : ""}
                       </Text>
                       <Text style={s.title}>{p.name || m?.host || p.url}</Text>
-                      <Text style={s.address} numberOfLines={1}>{p.url}</Text>
+                      <Text style={s.address} numberOfLines={1}>{place(p)}</Text>
                       {stale && m && <Text style={s.warn}>Saved readings · Controls unavailable</Text>}
                       {m && (
                         <>
@@ -362,6 +380,7 @@ function App() {
                           </Text>
                         )}
                         {button("Forget server", async () => {
+                          await forget(p);
                           await Store.deleteItemAsync("reach." + p.id);
                           await Store.deleteItemAsync("camera." + p.id);
                           await Store.deleteItemAsync(p.id);

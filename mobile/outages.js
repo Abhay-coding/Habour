@@ -4,24 +4,23 @@ import * as Tasks from "expo-task-manager";
 import * as Background from "expo-background-task";
 import * as Network from "expo-network";
 import { Platform } from "react-native";
+import { ask } from "./background";
+import { base, lost } from "./link";
 
 const { verdict, connectionMessage } = require("./reachability");
+const { AWAY } = require("./route");
 
 async function secondCheck(url) {
   if (!url) return "unknown";
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      credentials: "omit",
-      headers: { "Cache-Control": "no-cache" },
-    });
-    return response.ok ? verdict(await response.json(), Date.now()) : "unknown";
+    const { ok, value } = await ask(
+      url,
+      { credentials: "omit", headers: { "Cache-Control": "no-cache" } },
+      6000,
+    );
+    return ok ? verdict(value, Date.now()) : "unknown";
   } catch {
     return "unknown";
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -77,7 +76,7 @@ export async function observe(p, online, now = Date.now()) {
           title: "Harbor",
           body: online
             ? "Your phone can reach the server again."
-            : connectionMessage(result),
+            : connectionMessage(result, Boolean(p.pin)),
           data: { profile: p.id, incident: "network" },
         },
         trigger:
@@ -102,18 +101,19 @@ Tasks.defineTask(task, async () => {
   try {
     await Promise.all(
       (await profiles()).map(async (p) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
         let online = false;
         try {
-          const r = await fetch(p.url + "/api/v1/status", {
-            signal: controller.signal,
-          });
-          online = r.ok && typeof (await r.json()).setup === "boolean";
-        } catch {
+          // Servers paired over Wi-Fi answer nobody without a key.
+          const options = p.pin
+            ? { headers: { Authorization: "Bearer " + (await Store.getItemAsync(p.id)) } }
+            : {};
+          const { ok, value } = await ask((await base(p)) + "/api/v1/status", options, 8000);
+          online = ok ? typeof value.setup === "boolean" : Boolean(p.pin && value.error);
+        } catch (e) {
+          // Being out of the house is not an outage.
+          if (e.message === AWAY) return;
+          lost(p);
           // The phone may have lost its private route while still on Wi-Fi.
-        } finally {
-          clearTimeout(timer);
         }
         await observe(p, online);
       }),

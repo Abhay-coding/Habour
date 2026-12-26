@@ -1,11 +1,24 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, AppState, Pressable, Text, TextInput, View, Share } from "react-native";
+import { Alert, AppState, Pressable, Text, TextInput, View, Share, PermissionsAndroid, Platform } from "react-native";
 import * as Store from "expo-secure-store";
 import { File } from "expo-file-system";
 import * as Files from "expo-file-system/legacy";
 import * as Photos from "expo-media-library";
 import { headers, request, upload, schedule } from "./uploads";
+import { download } from "./link";
 import * as Sharing from "expo-sharing";
+
+// Backups turned on in an older version still need the photo location permission.
+// The question itself locks the app, so ask once and only when it is missing.
+// Android counts photo access as complete without it, so check it by name.
+let asked = false;
+async function allowPhotos() {
+  if (asked || Platform.OS !== "android" || Platform.Version < 29) return;
+  const kind = PermissionsAndroid.PERMISSIONS.ACCESS_MEDIA_LOCATION;
+  if (await PermissionsAndroid.check(kind)) return;
+  asked = true;
+  await PermissionsAndroid.request(kind);
+}
 
 export function Cloud({ profile: p, metric, offline, button, text }) {
   const [inbox, setInbox] = useState([]),
@@ -54,15 +67,14 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
       "-" +
       item.name.replace(/[^a-z0-9._-]/gi, "_").slice(-80);
     try {
-      const transfer = Files.createDownloadResumable(
-        p.url + "/api/v1/inbox/" + item.id,
+      const status = await download(
+        p,
+        "/api/v1/inbox/" + item.id,
         file,
-        { headers: await headers(p) },
-        (s) =>
-          show("Received " + Math.floor(s.totalBytesWritten / 1048576) + " MB"),
+        await headers(p),
+        (bytes) => show("Received " + Math.floor(bytes / 1048576) + " MB"),
       );
-      const result = await transfer.downloadAsync();
-      if (result?.status !== 200)
+      if (status !== 200)
         throw Error("This transfer expired or was revoked.");
       await Sharing.shareAsync(file);
       show("");
@@ -91,7 +103,9 @@ export function Cloud({ profile: p, metric, offline, button, text }) {
     const id = ++generation.current;
     const resume = () =>
       upload(p, policy, show, () => id === generation.current);
-    resume();
+    allowPhotos()
+      .catch(() => {})
+      .then(() => id === generation.current && resume());
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active") resume();
     });

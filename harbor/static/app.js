@@ -513,6 +513,7 @@ function render() {
       (demo
         ? ""
         : btn("house:list", "Household", "users", "outline") +
+          btn("reach", "Phone access", "wifi", "outline") +
           btn("readiness", "Server checks", "clipboard-check", "outline")) +
       btn("storage", "Storage", "hard-drive", "outline") +
       "</div>" +

@@ -60,7 +60,9 @@ def transfer(op, home, kit):
                 raise ValueError("Expected an initialized internal library")
             state = json.loads((home / "state.json").read_text("utf8"))
             state.update(auth={}, incidents={}, links={})
-            state.pop("server_id", None)
+            # Another computer has its own key, networks and public address.
+            for name in ("server_id", "wifi", "away"):
+                state.pop(name, None)
             data = stage / "data"
             data.mkdir(parents=True, mode=0o700)
             write(data / "state.json", state)

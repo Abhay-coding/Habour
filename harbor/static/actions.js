@@ -423,13 +423,15 @@ async function action(command) {
           { name: "Syncthing" },
         ]),
     );
-  if (cmd === "pair") {
+  if (/^(reach|wifi-\w+|away(-\w+)?)$/.test(cmd)) return reachAction(cmd);
+  if (cmd === "pair" || cmd === "pair-private") {
     if (demo)
       return dialog(
         "Pair a phone",
         "<p>Complete owner setup and configure HTTPS to generate a one-time code.</p>" +
           btn("setup", "Set up server", "server"),
       );
+    if (cmd === "pair" && (await api("pair-ready", {})).wifi) return choosePhone();
     dialog(
       "Connect your phone",
       '<p role="status" id="private-check">Checking private access…</p>' +

@@ -62,6 +62,8 @@ SHAPE = {
             incidents=dict,
             recentIncidents=dict,
             server_id=str,
+            wifi=dict,
+            away=dict,
         ),
     ),
     "compute.json": (

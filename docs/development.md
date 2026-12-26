@@ -94,6 +94,6 @@ Install pytest in the Python environment. Run `python -m pytest -q tests` or `sh
 | Launcher and widgets | Apps → Add shortcut, Settings → Wide widget | Preferences persist. Catalog installs require owner setup and Docker |
 | File management | Files → folder or file → actions | Upload, archive, move, search, version and restore tests |
 | Drive management | Devices → Storage, host utility | Inventory tested. Physical media, shares and pools pending |
-| Notifications and mobile | Activity, Devices → Pair phone | [Pairing and app handover](../tests/test_phone.py), [browser checks](../tests/browser/phone.cjs) with `python -m tests.browser.phone`, and `node tests/phone-pairing.cjs`. Physical phone checks pending |
+| Notifications and mobile | Activity, Devices → Pair phone | [Pairing and app handover](../tests/test_phone.py), [browser checks](../tests/browser/phone.cjs) with `python -m tests.browser.phone`, and `node tests/phone-pairing.cjs`. [Wi-Fi](../tests/test_wifi.py) and [away-from-home](../tests/test_away.py) access, `python -m tests.browser.wifi`, `node tests/browser/site.cjs` and `node tests/phone-link.cjs`. Physical phone checks pending |
 
 Full comparison against a running CasaOS v0.4.15 reference remains open. Harbor is an original interface. Lucide and Manrope licenses are in [harbor/static](../harbor/static/).

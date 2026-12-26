@@ -21,7 +21,7 @@ from flask import Flask, abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from harbor import autonomy, network, points
+from harbor import autonomy, away, network, points, wifi
 from harbor.admin import register
 from harbor.backup import duplicate_groups
 from harbor.backup import coverage, status as backup_status
@@ -120,6 +120,7 @@ def create_app(directory=None):
     tickets = Tickets()
     release = app.extensions["phone_release"] = Release(app.config["MONITOR"])
     failures = []
+    strangers = wifi.Attempts()
     origin = os.getenv("HARBOR_URL", "").rstrip("/")
     parsed = urlsplit(origin)
     if origin and (
@@ -137,6 +138,7 @@ def create_app(directory=None):
     app.config["PRIVATE_URL"] = origin
     app.config["EXTERNAL_URL"] = origin
     app.config["INSTANCE"] = secrets.token_hex(16)
+    app.config["PROBE"] = secrets.token_hex(16)
     app.config["NETWORK"] = network.state(
         "Waiting for a check" if origin else "Local only"
     )
@@ -179,11 +181,50 @@ def create_app(directory=None):
         )
         return res
 
+    def redeem(code, data, route, now):
+        """Use up the open code, if this is it and it was made for this route."""
+        if (
+            pairing.get("hash") != digest(code)
+            or pairing["until"] <= now
+            or pairing["origin"] != route
+        ):
+            abort(401, "Pairing expired or already used.")
+        pairing.pop("hash")
+        pairing["name"] = str(data.get("name", "Phone")).strip()[:48] or "Phone"
+        return pairing["name"]
+
     def identity():
         rec = state["auth"].get(token(), {})
         if rec.get("until", 0) <= time.time():
             return None
         return rec["role"] if rec.get("kind") == "browser" else rec.get("kind")
+
+    def holder():
+        """The paired phone whose key came with this request."""
+        rec = state["auth"].get(token(), {})
+        return rec if rec.get("kind") == "phone" and rec["until"] > time.time() else None
+
+    def phones_only(route):
+        """Requests from Harbor's phone listeners get pairing and phone actions."""
+        if request.headers.get("Origin"):
+            abort(403)
+        if request.path == "/api/v1/pair" and request.method == "POST" and route == "wifi":
+            return
+        if route == "away" and request.path == "/api/v1/status" and secrets.compare_digest(
+            request.headers.get("X-Harbor-Probe", "").encode(), app.config["PROBE"].encode()
+        ):
+            return
+        # Nobody else outside learns more than that something is here.
+        caller, now = route + request.remote_addr, time.time()
+        with guard:
+            if holder():
+                if not wifi.PHONE.fullmatch(request.path):
+                    abort(403)
+                return
+            if strangers.full(caller, now):
+                abort(429, "Too many attempts. Try again in one minute.")
+            strangers.add(caller, now)
+        abort(401, "Pair this phone again.")
 
     register(app, base, state, guard, identity, token, save, library)
     register_cloud(app, state, library, guard, identity, token, save, origin)
@@ -191,12 +232,18 @@ def create_app(directory=None):
     if recovered:
         app.extensions["compute"].note_recovery(recovered)
 
+    home_wifi = app.extensions["wifi"] = wifi.Wifi(app, base, state, guard, save)
+    outside = app.extensions["away"] = away.Away(app, base, state, guard, save)
+
     @app.before_request
     def protect():
+        route = request.environ.get(wifi.ROUTE)
+        if route:
+            phones_only(route)
         origin = app.config["PRIVATE_URL"]
         if not origin and request.endpoint == "status":
             origin = app.config.get("PROBE_URL", "")
-        if request.host.split(":")[0] not in (
+        if not route and request.host.split(":")[0] not in (
             "127.0.0.1",
             "localhost",
             urlsplit(origin).hostname or "localhost",
@@ -223,7 +270,7 @@ def create_app(directory=None):
 
     @app.after_request
     def headers(response):
-        if request.endpoint == "status":
+        if request.endpoint == "status" and response.status_code == 200:
             response.headers["X-Harbor-Instance"] = app.config["INSTANCE"]
         response.headers.update(
             {
@@ -256,11 +303,57 @@ def create_app(directory=None):
 
     @app.get("/api/v1/status")
     def status():
+        if request.environ.get(wifi.ROUTE):
+            return jsonify(setup=False, signed=True)
         # The watchdog asks here. Busy work elsewhere must not look like a crash.
         return jsonify(
             setup=not state["name"],
             signed=identity() in ("owner", "operator", "viewer"),
         )
+
+    def reach():
+        """Check the owner is here, at the server, before changing who can connect."""
+        with guard:
+            if identity() != "owner":
+                abort(401)
+        data = request.get_json() if request.is_json else {}
+        if not isinstance(data, dict):
+            abort(400)
+        if data.get("op", "status") != "status" and request.host.split(":")[0] not in (
+            "127.0.0.1",
+            "localhost",
+        ):
+            abort(403, "Open Harbor on the server itself to change this.")
+        return data
+
+    @app.post("/api/v1/wifi")
+    def change_wifi():
+        data = reach()
+        op = data.get("op", "status")
+        if not home_wifi.offered:
+            abort(409, "Wi-Fi pairing is not available on this server.")
+        if op == "allow":
+            if not home_wifi.allow(data.get("id")):
+                abort(409, "The network changed. Check its name and try again.")
+        elif op in ("on", "off"):
+            home_wifi.switch(op == "on")
+        elif op != "status":
+            abort(400)
+        return jsonify(home_wifi.status())
+
+    @app.post("/api/v1/away")
+    def change_away():
+        data = reach()
+        op = data.get("op", "status")
+        if not outside.offered:
+            abort(409, "Access away from home is not available on this server.")
+        if op == "on":
+            outside.turn_on(data.get("install") is True)
+        elif op == "off":
+            outside.turn_off()
+        elif op != "status":
+            abort(400)
+        return jsonify(outside.status())
 
     @app.post("/api/v1/<action>")
     def change(action):
@@ -276,6 +369,16 @@ def create_app(directory=None):
             return jsonify(ok=True)
         with guard:
             now = time.time()
+            if request.environ.get(wifi.ROUTE) and action == "pair":
+                # Counted per phone and apart from sign-in, so nobody on the
+                # Wi-Fi can lock the owner out.
+                caller, code = "pair" + request.remote_addr, data.get("code", "")
+                if not isinstance(code, str):
+                    abort(400)
+                if strangers.full(caller, now):
+                    abort(429, "Too many attempts. Try again in one minute.")
+                strangers.add(caller, now)
+                return admit(redeem(code, data, "wifi", now), False, now)
             if action in ("setup", "login", "recover", "pair", "app-pair"):
                 failures[:] = [t for t in failures if now - t < 60]
                 if len(failures) >= 12:
@@ -288,18 +391,11 @@ def create_app(directory=None):
                     if not isinstance(code, str):
                         abort(400)
                     browser = data.get("browser") is True
-                    if (
-                        not origin
-                        or pairing.get("hash") != digest(code)
-                        or pairing["until"] <= now
-                        or (browser and not pairing["browser"])
-                        or pairing["origin"] != origin
-                    ):
+                    if not origin or (browser and not pairing.get("browser")):
                         abort(401, "Pairing expired or already used.")
-                    pairing.pop("hash")
-                    pairing["name"] = str(data.get("name", "Phone")).strip()[:48] or "Phone"
+                    name = redeem(code, data, origin, now)
                     failures.pop()
-                    return admit(pairing["name"], browser, now)
+                    return admit(name, browser, now)
                 if action == "app-pair":
                     holder = tickets.redeem(data.get("ticket"), origin, now)
                     device = state["auth"].get(holder)
@@ -451,6 +547,7 @@ def create_app(directory=None):
                 release.link()
                 tailscale = (urlsplit(origin).hostname or "").endswith(".ts.net")
                 return jsonify(
+                    wifi=home_wifi.status() if home_wifi.offered else None,
                     ready=bool(origin),
                     network=segno.make("https://tailscale.com/download").png_data_uri(scale=5)
                     if tailscale
@@ -465,11 +562,31 @@ def create_app(directory=None):
                 if (
                     data.get("cancel") is True
                     or remaining <= 0
-                    or pairing["origin"] != origin
+                    or pairing["origin"] not in (origin, "wifi")
+                    or (pairing["origin"] == "wifi" and not home_wifi.listener)
                 ):
                     pairing.clear()
                     return jsonify(status="inactive")
-                return jsonify(status="waiting", remaining=remaining)
+                return jsonify(
+                    status="waiting",
+                    remaining=remaining,
+                    blocked=pairing["origin"] == "wifi" and home_wifi.blocked is True,
+                )
+            if action == "qr" and data.get("wifi") is True:
+                code = secrets.token_urlsafe(24)
+                link = home_wifi.link(code, platform.node() or "Harbor")
+                if not link:
+                    abort(409, "Wi-Fi access is off, or this is not an approved network.")
+                pairing.clear()
+                pairing.update(
+                    id=secrets.token_hex(16),
+                    hash=digest(code),
+                    until=now + wifi.CODE,
+                    browser=False,
+                    origin="wifi",
+                )
+                home_wifi.firewall()
+                return jsonify(id=pairing["id"], image=segno.make(link).png_data_uri(scale=5))
             if action == "qr":
                 if not origin:
                     abort(409, "Configure an HTTPS HARBOR_URL to pair a phone.")
@@ -610,6 +727,8 @@ def create_app(directory=None):
                     backup=backup_status(base),
                     server_id=state["server_id"],
                 )
+                if role == "phone":
+                    result["away"] = outside.address()
                 # Coverage contains private project names. Only the owner panel needs it.
                 result["backup"].pop("coverage", None)
                 if result["role"] in ("owner", "trusted", "operator") and app.extensions["engine"].enabled:
