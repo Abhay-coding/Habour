@@ -45,6 +45,8 @@ header .search, header kbd { white-space: nowrap; }
 .server-notice > span { flex: 1 1 200px; }
 .server-notice button, .layout-options button { color: var(--accent); }
 .first-upload { text-align: center; }
+.first-upload strong,
+.first-upload small { display: block; }
 .first-upload small { margin: 6px 0 16px; }
 .dashboard-grid, .layout-preview {
   display: flex;

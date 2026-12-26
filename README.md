@@ -26,10 +26,10 @@ Harbor is the app that gets it there. You open one file, press **Start my server
 ## Get started in five minutes
 
 1. **Start it.** Download [Harbor.exe](https://github.com/Abhay-coding/Habour/releases/latest/download/Harbor.exe) on a 64-bit Windows PC, open it and choose **Start my server**. You don't need Python or administrator access.
-2. **Make it yours.** Your browser opens by itself. Create an owner account, then save the recovery key somewhere other than this computer. It's shown only once.
+2. **Make it yours.** Harbor opens in its own window. Create an owner account, then save the recovery key somewhere other than this computer. It's shown only once.
 3. **Try it out.** Open **Files** and upload a copy of a photo. Delete it, then bring it back from the **Recycle bin**.
 
-Keep the Harbor window open and the computer awake, because closing the window stops the server. The [Windows guide](docs/windows.md) covers starting with Windows, checking your download and fixing problems.
+Keep the small **Harbor** launcher open or minimized and the computer awake, because closing the launcher stops the server. You can close the dashboard window at any time. The [Windows guide](docs/windows.md) covers starting with Windows, checking your download and fixing problems.
 
 ## What it does for you
 

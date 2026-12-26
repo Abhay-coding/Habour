@@ -17,7 +17,7 @@ from tkinter import messagebox
 
 from waitress import create_server
 
-from harbor import VERSION, network, startup, watchdog
+from harbor import VERSION, network, startup, watchdog, window
 from harbor.server import create_app
 from harbor.updates import RESTART
 from harbor.worker import Denied, Worker, keep_working
@@ -247,7 +247,7 @@ class Desktop:
         self.info = self.label(
             "Local dashboard verified. Recheck private access before connecting other devices."
             if self.restarting
-            else "Keep this window open. Finish setup in your browser, then enable pairing to connect a phone or another PC."
+            else "Keep this window open. Finish setup in the dashboard, then enable pairing to connect a phone or another PC."
         )
         if getattr(sys, "frozen", False) and "--self-test" not in sys.argv:
             self.login_control()
@@ -323,7 +323,7 @@ class Desktop:
         ).pack(anchor="w", pady=(0, 10))
 
     def open_dashboard(self):
-        webbrowser.open(server_link(self.app, self.port))
+        window.show(server_link(self.app, self.port))
 
     def pair(self):
         if self.proxy:
