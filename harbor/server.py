@@ -1,5 +1,6 @@
 """Harbor. Single-process service with serialized state and storage mutations."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -28,6 +29,10 @@ from harbor.cloud import register_cloud
 from harbor.compute import register_compute
 from harbor.engine import write
 from harbor.storage import Library
+
+SMALL = 1024**2
+# Phones may send one photo or file each. Uploads have their own checks.
+LARGER = {"/api/v1/transfers": 12 * 1024**2, "/api/v1/worker/result": 1024**3}
 
 
 def digest(value):
@@ -107,7 +112,7 @@ def create_app(directory=None):
     recovered = state.pop("recovered", None)
     state.setdefault("members", {})
     library = Library(base)
-    guard = threading.RLock()
+    guard = app.extensions["guard"] = threading.RLock()
     setup = secrets.token_urlsafe(18)
     app.config["SETUP_CODE"] = setup
     pairing = {}
@@ -179,6 +184,13 @@ def create_app(directory=None):
                 request.host_url.rstrip("/"),
             ):
                 abort(403)
+            # Nobody may fill the memory before Harbor knows who is asking.
+            if request.path == "/api/v1/file":
+                with guard:
+                    if identity() != "owner":
+                        abort(401)
+            else:
+                request.max_content_length = LARGER.get(request.path, SMALL)
         if os.getenv("HARBOR_DEBUG"):
             app.logger.warning("%s %s", request.method, request.path)
 
@@ -207,25 +219,35 @@ def create_app(directory=None):
             error="Storage unavailable. Check free space, permissions and mounts."
         ), 503
 
+    @app.errorhandler(RecursionError)
+    def nested(e):
+        return jsonify(error="Invalid request."), 400
+
     @app.get("/")
     def index():
         return app.send_static_file("index.html")
 
     @app.get("/api/v1/status")
     def status():
-        with guard:
-            return jsonify(
-                setup=not state["name"],
-                signed=identity() in ("owner", "operator", "viewer"),
-            )
+        # The watchdog asks here. Busy work elsewhere must not look like a crash.
+        return jsonify(
+            setup=not state["name"],
+            signed=identity() in ("owner", "operator", "viewer"),
+        )
 
     @app.post("/api/v1/<action>")
     def change(action):
         origin = app.config["PRIVATE_URL"]
+        data = request.get_json() if request.is_json else request.form
+        if not isinstance(data, dict):
+            abort(400)
+        if action == "file":
+            # The library takes the lock itself, after any slow copying.
+            event = library.change(data, request.files, state, guard)
+            with guard:
+                save(event)
+            return jsonify(ok=True)
         with guard:
-            data = request.get_json() if request.is_json else request.form
-            if not isinstance(data, dict):
-                abort(400)
             now = time.time()
             if action in ("setup", "login", "recover", "pair"):
                 failures[:] = [t for t in failures if now - t < 60]
@@ -295,10 +317,10 @@ def create_app(directory=None):
                         else (state.get("recovery") if action == "recover" else None)
                     )
                     if not expected or not secrets.compare_digest(
-                        expected, digest(data.get("code", ""))
+                        expected, digest(str(data.get("code", "")))
                     ):
                         abort(401, "Invalid setup or recovery code.")
-                    name = state["name"] or data.get("name", "").strip()
+                    name = state["name"] or str(data.get("name") or "").strip()
                     if not 1 <= len(name) <= 48 or len(password) < 12:
                         abort(
                             400,
@@ -513,18 +535,20 @@ def create_app(directory=None):
                 if not isinstance(apps, list) or len(apps) > 100:
                     abort(400)
                 for a in apps:
-                    if (
-                        not a["name"].strip()
-                        or len(a["name"]) > 48
-                        or urlsplit(a["url"]).scheme not in ("http", "https")
-                        or not urlsplit(a["url"]).hostname
-                    ):
+                    try:
+                        url = urlsplit(a["url"])
+                        good = (
+                            1 <= len(a["name"].strip())
+                            and len(a["name"]) <= 48
+                            and url.scheme in ("http", "https")
+                            and url.hostname
+                        )
+                    except (AttributeError, KeyError, TypeError, ValueError):
+                        good = False
+                    if not good:
                         abort(400, "Use a valid http or https URL.")
                 state["apps"] = apps
                 save("App shortcuts updated")
-            elif action == "file":
-                event = library.change(data, request.files, state)
-                save(event)
             else:
                 abort(404)
             return jsonify(ok=True)
@@ -533,8 +557,11 @@ def create_app(directory=None):
     def read(action):
         with guard:
             role = identity()
-            if role and action == "metrics":
-                result = metrics(library.root)
+        # Host tools, Docker and folders can be slow. Nobody else should wait for them.
+        result = metrics(library.root) if role and action == "metrics" else None
+        with guard:
+            role = identity()
+            if role and result:
                 result.update(
                     control=role == "owner"
                     or state["auth"][token()].get("control", False),
@@ -583,40 +610,6 @@ def create_app(directory=None):
                 )
             if role != "owner":
                 abort(401)
-            if action == "protection":
-                return jsonify(coverage(library))
-            if action == "readiness":
-                try:
-                    library.check()
-                    host = metrics(library.root)
-                    available = True
-                except (OSError, HTTPException):
-                    # Keep recovery guidance available without substituting host disk figures.
-                    available = False
-                    host = metrics(base)
-                protection = coverage(library)
-                update = app.extensions["autonomy"].updater.view()
-                return jsonify(
-                    protection=protection,
-                    network=app.config["NETWORK"],
-                    update={key: update[key] for key in (
-                        "version", "policy", "checked", "error", "available", "blocked",
-                        "stage", "support", "last", "waiting"
-                    )},
-                    host=host["host"],
-                    checked=int(time.time()),
-                    system=host["system"],
-                    arch=platform.machine(),
-                    cores=host["cores"],
-                    ram=host["total"],
-                    free=host["free"] if available else None,
-                    disk=host["disk"] if available else None,
-                    gpu=host["gpu"],
-                    temperature=host["temp"],
-                    media=all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")),
-                    docker=app.extensions["engine"].overview(False)["online"],
-                    origin=app.config["PRIVATE_URL"],
-                )
             if action == "home":
                 phones = [
                     dict(
@@ -642,24 +635,60 @@ def create_app(directory=None):
                     privateUrl=app.config["PRIVATE_URL"],
                     recent=library.recent(),
                 )
-            if action == "duplicates":
+        if action == "protection":
+            return jsonify(coverage(library))
+        if action == "readiness":
+            try:
                 library.check()
-                return jsonify(
-                    groups=duplicate_groups(library), backup=backup_status(base)
-                )
-            if action == "drives":
-                drives = library.drives()
-                if os.name == "nt":
-                    drives["health"] = app.extensions["compute"].disk_report
-                return jsonify(drives)
-            if action == "files":
+                host = metrics(library.root)
+                available = True
+            except (OSError, HTTPException):
+                # Keep recovery guidance available without substituting host disk figures.
+                available = False
+                host = metrics(base)
+            protection = coverage(library)
+            update = app.extensions["autonomy"].updater.view()
+            return jsonify(
+                protection=protection,
+                network=app.config["NETWORK"],
+                update={key: update[key] for key in (
+                    "version", "policy", "checked", "error", "available", "blocked",
+                    "stage", "support", "last", "waiting"
+                )},
+                host=host["host"],
+                checked=int(time.time()),
+                system=host["system"],
+                arch=platform.machine(),
+                cores=host["cores"],
+                ram=host["total"],
+                free=host["free"] if available else None,
+                disk=host["disk"] if available else None,
+                gpu=host["gpu"],
+                temperature=host["temp"],
+                media=all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")),
+                docker=app.extensions["engine"].overview(False)["online"],
+                origin=app.config["PRIVATE_URL"],
+            )
+        if action == "duplicates":
+            library.check()
+            return jsonify(
+                groups=duplicate_groups(library), backup=backup_status(base)
+            )
+        if action == "drives":
+            drives = library.drives()
+            if os.name == "nt":
+                drives["health"] = app.extensions["compute"].disk_report
+            return jsonify(drives)
+        if action == "files":
+            history = request.args.get("view") in ("trash", "versions")
+            with guard if history else contextlib.nullcontext():
                 return jsonify(library.listing(request.args))
-            if action == "download":
-                p = library.path(request.args["path"])
-                if not p.is_file():
-                    abort(404)
-                return send_file(p, as_attachment=True)
-            abort(404)
+        if action == "download":
+            p = library.path(request.args["path"])
+            if not p.is_file():
+                abort(404)
+            return send_file(p, as_attachment=True)
+        abort(404)
 
     return app
 

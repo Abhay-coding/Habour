@@ -20,7 +20,7 @@ from waitress import create_server
 from harbor import VERSION, network, startup, watchdog
 from harbor.server import create_app
 from harbor.updates import RESTART
-from harbor.worker import Denied, Worker
+from harbor.worker import Denied, Worker, keep_working
 
 BG = "#101516"
 PANEL = "#20292b"
@@ -462,6 +462,14 @@ class Desktop:
             entry.delete(0, "end")
             status.config(text="Connecting…")
 
+            def show(ok):
+                text = (
+                    f"Connected to {client.url.hostname} · Keep this window open."
+                    if ok
+                    else "The last check or video did not finish. Trying again…"
+                )
+                self.root.after(0, lambda: status.config(text=text))
+
             def run():
                 try:
                     if not saved:
@@ -472,17 +480,7 @@ class Desktop:
                         client.token = result["token"]
                         with self.credentials.open("x") as stream:
                             json.dump(dict(url=url, token=client.token), stream)
-                    while not self.worker_stop.is_set():
-                        client.once()
-                        self.root.after(
-                            0,
-                            lambda: status.config(
-                                text="Connected to "
-                                + client.url.hostname
-                                + " · Keep this window open."
-                            ),
-                        )
-                        self.worker_stop.wait(5)
+                    keep_working(client, self.worker_stop, show)
                 except (Denied, OSError, ValueError, http.client.HTTPException):
                     self.root.after(0, failed)
 

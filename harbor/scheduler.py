@@ -146,6 +146,41 @@ def settings(d):
     return d
 
 
+def open_index(path):
+    """Open the search index and history, or start afresh if the file is damaged.
+
+    Everything in it can be collected again, so it must never keep Harbor offline.
+    The damaged file is kept.
+    """
+    kept = None
+    while True:
+        db = sqlite3.connect(path, check_same_thread=False)
+        try:
+            if db.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("damaged")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, scan TEXT)"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY, data TEXT)"
+            )
+            for module in (trends, habits, repairs, resources):
+                module.tables(db)
+            return db, kept
+        except sqlite3.DatabaseError as error:
+            db.close()
+            code = getattr(error, "sqlite_errorcode", sqlite3.SQLITE_CORRUPT) & 0xFF
+            # A locked file or a full drive is not damage.
+            if kept or code not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+                raise
+            kept = f"index.damaged-{int(time.time())}-{secrets.token_hex(3)}.sqlite"
+            # An old journal would be replayed into the new file. Move it first.
+            for end in ("-journal", "-wal", "-shm", ""):
+                old = path.with_name(path.name + end)
+                if old.exists():
+                    old.rename(path.with_name(kept + end))
+
+
 class Scheduler:
     def __init__(self, base, library):
         self.library = library
@@ -159,15 +194,7 @@ class Scheduler:
         if linked(self.cache) or os.path.ismount(self.cache):
             raise ValueError("Use a direct folder for the playback cache")
         self.cache.mkdir(exist_ok=True, mode=0o700)
-        self.db = sqlite3.connect(base / "index.sqlite", check_same_thread=False)
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, size INTEGER, stamp INTEGER, scan TEXT)"
-        )
-        self.db.execute(
-            "CREATE TABLE IF NOT EXISTS samples(at INTEGER PRIMARY KEY, data TEXT)"
-        )
-        for module in (trends, habits, repairs, resources):
-            module.tables(self.db)
+        self.db, damaged = open_index(base / "index.sqlite")
         self.readings = None
         self.known = {}  # Weekly habits, refreshed by the monitor.
         self.ahead = ""
@@ -218,6 +245,15 @@ class Scheduler:
                 release(job, "Server restarted · returning to local queue")
             if job["state"] == "Running":
                 job.update(state="Queued", reason="Resuming after restart")
+        if damaged:
+            self.state["indexed"] = 0
+            self.explain(
+                "Recovery",
+                "Started a new search and history file",
+                "The old one was damaged. Your files and settings were not affected.",
+                action="Kept the damaged file as " + damaged,
+            )
+            self.save("Search and history file was damaged · started a new one")
 
     @property
     def jobs(self):
@@ -681,7 +717,10 @@ class Scheduler:
                 first = self.db.execute("SELECT scan FROM staging LIMIT 1").fetchone()
                 if first and first[0] != j["id"]:
                     self.db.execute("DELETE FROM staging")
-                self.scanner = self.library.items(self.library.root, True)
+                self.unreadable = []
+                self.scanner = self.library.items(
+                    self.library.root, True, self.unreadable
+                )
                 self.remaining = self.db.execute(
                     "SELECT COUNT(*) FROM staging"
                 ).fetchone()[0]
@@ -694,6 +733,16 @@ class Scheduler:
                 f = next(self.scanner, None)
                 if f is None and not self.remaining:
                     self.scanner = None
+                    # A drive that vanished during the scan is not a deletion.
+                    self.library.check()
+                    for hidden in self.unreadable:
+                        # Neither is a folder that could not be opened this time.
+                        name = hidden.relative_to(self.library.root).as_posix()
+                        self.db.execute(
+                            "INSERT OR IGNORE INTO staging SELECT path,size,stamp,? FROM files"
+                            " WHERE path=? OR substr(path,1,?)=?",
+                            (j["id"], name, len(name) + 1, name + "/"),
+                        )
                     found = protect.compare(self.db)
                     lost = found["changed"] + found["missing"]
                     if j["at"] > self.state.get("guardReviewed", 0) and protect.bulk(
@@ -705,9 +754,12 @@ class Scheduler:
                     self.db.execute("DROP TABLE staging")
                     break
                 if f is not None:
-                    if not f.is_file():
+                    try:
+                        if not f.is_file():
+                            continue
+                        stat = f.stat()
+                    except FileNotFoundError:
                         continue
-                    stat = f.stat()
                     entry = (
                         f.relative_to(self.library.root).as_posix(),
                         stat.st_size,

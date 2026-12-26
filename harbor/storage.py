@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -71,20 +72,36 @@ class Library:
                     abort(403, "Links and nested mounts are excluded.")
         return p
 
-    def items(self, parent, recursive=False):
+    def items(self, parent, recursive=False, unreadable=None):
+        """Walk a folder. Given a list, note unreadable entries there and carry on."""
         for p in parent.iterdir():
-            if (
-                p.name.startswith(".harbor-")
-                or linked(p)
-                or os.path.ismount(p)
-                or not (p.is_file() or p.is_dir())
-            ):
-                continue
-            if p.stat().st_dev != self.device:
+            try:
+                if (
+                    p.name.startswith(".harbor-")
+                    or linked(p)
+                    or os.path.ismount(p)
+                    or not (p.is_file() or p.is_dir())
+                    or p.stat().st_dev != self.device
+                ):
+                    continue
+                folder = p.is_dir()
+            except FileNotFoundError:
+                continue  # Removed since the folder was opened.
+            except OSError:
+                if unreadable is None:
+                    raise
+                unreadable.append(p)
                 continue
             yield p
-            if recursive and p.is_dir():
-                yield from self.items(p, True)
+            if recursive and folder:
+                try:
+                    yield from self.items(p, True, unreadable)
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    if unreadable is None:
+                        raise
+                    unreadable.append(p)
 
     def info(self, p):
         s = p.stat()
@@ -96,12 +113,19 @@ class Library:
             at=int(s.st_mtime),
         )
 
+    def rows(self, parent, recursive=False, text=""):
+        """Describe what can be read. One bad entry must not hide the others."""
+        found = []
+        for p in self.items(parent, recursive, []):
+            if text in p.name.casefold():
+                with contextlib.suppress(OSError):
+                    found.append(self.info(p))
+        return found
+
     def recent(self):
         try:
             self.check()
-            return sorted(
-                (self.info(p) for p in self.items(self.root)), key=lambda f: -f["at"]
-            )[:5]
+            return sorted(self.rows(self.root), key=lambda f: -f["at"])[:5]
         except (OSError, HTTPException):
             return []
 
@@ -210,11 +234,7 @@ class Library:
             abort(404, "Folder unavailable.")
         q = args.get("q", "").casefold()
         return sorted(
-            [
-                self.info(p)
-                for p in self.items(parent, bool(q))
-                if q in p.name.casefold()
-            ],
+            self.rows(parent, bool(q), q),
             key=lambda r: (not r["dir"], r["name"].casefold()),
         )
 
@@ -224,15 +244,103 @@ class Library:
         meta = dict(self.info(p), view=view)
         if view == "trash":
             meta["deletedAt"] = time.time()
-        (d / "meta").write_text(json.dumps(meta), encoding="utf8")
-        if view == "trash":
-            p.rename(d / "item")
-        else:
-            shutil.copy2(p, d / "item")
+        try:
+            (d / "meta").write_text(json.dumps(meta), encoding="utf8")
+            if view == "trash":
+                p.rename(d / "item")
+            else:
+                # Only a complete copy may be offered as an earlier version.
+                shutil.copy2(p, d / "part")
+                (d / "part").rename(d / "item")
+        except OSError:
+            with contextlib.suppress(OSError):
+                (d / "part").unlink(missing_ok=True)
+                (d / "meta").unlink(missing_ok=True)
+                d.rmdir()
+            raise
 
-    def change(self, data, files, state):
-        op = data["op"]
-        rel = data.get("path", "")
+    def change(self, data, files, state, lock=None):
+        """Apply one file action. Slow copying happens before the lock is taken."""
+        lock = lock or contextlib.nullcontext()
+        op, rel = data.get("op"), data.get("path", "")
+        if not all(isinstance(v, str) for v in (op, rel, data.get("to") or "")):
+            abort(400)
+        if rel and op == "upload":
+            return self.upload(rel, data, files, lock)
+        if rel and op == "archive":
+            return self.archive(rel, lock)
+        with lock:
+            return self.edit(op, rel, data, state)
+
+    def upload(self, rel, data, files, lock):
+        def target():
+            p = self.path(rel)
+            if p.exists() and (not p.is_file() or data.get("replace") != "yes"):
+                abort(
+                    409,
+                    "Name already used. Enable versioned replacement or rename your file.",
+                )
+            if not p.parent.is_dir():
+                abort(409, "Upload folder unavailable. Choose another folder.")
+            return p
+
+        p = target()
+        try:
+            expected = int(data.get("size", -1))
+        except (ValueError, TypeError):
+            abort(400, "Invalid upload size.")
+        if expected < 0 or "file" not in files:
+            abort(400, "Select a file with a valid size.")
+        required = expected + (p.stat().st_size if p.exists() else 0)
+        if required > psutil.disk_usage(str(p.parent)).free:
+            abort(409, "Not enough free space for the upload and any previous version.")
+        with tempfile.NamedTemporaryFile(
+            dir=p.parent, prefix=".harbor-", delete=False
+        ) as out:
+            tmp = Path(out.name)
+        try:
+            files["file"].save(tmp)
+            if tmp.stat().st_size != expected:
+                abort(400, "Incomplete upload.")
+            with lock:
+                p = target()
+                if p.exists():
+                    self.remember(p, "versions")
+                self.check()
+                tmp.replace(p)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return "Uploaded " + p.name
+
+    def archive(self, rel, lock):
+        p = self.path(rel)
+        if not p.exists():
+            abort(404)
+        dest = self.path(rel + ".zip")
+        if dest.exists():
+            abort(409, "Archive exists.")
+        with tempfile.NamedTemporaryFile(
+            dir=p.parent, prefix=".harbor-", delete=False
+        ) as f:
+            tmp = Path(f.name)
+        try:
+            # Zip has no dates before 1980. Old files use the earliest one instead.
+            with zipfile.ZipFile(
+                tmp, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False
+            ) as z:
+                z.write(p, p.name)
+                if p.is_dir():
+                    for child in self.items(p, True):
+                        z.write(child, child.relative_to(p.parent))
+            with lock:
+                if self.path(rel + ".zip").exists():
+                    abort(409, "Archive exists.")
+                tmp.rename(dest)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return "Archived " + p.name
+
+    def edit(self, op, rel, data, state):
         p = self.path(rel)
         if op == "restore":
             key = data.get("id")
@@ -280,39 +388,6 @@ class Library:
             tmp.replace(self.base / "samba.conf")
             state["shares"] = shares
             return "SMB configuration updated for " + rel
-        if op == "upload":
-            if p.exists() and (not p.is_file() or data.get("replace") != "yes"):
-                abort(
-                    409,
-                    "Name already used. Enable versioned replacement or rename your file.",
-                )
-            if not p.parent.is_dir():
-                abort(409, "Upload folder unavailable. Choose another folder.")
-            try:
-                expected = int(data.get("size", -1))
-            except (ValueError, TypeError):
-                abort(400, "Invalid upload size.")
-            if expected < 0 or "file" not in files:
-                abort(400, "Select a file with a valid size.")
-            required = expected + (p.stat().st_size if p.exists() else 0)
-            if required > psutil.disk_usage(str(p.parent)).free:
-                abort(409, "Not enough free space for the upload and any previous version.")
-            with tempfile.NamedTemporaryFile(
-                dir=p.parent, prefix=".harbor-", delete=False
-            ) as out:
-                tmp = Path(out.name)
-            try:
-                files["file"].save(tmp)
-                if tmp.stat().st_size != expected:
-                    abort(400, "Incomplete upload.")
-                self.check()
-                if p.exists():
-                    self.remember(p, "versions")
-                self.check()
-                tmp.replace(p)
-            finally:
-                tmp.unlink(missing_ok=True)
-            return "Uploaded " + p.name
         if op == "mkdir":
             if p.exists():
                 abort(409, "Name already used.")
@@ -320,29 +395,10 @@ class Library:
             return "Created " + p.name
         if not p.exists():
             abort(404)
-        if op == "archive":
-            dest = self.path(rel + ".zip")
-            if dest.exists():
-                abort(409, "Archive exists.")
-            with tempfile.NamedTemporaryFile(
-                dir=p.parent, prefix=".harbor-", delete=False
-            ) as f:
-                tmp = Path(f.name)
-            try:
-                with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-                    z.write(p, p.name)
-                    if p.is_dir():
-                        for child in self.items(p, True):
-                            z.write(child, child.relative_to(p.parent))
-                self.check()
-                tmp.rename(dest)
-            finally:
-                tmp.unlink(missing_ok=True)
-            return "Archived " + p.name
         if rel.split("/")[0] in state["shares"] and "/" not in rel:
             abort(409, "Remove the SMB share first.")
         if op == "move":
-            dest = self.path(data["to"])
+            dest = self.path(data.get("to") or abort(400))
             if dest.exists() or p in dest.parents or not dest.parent.is_dir():
                 abort(409, "Choose a free path in an existing folder.")
             p.rename(dest)

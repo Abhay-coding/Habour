@@ -1085,7 +1085,7 @@ def change(q, pilot, data):
         elif op == "energy":
             energy.change(q, data)
         elif op == "profile":
-            if data.get("value") not in energy.PROFILES:
+            if str(data.get("value")) not in energy.PROFILES:
                 abort(400, "Choose a power profile.")
             with q.lock:
                 q.state["profile"] = data["value"]

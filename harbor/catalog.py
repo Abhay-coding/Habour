@@ -6,7 +6,9 @@ import socket
 
 import yaml
 from flask import abort
+from werkzeug.exceptions import HTTPException
 
+NAME = r"[a-z][a-z0-9_-]{0,39}"
 BUILTINS = {
     "navidrome": {
         "services": {
@@ -49,7 +51,7 @@ def require(
 
 def slug(value):
     require(
-        isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", value),
+        isinstance(value, str) and re.fullmatch(NAME, value),
         "Names must start with a lowercase letter and contain only lowercase letters, digits, underscores and hyphens.",
     )
     return value
@@ -188,7 +190,10 @@ def catalog(base):
     items = {name: parse(json.dumps(doc)) for name, doc in BUILTINS.items()}
     folder = base / "catalog"
     for path in sorted(folder.glob("*.yaml")):
-        name = slug(path.stem)
-        require(name not in items, "Duplicate catalog source.")
-        items[name] = parse(path.read_text("utf8"))
+        try:
+            name = slug(path.stem)
+            if name not in items:
+                items[name] = parse(path.read_text("utf8"))
+        except (HTTPException, OSError, ValueError):
+            continue  # One damaged file must not close the whole catalog.
     return items

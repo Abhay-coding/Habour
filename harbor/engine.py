@@ -13,7 +13,7 @@ import yaml
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
-from harbor.catalog import bindings, catalog, parse, preflight, require, slug
+from harbor.catalog import NAME, bindings, catalog, parse, preflight, require, slug
 
 
 def docker(*args, stdin=None, stdout=None, timeout=120):
@@ -96,8 +96,19 @@ class Engine:
     def active(self, name):
         pointer = self.root / slug(name) / "current.json"
         if pointer.exists():
-            return pointer.parent / json.loads(pointer.read_text())
+            try:
+                return pointer.parent / json.loads(pointer.read_text())
+            except (ValueError, TypeError):
+                abort(409, f"The saved settings of {name} are damaged.")
         return None
+
+    def layout(self, name):
+        """Return an app's active folder, its Compose file and published ports."""
+        current = self.active(name)
+        if not current:
+            return None, None, []
+        doc = json.loads((current / "compose.json").read_text())
+        return current, doc, sorted(bindings(doc))
 
     def inventory(self):
         if not self.enabled:
@@ -132,17 +143,21 @@ class Engine:
             items = []
         projects = []
         for path in sorted(self.root.iterdir()):
-            if not path.is_dir():
+            if not path.is_dir() or not re.fullmatch(NAME, path.name):
                 continue
-            current = self.active(path.name)
-            if not current and not owner:
+            damaged = False
+            try:
+                current, doc, ports = self.layout(path.name)
+            except (AttributeError, HTTPException, LookupError, OSError, TypeError, ValueError):
+                # One damaged app must not hide the others or silence their alerts.
+                current, doc, ports, damaged = None, None, [], True
+            if not current and not owner and not damaged:
                 continue
             instances = [i for i in items if current and i["project"] == current.name]
-            doc = (
-                json.loads((current / "compose.json").read_text()) if current else None
-            )
             status = (
-                "Removed"
+                "Needs attention"
+                if damaged
+                else "Removed"
                 if not current
                 else "Unavailable"
                 if not online
@@ -166,7 +181,7 @@ class Engine:
                 name=path.name,
                 status=status,
                 containers=instances,
-                ports=sorted(bindings(doc)) if doc else [],
+                ports=ports,
             )
             if owner:
                 report = path / "update-report.json"
@@ -181,7 +196,7 @@ class Engine:
                     [f.parent.name for f in path.glob("snap-*/manifest.json")],
                     reverse=True,
                 )
-            if current or entry.get("backups"):
+            if current or damaged or entry.get("backups"):
                 projects.append(entry)
         result = dict(
             enabled=self.enabled, online=online, projects=projects, power=self.power
@@ -521,9 +536,13 @@ class Engine:
         if op == "source" and owner:
             name = slug(data.get("name"))
             doc = parse(data.get("compose"))
-            require(name not in catalog(self.base), "Catalog entry already exists.")
             folder = self.base / "catalog"
             folder.mkdir(exist_ok=True)
+            # A damaged entry is not listed, but it still belongs to the owner.
+            require(
+                name not in catalog(self.base) and not (folder / (name + ".yaml")).exists(),
+                "Catalog entry already exists.",
+            )
             write(folder / (name + ".yaml"), doc)
             return {"ok": True}
         if not self.enabled:

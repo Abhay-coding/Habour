@@ -170,6 +170,17 @@ class Worker:
             done.set()
 
 
+def keep_working(client, stop, report):
+    """Serve jobs until stopped. Only a revoked worker gives up."""
+    while not stop.is_set():
+        try:
+            client.once()
+            report(True)
+        except (OSError, ValueError, http.client.HTTPException):
+            report(False)
+        stop.wait(5)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(

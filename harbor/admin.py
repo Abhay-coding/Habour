@@ -200,7 +200,8 @@ def register(app, base, state, guard, identity, token, save, library):
                 save()
                 return jsonify(ok=True)
             if op == "ack":
-                issue = state["incidents"].get(d.get("incident"))
+                require(isinstance(d.get("incident"), str))
+                issue = state["incidents"].get(d["incident"])
                 if issue and not issue["ack"]:
                     issue["ack"] = True
                     if d.get("unnecessary") is True:
