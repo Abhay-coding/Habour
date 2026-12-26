@@ -9,12 +9,18 @@ Keep the launcher open or minimized. Closing it stops the server. The default ad
 ## Pair a phone
 
 1. Install [Tailscale](https://tailscale.com/download) on both devices and sign in to the same private network. In the Windows launcher choose **Enable private pairing**. If prompted, enable MagicDNS, HTTPS and [Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) for your network. Wait for **Private access ready**.
-2. In the dashboard open **Devices → Pair phone → Use phone camera**. Scan the QR code with your phone camera within two minutes. Keep the code private.
-3. Open the link, name your phone and tap **Pair this device**. Bookmark the dashboard in that browser. Access starts read-only. The owner can grant controls or revoke access in **Devices**.
+2. In the dashboard open **Devices → Pair phone**. If the phone doesn't have Tailscale yet, scan the first code to get it. Then choose **My phone is connected** and scan the pairing code with your phone camera within two minutes. Keep the code private.
+3. Open the link, name your phone and tap **Pair this device**. Access starts read-only. The owner can grant controls or revoke access in **Devices**.
+4. Choose how to open Harbor from now on:
+   - **Android** · Tap **Get the Android app** and install it. Android asks you to allow installs from your browser, because the app doesn't come from the Play Store. Return to the page and tap **Finish in the app**, then check the server address and tap **Connect**.
+   - **iPhone** · Tap **Share → Add to Home Screen → Add**, then open Harbor from its new icon within 15 minutes.
+   - **Neither** · Keep using the browser. **Use the app** on the phone's Harbor page brings these steps back.
 
 You can open **Pair phone** before enabling private access. Leave the dialog open and it will advance when the server verifies its private address. Check the device name on the confirmation screen. Revoke an unfamiliar device immediately. **New code** replaces the previous invitation. **Cancel** or closing the dialog asks the server to invalidate the unused code. If disconnected, the code still expires after two minutes.
 
-Keep Tailscale connected and enable private access again after restarting Harbor. The phone browser works without a Harbor app install. Native mobile features require a separate app build.
+The Android button appears only when the release you are running includes `Harbor.apk`. Until then Harbor suggests a home screen icon instead. Moving to the app replaces the browser's access, so each phone stays one entry in **Devices**, and it starts read-only again. Access lasts 90 days.
+
+Keep Tailscale connected and enable private access again after restarting Harbor. Photo backup, phone alerts and the widget need the Android app. The home screen version opens the same pages as the browser.
 
 ## Connect another Windows PC
 

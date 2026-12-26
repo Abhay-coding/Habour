@@ -82,7 +82,10 @@ async function memberHome() {
     esc(health()) +
     '</p><div class="grid dashboard-grid">' +
     metrics() +
-    '</div><div id="services"></div>';
+    '</div><div id="services"></div>' +
+    (account.browser && !standalone && (iphone || android)
+      ? btn("phone-app", "Use the app", "smartphone", "outline")
+      : "");
   icons();
   if (account.role !== "operator") return;
   const target = $("#services");

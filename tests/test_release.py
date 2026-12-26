@@ -32,7 +32,7 @@ def test_household_access(client):
     assert guest.get("/api/v1/metrics").status_code == 401
     sign_in()
     assert guest.get("/api/v1/home").json == dict(
-        name="Jamie", role="operator", prefs={}, apps=[]
+        name="Jamie", role="operator", browser=False, prefs={}, apps=[]
     )
     status = guest.get("/api/v1/manage").json
     assert not status["power"] and "catalog" not in status

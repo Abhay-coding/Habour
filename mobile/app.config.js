@@ -1,5 +1,6 @@
 module.exports = ({ config }) => ({
   ...config,
+  version: process.env.HARBOR_APP_VERSION || config.version,
   ios: {
     ...config.ios,
     ...(process.env.APPLE_TEAM_ID
@@ -8,6 +9,7 @@ module.exports = ({ config }) => ({
   },
   android: {
     ...config.android,
+    versionCode: Number(process.env.HARBOR_APP_CODE) || 1,
     ...(process.env.GOOGLE_SERVICES_FILE
       ? { googleServicesFile: process.env.GOOGLE_SERVICES_FILE }
       : {}),

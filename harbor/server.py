@@ -28,6 +28,7 @@ from harbor.backup import coverage, status as backup_status
 from harbor.cloud import register_cloud
 from harbor.compute import register_compute
 from harbor.engine import write
+from harbor.phone import Release, Tickets
 from harbor.storage import Library
 
 SMALL = 1024**2
@@ -116,6 +117,8 @@ def create_app(directory=None):
     setup = secrets.token_urlsafe(18)
     app.config["SETUP_CODE"] = setup
     pairing = {}
+    tickets = Tickets()
+    release = app.extensions["phone_release"] = Release(app.config["MONITOR"])
     failures = []
     origin = os.getenv("HARBOR_URL", "").rstrip("/")
     parsed = urlsplit(origin)
@@ -151,6 +154,30 @@ def create_app(directory=None):
             request.headers.get("Authorization", "").removeprefix("Bearer ")
             or request.cookies.get("harbor", "")
         )
+
+    def admit(name, browser, now):
+        """Give a phone read-only access of its own and answer with its key."""
+        key = secrets.token_urlsafe(32)
+        state["auth"][digest(key)] = dict(
+            kind="browser" if browser else "phone",
+            role="viewer",
+            until=now + 90 * 86400,
+            name=name,
+            id=secrets.token_hex(8),
+        )
+        save("Phone paired")
+        if not browser:
+            return jsonify(token=key)
+        res = jsonify(ok=True)
+        res.set_cookie(
+            "harbor",
+            key,
+            httponly=True,
+            samesite="Strict",
+            secure=True,
+            max_age=90 * 86400,
+        )
+        return res
 
     def identity():
         rec = state["auth"].get(token(), {})
@@ -249,7 +276,7 @@ def create_app(directory=None):
             return jsonify(ok=True)
         with guard:
             now = time.time()
-            if action in ("setup", "login", "recover", "pair"):
+            if action in ("setup", "login", "recover", "pair", "app-pair"):
                 failures[:] = [t for t in failures if now - t < 60]
                 if len(failures) >= 12:
                     abort(429, "Too many attempts. Try again in one minute.")
@@ -265,33 +292,25 @@ def create_app(directory=None):
                         not origin
                         or pairing.get("hash") != digest(code)
                         or pairing["until"] <= now
-                        or pairing["browser"] != browser
+                        or (browser and not pairing["browser"])
                         or pairing["origin"] != origin
                     ):
                         abort(401, "Pairing expired or already used.")
-                    state["auth"][digest(key)] = dict(
-                        kind="browser" if browser else "phone",
-                        role="viewer",
-                        until=now + 90 * 86400,
-                        name=str(data.get("name", "Phone")).strip()[:48] or "Phone",
-                        id=secrets.token_hex(8),
-                    )
-                    save("Phone paired")
                     pairing.pop("hash")
-                    pairing["name"] = state["auth"][digest(key)]["name"]
+                    pairing["name"] = str(data.get("name", "Phone")).strip()[:48] or "Phone"
                     failures.pop()
-                    if browser:
-                        res = jsonify(ok=True)
-                        res.set_cookie(
-                            "harbor",
-                            key,
-                            httponly=True,
-                            samesite="Strict",
-                            secure=True,
-                            max_age=90 * 86400,
-                        )
-                        return res
-                    return jsonify(token=key)
+                    return admit(pairing["name"], browser, now)
+                if action == "app-pair":
+                    holder = tickets.redeem(data.get("ticket"), origin, now)
+                    device = state["auth"].get(holder)
+                    if not device or device["until"] <= now:
+                        abort(401, "This link expired or was already used. Scan a new code.")
+                    # The app takes the browser's place, so one phone stays one entry.
+                    del state["auth"][holder]
+                    app.extensions["forget_phone"](device["id"])
+                    app.extensions["clips"].pop(device["id"], None)
+                    failures.pop()
+                    return admit(device["name"], data.get("browser") is True, now)
                 password = data.get("password", "")
                 if not isinstance(password, str) or len(password) > 512:
                     abort(400)
@@ -372,6 +391,14 @@ def create_app(directory=None):
                 res = jsonify(ok=True)
                 res.delete_cookie("harbor")
                 return res
+            if action in ("app-offer", "app-ticket"):
+                if not identity():
+                    abort(401)
+                if state["auth"][token()]["kind"] != "browser":
+                    abort(403)
+                if action == "app-offer":
+                    return jsonify(app=release.link())
+                return jsonify(ticket=tickets.issue(token(), origin, now), url=origin)
             if identity() != "owner":
                 abort(401)
             if action == "logout":
@@ -421,7 +448,14 @@ def create_app(directory=None):
                 save(f"Household · {name} · {role}")
                 return jsonify(ok=True)
             if action == "pair-ready":
-                return jsonify(ready=bool(origin))
+                release.link()
+                tailscale = (urlsplit(origin).hostname or "").endswith(".ts.net")
+                return jsonify(
+                    ready=bool(origin),
+                    network=segno.make("https://tailscale.com/download").png_data_uri(scale=5)
+                    if tailscale
+                    else None,
+                )
             if action == "pair-status":
                 if not pairing or pairing["id"] != data.get("id"):
                     return jsonify(status="inactive")
@@ -605,6 +639,7 @@ def create_app(directory=None):
                     name=state["auth"][token()].get("name")
                     or state["members"][state["auth"][token()]["member"]]["name"],
                     role=role,
+                    browser=state["auth"][token()]["kind"] == "browser",
                     prefs={},
                     apps=[],
                 )

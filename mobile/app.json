@@ -3,6 +3,8 @@
     "name": "Harbor",
     "slug": "harbor-monitor",
     "version": "0.1.0",
+    "scheme": "harbor",
+    "icon": "./icon.png",
     "ios": {
       "bundleIdentifier": "local.harbor.monitor",
       "entitlements": {
@@ -12,7 +14,17 @@
         "NSLocalNetworkUsageDescription": "Monitor paired home servers."
       }
     },
-    "android": { "package": "local.harbor.monitor" },
+    "android": {
+      "package": "io.github.abhaycoding.harbor",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./icon-foreground.png",
+        "backgroundColor": "#101516"
+      }
+    },
     "plugins": [
       "expo-notifications",
       "expo-background-task",

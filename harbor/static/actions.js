@@ -441,7 +441,7 @@ async function action(command) {
       try {
         const result = await api("pair-ready", {});
         if (!modal.open || !check.isConnected) return;
-        if (result.ready) return chooseScanner();
+        if (result.ready) return result.network ? networkStep(result.network) : showPairingCode("qr");
         check.textContent = "Waiting for private access… This screen updates automatically.";
       } catch {
         check.textContent = "Connection lost. Retrying…";
@@ -450,7 +450,8 @@ async function action(command) {
     }
     return watchAccess();
   }
-  if (cmd === "qr") return showPairingCode(command, arg === "browser");
+  if (cmd === "qr") return showPairingCode(command);
+  if (/^(phone-|reload-page)/.test(cmd)) return phoneAction(cmd);
   if (cmd === "paired") {
     modal.close();
     return refresh();
@@ -669,26 +670,14 @@ setInterval(async () => {
 start().catch((err) => notify(err.message));
 
 
-function chooseScanner() {
-  dialog(
-    "Pair a phone",
-    "<p>Connect both devices to the same private network. Choose how to scan the code.</p>" +
-      btn("qr:browser", "Use phone camera", "camera", "primary") +
-      btn("qr:app", "Use Harbor app", "smartphone", "outline"),
-  );
-}
-
-async function showPairingCode(command, browser) {
+async function showPairingCode(command) {
   const previous = modal.firstElementChild;
-  const qr = await api("qr", { browser });
+  const qr = await api("qr", { browser: true });
   const cancel = () => api("pair-status", { id: qr.id, cancel: true }).catch(() => {});
   if (!modal.open || previous !== modal.firstElementChild) return cancel();
   dialog(
     "Scan to pair",
-    "<p>" +
-      (browser
-        ? "Open your phone camera, scan, then tap Pair this device."
-        : "Open Harbor on your phone and choose Pair another server.") +
+    "<p>Open your phone’s camera, scan the code, then tap <b>Pair this device</b>. Your phone will offer the app next." +
       '</p><img alt="Pairing code" src="' + qr.image +
       '"><p role="status" id="pair-state">Waiting for your phone…</p>' +
       '<p>Read-only access · <span id="pair-time">2:00</span></p>' +

@@ -107,6 +107,24 @@ The pinned [CasaOS v0.4.15 release](https://github.com/IceWhaleTech/CasaOS/relea
 
 Run `sh deploy/package-linux.sh` from a committed revision. The script checks the installer, server and web entry point in the archive and verifies its checksum. The Linux updater expects both `harbor-linux.tar.gz` and `harbor-linux.tar.gz.sha256` in the corresponding versioned release.
 
+### Android app
+
+Phones download `Harbor.apk` straight from the release that matches the server's version. Harbor looks for it only while someone is pairing.
+
+Build it in PowerShell with Node.js, JDK 17 and the Android command line tools (`platforms;android-36` and `build-tools;36.0.0`):
+
+```powershell
+$env:JAVA_HOME = "C:\path\to\jdk-17"
+$env:ANDROID_HOME = "C:\path\to\android-sdk"
+$env:HARBOR_ANDROID_KEY = "C:\path\outside\the\project\key.properties"
+$env:HARBOR_ANDROID_WORK = "C:\harbor-build"
+./deploy/android.ps1
+```
+
+`key.properties` holds `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. The script stops without a signing key and refuses a test key. **Back up the key and its password somewhere safe.** Android accepts updates only from the same key, so losing it means everyone has to remove the app and pair again. The app ID `io.github.abhaycoding.harbor` is permanent for the same reason.
+
+The script writes `dist/Harbor.apk` and `dist/Harbor.apk.sha256`. Publish both with the Windows and Linux files.
+
 [Mobile build profiles](../mobile/eas.json) define internal preview builds and store builds. Configure the [platform credentials](apps.md) in the signing environment first. From `mobile`, select the preview profile for an internal Android APK or an iOS build for registered devices. Reserve the production profile for distribution with final identifiers, version numbers and signing. JavaScript bundle exports alone cannot be installed on phones.
 
 ## Windows release

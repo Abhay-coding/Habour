@@ -10,6 +10,7 @@ import {
   Platform,
   StyleSheet,
   StatusBar,
+  Linking,
 } from "react-native";
 import { registerRootComponent } from "expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -38,6 +39,10 @@ async function request(url, options) {
   }
 }
 const { current, ordered, status } = require("./status");
+const { parse, exchange } = require("./pairing");
+// Links can arrive while the app is locked and this screen is not mounted.
+let latest = null, handled = null;
+Linking.addEventListener("url", ({ url }) => { latest = url; });
 
 function Overview({ profiles, results, refresh, button }) {
   const online = profiles.filter((p) => current(results[p.id]));
@@ -149,38 +154,66 @@ function App() {
     const timer = setInterval(refresh, 15000);
     return () => clearInterval(timer);
   }, [profiles]);
-  async function scanned({ data }) {
-    if (lock.current) return;
-    lock.current = true;
-    setCamera(false);
+  async function connect(found) {
     try {
-      const { url, code } = JSON.parse(data);
-      if (
-        !/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/i.test(url) ||
-        typeof code !== "string"
-      )
-        throw Error("Invalid pairing code");
-      const { token } = await request(url + "/api/v1/pair", {
+      const { path, body } = exchange(found, Platform.OS + " phone");
+      const { token } = await request(found.url + path, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Harbor": "1" },
-        body: JSON.stringify({ code, name: Platform.OS + " phone" }),
+        body: JSON.stringify(body),
       });
       const id = "server" + Date.now();
       await Store.setItemAsync(id, token, {
         keychainAccessible: Store.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       });
-      await save([...profiles.filter((p) => p.url !== url), { url, id }]);
-      for (const p of profiles.filter((p) => p.url === url)) {
+      // A link can open the app before its saved servers are on screen.
+      const saved = JSON.parse((await Store.getItemAsync("hosts")) || "[]");
+      await save([...saved.filter((p) => p.url !== found.url), { url: found.url, id }]);
+      for (const p of saved.filter((p) => p.url === found.url)) {
         await Store.deleteItemAsync(p.id);
         await Store.deleteItemAsync("reach." + p.id);
       }
     } catch (e) {
       Alert.alert(
         "Pairing failed",
-        "Check HTTPS connectivity and scan a fresh code.",
+        "Check that Tailscale is on, then scan a new code from Devices → Pair phone on your server.",
       );
     }
   }
+  function scanned({ data }) {
+    if (lock.current) return;
+    lock.current = true;
+    setCamera(false);
+    try {
+      connect(parse(data));
+    } catch {
+      Alert.alert("Not a Harbor code", "Open Devices → Pair phone on your server and scan that code.");
+    }
+  }
+  // The browser hands its pairing over with a link. Always ask first.
+  function opened(link) {
+    if (!link || link === handled || !/^harbor:/i.test(link)) return;
+    handled = link;
+    try {
+      const found = parse(link);
+      Alert.alert(
+        "Connect to this server?",
+        found.url + "\n\nOnly connect to a server you recognize.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Connect", onPress: () => connect(found) },
+        ],
+      );
+    } catch {
+      Alert.alert("This link doesn’t work", "Scan a new code from Devices → Pair phone on your server.");
+    }
+  }
+  useEffect(() => {
+    if (!latest) Linking.getInitialURL().then(opened).catch(() => {});
+    else opened(latest);
+    const sub = Linking.addEventListener("url", ({ url }) => opened(url));
+    return () => sub.remove();
+  }, []);
   const button = (label, fn) => (
     <Pressable onPress={fn} style={s.btn}>
       <Text style={s.green}>{label}</Text>

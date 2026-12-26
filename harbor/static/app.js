@@ -302,9 +302,11 @@ async function start() {
         await api("pair", { code: launch[2], browser: true, name: d.name });
         modal.close();
         await refresh();
+        await offerApp();
       },
     );
   }
+  if (await resumeApp(s.signed)) return;
   if (s.setup && launch?.[1] === "setup") return login("setup", launch[2]);
   if (s.setup) preview();
   else if (s.signed) await refresh();

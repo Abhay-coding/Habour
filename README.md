@@ -111,7 +111,7 @@ Then open [127.0.0.1:8787](http://127.0.0.1:8787). Until you set up an owner you
 
 **Does it work without internet?** Yes, for the dashboard, files and apps you've already installed. You need a connection to download apps and updates, and to reach Harbor from outside your home.
 
-**Is there a phone app to install?** Not yet. The browser version works today, and the source for a companion app is in [mobile](mobile/).
+**Is there a phone app to install?** The code you scan to pair a phone also offers the app. Android phones get a download when the release includes one. iPhones can add Harbor to the home screen. The browser version always works too.
 
 **Where do I ask for help or report a problem?** [Open an issue](https://github.com/Abhay-coding/Habour/issues) and say what you expected and what happened. Leave out passwords, recovery keys and pairing codes.
 

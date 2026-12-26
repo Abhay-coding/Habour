@@ -155,7 +155,6 @@ const { chromium } = require("playwright");
       await p.getByText("viewer", { exact: true }).waitFor();
       await click("Close");
       await click("Pair phone");
-      await click("Use phone camera");
       await p.locator('dialog img[alt="Pairing code"]').waitFor();
       const oldCode = await p.locator("dialog img").getAttribute("src");
       await click("New code");
@@ -167,7 +166,6 @@ const { chromium } = require("playwright");
       await click("Pair phone");
       await p.route("**/api/v1/pair-status", (route) =>
         route.fulfill({ json: { status: "paired", name: "Office <phone>" } }));
-      await click("Use phone camera");
       await p.getByText("Office <phone>", { exact: true }).waitFor();
       await p.unroute("**/api/v1/pair-status");
       await click("Done");
