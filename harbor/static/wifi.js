@@ -119,10 +119,9 @@ async function showWifiCode() {
 async function showReach() {
   dialog("Phone access", '<div id="reach" role="status">Checking…</div>');
   await whileOpen("#reach", async (node) => {
-    const [home, out] = await Promise.all([
-      api("wifi", {}).catch(() => null),
-      api("away", {}).catch(() => null),
-    ]);
+    const [home, out, inner] = await Promise.all(
+      ["wifi", "away", "private"].map((name) => api(name, {}).catch(() => null)),
+    );
     if (!modal.open || !node.isConnected) return true;
     const place = !home?.on
       ? "Off"
@@ -140,6 +139,10 @@ async function showReach() {
       (out
         ? "<h3>Away from home</h3><p>" + esc(where[out.step] || (out.on ? "Setting up or reconnecting" : "Off")) + "</p>" +
           btn("away", out.on ? "Open" : "Use Harbor away from home", "globe", "outline")
+        : "") +
+      (inner
+        ? "<h3>iPhones and other PCs</h3><p>" + esc(where[inner.step] || (inner.on ? "Setting up or reconnecting" : "Off")) + "</p>" +
+          btn("private", inner.on ? "Open settings" : "Connect an iPhone or PC", "smartphone", "outline")
         : "") || "<p>Not available on this server. Use private pairing instead.</p>";
     if (node.dataset.view !== view) {
       node.dataset.view = view;
@@ -150,6 +153,7 @@ async function showReach() {
   }, 3000);
 }
 
+const step = (n) => '<p class="step-count">Step ' + n + " of 3</p>";
 const AWAY = {
   off: () => [
     "<p>Reach your server from any network. Your phone needs nothing extra.</p>" +
@@ -160,19 +164,19 @@ const AWAY = {
   ],
   checking: () => ["<p>Checking Tailscale…</p>"],
   install: () => [
-    "<p>Tailscale is not on this computer yet. Harbor downloads it from tailscale.com, about 170 MB, and checks that it is genuine.</p><p>Windows then asks for permission. Choose <b>Yes</b>.</p>",
+    step(1) + "<p>Tailscale is not on this computer yet. Harbor downloads it from tailscale.com, about 170 MB, and checks that it is genuine.</p><p>Windows then asks for permission. Choose <b>Yes</b>.</p>",
     btn("away-install", "Install Tailscale", "download", "primary"),
   ],
   download: (s) => [
-    "<p>Downloading Tailscale · " + s.done + '%</p><progress max="100" value="' + s.done + '"></progress>',
+    step(1) + "<p>Downloading Tailscale · " + s.done + '%</p><progress max="100" value="' + s.done + '"></progress>',
   ],
-  "approve-install": () => ["<p>Installing Tailscale. If Windows asks for permission, choose <b>Yes</b>.</p>"],
+  "approve-install": () => [step(1) + "<p>Installing Tailscale. If Windows asks for permission, choose <b>Yes</b>.</p>"],
   signin: (s) => [
-    "<p>Sign in on the Tailscale page that opened in your browser. Any of its sign-in buttons works, and a new account is created for you.</p><p>Harbor continues by itself.</p>",
+    step(2) + "<p>Sign in on the Tailscale page that opened in your browser. Any of its sign-in buttons works, and a new account is created for you.</p><p>Harbor continues by itself.</p>",
     s.link ? '<a class="button outline" target="_blank" rel="noreferrer" href="' + esc(s.link) + '">Open the page again</a>' : "",
   ],
   approve: (s) => [
-    "<p>One last approval. On the Tailscale page that opened, allow <b>Funnel</b> for this computer.</p><p>Harbor continues by itself.</p>",
+    step(3) + "<p>One last approval. On the Tailscale page that opened, allow <b>Funnel</b> for this computer.</p><p>Harbor continues by itself.</p>",
     s.link ? '<a class="button outline" target="_blank" rel="noreferrer" href="' + esc(s.link) + '">Open the page again</a>' : "",
   ],
   connecting: () => ["<p>Opening your address. The first time can take a few minutes.</p>"],
@@ -188,13 +192,39 @@ const AWAY = {
   ],
 };
 
-async function showAway() {
-  dialog("Use Harbor away from home", '<div id="away" aria-live="polite">Checking…</div>');
-  await whileOpen("#away", async (node) => {
-    const now = await api("away", {});
+// The same steps for iPhones and other PCs, which see the whole dashboard.
+const PRIVATE = {
+  ...AWAY,
+  off: () => [
+    "<p>iPhones and other PCs reach Harbor through Tailscale, a free private network. Nobody outside your own Tailscale account can open it.</p>" +
+      '<ol class="steps"><li>Harbor installs Tailscale here if it’s missing.</li><li>You sign in with Google, Microsoft, Apple or GitHub.</li><li>You allow HTTPS on Tailscale’s page, if it asks.</li></ol>' +
+      "<p>You do this once. Harbor reconnects by itself after a restart.</p>",
+    btn("private-on", "Set it up", "arrow-right", "primary"),
+  ],
+  install: () => [AWAY.install()[0], btn("private-install", "Install Tailscale", "download", "primary")],
+  approve: (s) => [
+    AWAY.approve(s)[0].replace("allow <b>Funnel</b> for this computer", "turn on <b>HTTPS</b> and <b>Serve</b>"),
+    AWAY.approve(s)[1],
+  ],
+  on: (s) => [
+    '<p><b>Ready</b> · <span class="address">' + esc(s.url) + "</span></p>" +
+      "<p>Install Tailscale on the iPhone or PC and sign in with the same account. On a PC, open this address in a browser.</p>",
+    btn("pair-private", "Pair an iPhone or phone", "smartphone", "primary"),
+  ],
+  failed: (s) => ["<p>" + esc(s.text) + "</p>", btn("private-on", "Try again", "refresh-cw", "primary")],
+};
+
+async function showAway(kind = "away") {
+  const views = kind === "away" ? AWAY : PRIVATE;
+  dialog(
+    kind === "away" ? "Use Harbor away from home" : "Connect an iPhone or another PC",
+    '<div id="' + kind + '" aria-live="polite">Checking…</div>',
+  );
+  await whileOpen("#" + kind, async (node) => {
+    const now = await api(kind, {});
     if (!modal.open || !node.isConnected) return true;
-    const [text, action = ""] = (AWAY[now.step] || AWAY.checking)(now);
-    const view = text + action + (now.on ? btn("away-off", "Turn off", "x", "outline") : "");
+    const [text, action = ""] = (views[now.step] || views.checking)(now);
+    const view = text + action + (now.on ? btn(kind + "-off", "Turn off", "x", "outline") : "");
     if (node.dataset.view !== view) {
       node.dataset.view = view;
       node.innerHTML = view;
@@ -212,7 +242,7 @@ async function reachAction(cmd) {
     await api("wifi", { op: cmd.slice(5) });
     return showReach();
   }
-  if (cmd === "away") return showAway();
-  await api("away", { op: cmd === "away-off" ? "off" : "on", install: cmd === "away-install" });
-  return showAway();
+  const [kind, op] = cmd.split("-");
+  if (op) await api(kind, { op: op === "off" ? "off" : "on", install: op === "install" });
+  return showAway(kind);
 }

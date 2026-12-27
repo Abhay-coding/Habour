@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import psutil
 
+from harbor.background import HIDDEN
 from harbor import playback
 
 LIMIT = 1024**3 - 1
@@ -145,6 +146,7 @@ class Worker:
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
+                    **HIDDEN,
                 ) as process:
                     try:
                         while process.poll() is None:

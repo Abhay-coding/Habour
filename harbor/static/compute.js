@@ -302,9 +302,8 @@ async function computeAction(key) {
       "Private access",
       '<p role="status"><b>' + esc(network.status) + "</b><br>" +
       (network.checked ? "Last check · " + date(network.checked) : "No private check yet") +
-      "</p><p>Windows reconnect attempts · " + network.attempts +
-      " of 3<br>Automatic recovery · " + (care.enabled ? "On" : "Off") +
-      "</p><p>Windows can reconnect private access you enabled during this session. Use the launcher to disable it or start a new session. Manually configured HTTPS addresses are monitored only.</p>" +
+      "</p><p>Automatic recovery · " + (care.enabled ? "On" : "Off") +
+      "</p><p>Harbor reconnects private access that you turned on. Change it under <b>Devices → Phone access</b>. Manually configured HTTPS addresses are monitored only.</p>" +
       computeButton("care", "Server care", "heart-pulse", "primary")
     );
   }
@@ -556,7 +555,7 @@ async function computeAction(key) {
         esc(prefs.temperature - 5) + " °C or below. Missing readings keep the pause in place. Video limits apply to new conversions.</p></details>" +
         check("enabled", "Automatic recovery", care.enabled) +
         (care.watchdog
-          ? "<p>When enabled, the Windows watchdog restarts Harbor after a crash or when both the dashboard and launcher stop responding for 90 seconds. It allows three restarts per launch. Closing Harbor stops it.</p>"
+          ? "<p>When enabled, the Windows watchdog restarts Harbor after a crash or when both the dashboard and the Harbor app stop responding for 90 seconds. It allows three restarts per launch. Closing Harbor stops it.</p>"
           : "") +
         "<p>Wait for one minute of stable readings before resuming. Retry a video conversion once if its output stops growing for ten minutes.</p>" +
         '<p class="muted">Basic protections stay on. App restarts are configured separately in Recovery. Monitored services · ' +

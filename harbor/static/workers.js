@@ -104,7 +104,7 @@ async function poolAction(command) {
         ? '<p>On the other PC open Harbor.exe, choose <b>Join as worker</b> and paste this invitation.</p><input aria-label="Worker invitation" readonly value="' +
           esc(target + "/#worker/" + code) + '">' +
           workerButton("copy", "Copy invitation", "copy", "primary")
-        : "<p>Local setup only. For another PC, enable private pairing in the Harbor window and create a new code.</p>") +
+        : "<p>Local setup only. For another PC, first set up <b>Devices → Phone access → Connect an iPhone or PC</b>, then create a new code.</p>") +
         (remote ? "<details><summary>Command line setup</summary>" : "") +
         '<pre class="console">python -m harbor.worker --pair ' +
         esc(target) +

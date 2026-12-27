@@ -233,7 +233,7 @@ function login(mode, setupCode) {
     uploading = undefined;
     $("aside").innerHTML = "";
     $("header").innerHTML = "";
-    page.innerHTML = btn("login", "Sign in", "lock");
+    signedOut();
   }
   dialog(
     setup ? "Set up Harbor" : recover ? "Recover account" : "Welcome back",
@@ -247,6 +247,9 @@ function login(mode, setupCode) {
             setup ? "Setup code from the server console" : "Recovery key",
           )
         : "") +
+      (recover && !onDesktop
+        ? "<p>Lost the key? Open Harbor on the Windows PC it runs on and choose <b>Forgot password</b>.</p>"
+        : "") +
       field(
         "password",
         setup || recover ? "New password · 12+ characters" : "Password",
@@ -254,7 +257,8 @@ function login(mode, setupCode) {
       ) +
       (mode === "login"
         ? '<button type="button" data-action="recover">Use recovery key</button>'
-        : ""),
+        : "") +
+      (!setup && onDesktop ? btn("forgot", "Forgot password") : ""),
     setup ? "Create owner" : recover ? "Reset password" : "Sign in",
     async (data) => {
       if (setupCode) data.code = setupCode;
@@ -282,6 +286,7 @@ async function start() {
   const launch = location.hash.match(/^#(setup|pair)\/([a-zA-Z0-9_-]{20,64})$/);
   if (launch) history.replaceState(null, "", location.pathname);
   const s = await api("status");
+  onDesktop = s.desktop === true;
   if (launch?.[1] === "pair") {
     if (s.signed)
       return dialog(
@@ -466,7 +471,8 @@ function render() {
     nav
       .map((n, i) => btn(n, n, symbols[i], section === n ? "active" : ""))
       .join("") +
-    btn("settings", "Settings", "settings-2", "bottom") +
+    btn("help", "Help", "circle-help", "bottom") +
+    btn("settings", "Settings", "settings-2") +
     (demo ? btn("setup", "Set up server", "circle-plus", "good") : "") +
     '<button class="owner" data-action="settings"><div class="avatar">' +
     esc(account.name[0].toUpperCase()) +
@@ -513,6 +519,7 @@ function render() {
       (demo
         ? ""
         : btn("house:list", "Household", "users", "outline") +
+          btn("away", "Use away from home", "globe", "outline") +
           btn("reach", "Phone access", "wifi", "outline") +
           btn("readiness", "Server checks", "clipboard-check", "outline")) +
       btn("storage", "Storage", "hard-drive", "outline") +

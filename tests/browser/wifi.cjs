@@ -45,7 +45,41 @@ const mark = (name) => fs.writeFileSync(process.env.FOLDER + "/" + name, "");
     await see("Which phone are you adding?");
     await fits("choice");
     await tap("iPhone, or through Tailscale");
-    await see("Connect your phone");
+    await see("a free private network");
+    await fits("private");
+    await tap("Set it up");
+    await see("Step 3 of 3");
+    await see("turn on HTTPS and Serve");
+    await fits("private-approve");
+    mark("https");
+    await see("https://harbor.tail1.ts.net");
+    await fits("private-on");
+    await tap("Turn off");
+    await see("a free private network");
+    await tap("Close");
+
+    // The manual, by button and by key, and its search.
+    await p.locator("aside").getByText("Help", { exact: true }).click();
+    await see("How to use Harbor");
+    await fits("manual");
+    await p.fill("#manual-search", "forgot recovery");
+    await see("Windows checks that it’s you");
+    assert.equal(await p.locator(".manual details:visible").count(), 1);
+    await fits("manual-found");
+    await p.fill("#manual-search", "zebra");
+    await see("Nothing found");
+    await tap("Close");
+    await p.keyboard.press("F1");
+    await see("How to use Harbor");
+    await tap("Close");
+
+    // What used to be the small second window.
+    await p.locator("aside").getByText("Settings", { exact: true }).click();
+    await tap("This computer");
+    await see("Its icon stays by the clock");
+    await p.locator("[name=startup]").check();
+    await p.getByText("Harbor will start with Windows").waitFor();
+    await fits("computer");
     await tap("Close");
     await tap("Pair phone");
     await tap("Android on this Wi-Fi");
@@ -164,6 +198,21 @@ const mark = (name) => fs.writeFileSync(process.env.FOLDER + "/" + name, "");
     await tap("Turn on Wi-Fi access");
     await see("On · Sample Home 5G");
     console.log("Wi-Fi pairing screens passed");
+
+    // Signed out: a way back in without a second program.
+    await p.context().clearCookies();
+    await p.reload();
+    await see("Welcome back");
+    await tap("Close");
+    await p.getByText("Sign in to see your server").waitFor();
+    await p.screenshot({ path: "test-results/signed-out.png" });
+    await tap("Sign in");
+    await fits("signin-box");
+    await p.locator("dialog").getByRole("button", { name: "Forgot password" }).click();
+    await see("Look for the Windows question");
+    await fits("forgot");
+    await tap("Sign in with the new password");
+    await see("Welcome back");
   } finally {
     await browser.close();
   }

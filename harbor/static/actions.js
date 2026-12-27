@@ -423,7 +423,8 @@ async function action(command) {
           { name: "Syncthing" },
         ]),
     );
-  if (/^(reach|wifi-\w+|away(-\w+)?)$/.test(cmd)) return reachAction(cmd);
+  if (/^(reach|wifi-\w+|(away|private)(-\w+)?)$/.test(cmd)) return reachAction(cmd);
+  if (/^(help|forgot|desktop|data-folder|stop-harbor)$/.test(cmd)) return desktopAction(cmd);
   if (/^own-(yes|family|no)$/.test(cmd)) return ownAction(cmd);
   if (cmd === "note-copy") return noteCopy();
   if (cmd === "pair" || cmd === "pair-private") {
@@ -433,11 +434,14 @@ async function action(command) {
         "<p>Complete owner setup and configure HTTPS to generate a one-time code.</p>" +
           btn("setup", "Set up server", "server"),
       );
-    if (cmd === "pair" && (await api("pair-ready", {})).wifi) return choosePhone();
+    const reachable = await api("pair-ready", {});
+    if (cmd === "pair" && reachable.wifi) return choosePhone();
+    // On Windows, Harbor can prepare private access itself.
+    if (!reachable.ready && (await api("private", {}).catch(() => null))) return showAway("private");
     dialog(
       "Connect your phone",
       '<p role="status" id="private-check">Checking private access…</p>' +
-        "<p>On Windows, sign in to Tailscale on both devices, then select <b>Enable private pairing</b> in the Harbor window. On Linux, configure your private HTTPS address.</p>",
+        "<p>On Windows, open Harbor on the PC it runs on and choose <b>Pair phone</b> there. On Linux, configure your private HTTPS address.</p>",
     );
     const check = $("#private-check");
     async function watchAccess() {

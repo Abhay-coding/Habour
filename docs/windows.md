@@ -2,9 +2,19 @@
 
 1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.42). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
-3. Harbor opens in its own window. Create your owner account there and save the recovery key somewhere safe. If no window appears, choose **Open dashboard**. The window uses Chrome if that is your default browser, and Microsoft Edge otherwise. Without either, Harbor opens in a normal browser tab.
+3. Harbor opens in its own window. Create your owner account there and save the recovery key somewhere safe. The window uses Chrome if that is your default browser, and Microsoft Edge otherwise. Without either, Harbor opens in a normal browser tab.
 
-Keep the launcher open or minimized. Closing it stops the server. The default address is `http://127.0.0.1:8787`. Data stays in `%LOCALAPPDATA%\Harbor\Data` when you replace the EXE. Existing source installations are separate. To reuse one, stop it, back up its data and set `HARBOR_HOME` to its data directory before launch.
+Harbor has one window. Closing it leaves the server running, with an icon by the Windows clock. Choose the icon, or open Harbor.exe again, to bring the window back. **Settings → This computer** stops Harbor, opens the data folder and starts Harbor with Windows. **Help**, or F1, opens a short manual. The first time, Harbor asks whether this PC is your server or a helper for another one. The default address is `http://127.0.0.1:8787`. Data stays in `%LOCALAPPDATA%\Harbor\Data` when you replace the EXE. Existing source installations are separate. To reuse one, stop it, back up its data and set `HARBOR_HOME` to its data directory before launch.
+
+## Forgot your password
+
+If you have the recovery key, choose **Use recovery key** on the sign-in screen. Without it, use the PC that runs Harbor:
+
+1. On the sign-in screen, or from the icon by the clock, choose **Forgot password**.
+2. Confirm it’s you with your Windows PIN, fingerprint or face. Without Windows Hello, Windows asks for your account password. Harbor passes it to Windows to check and doesn't save it. An account with no password is refused, so add one first in Windows Settings → Accounts → Sign-in options.
+3. Choose a new password and save the new recovery key.
+
+Files, settings and household accounts stay. Every phone and browser is signed out, and shared links and worker PCs are removed. The reset appears in the activity list. Phones and other computers can't ask for it. Anyone who can pass your Windows sign-in can use it.
 
 ## Pair a phone
 
@@ -28,7 +38,7 @@ If the phone can't connect, open **Phone can't connect?** under the code. A **Ca
 
 This is optional and off until you turn it on. Do it once, on the PC itself. The phone needs nothing extra.
 
-1. Open **Devices → Phone access → Use Harbor away from home** and choose **Set it up**.
+1. Open **Devices → Use away from home** and choose **Set it up**.
 2. If Tailscale is missing, choose **Install Tailscale**. Harbor downloads it from tailscale.com, about 170 MB, and runs it only if its checksum and signature are right. Choose **Yes** when Windows asks.
 3. Sign in with Google, Microsoft, Apple or GitHub on the page that opens.
 4. Allow **Funnel** on the next page. Harbor continues by itself.
@@ -40,19 +50,19 @@ The PC must be on, awake and online. Tailscale limits the speed. Its sign-in exp
 
 ### iPhone, or through Tailscale
 
-1. Install [Tailscale](https://tailscale.com/download) on both devices and sign in to the same private network. In the Windows launcher choose **Enable private pairing**. If prompted, enable MagicDNS, HTTPS and [Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) for your network. Wait for **Private access ready**.
-2. In the dashboard open **Devices → Pair phone**. If the phone doesn't have Tailscale yet, scan the first code to get it. Then choose **My phone is connected** and scan the pairing code with your phone camera within two minutes. Keep the code private.
+1. On the PC open **Devices → Pair phone → iPhone, or through Tailscale** and choose **Set it up**. Harbor installs Tailscale if it's missing, opens the page where you sign in and asks for HTTPS if your network needs it. This is once only.
+2. Choose **Pair an iPhone or phone**. If the phone doesn't have Tailscale yet, scan the first code to get it. Then choose **My phone is connected** and scan the pairing code with your phone camera within two minutes. Keep the code private.
 3. Open the link, name your phone and tap **Pair this device**. Access starts read-only. The owner can grant controls or revoke access in **Devices**.
 4. Choose how to open Harbor from now on:
    - **Android** · Tap **Get the Android app** and install it. Android asks you to allow installs from your browser, because the app doesn't come from the Play Store. Return to the page and tap **Finish in the app**, then check the server address and tap **Connect**.
    - **iPhone** · Tap **Share → Add to Home Screen → Add**, then open Harbor from its new icon within 15 minutes.
    - **Neither** · Keep using the browser. **Use the app** on the phone's Harbor page brings these steps back.
 
-You can open **Pair phone** before enabling private access. Leave the dialog open and it will advance when the server verifies its private address. Check the device name on the confirmation screen. Revoke an unfamiliar device immediately. **New code** replaces the previous invitation. **Cancel** or closing the dialog asks the server to invalidate the unused code. If disconnected, the code still expires after two minutes.
+Check the device name on the confirmation screen. Revoke an unfamiliar device immediately. **New code** replaces the previous invitation. **Cancel** or closing the dialog asks the server to invalidate the unused code. If disconnected, the code still expires after two minutes.
 
 The Android button appears only when the release you are running includes `Harbor.apk`. Until then Harbor suggests a home screen icon instead. Moving to the app replaces the browser's access, so each phone stays one entry in **Devices**, and it starts read-only again. Access lasts 90 days.
 
-Keep Tailscale connected and enable private access again after restarting Harbor. Photo backup, phone alerts and the widget need the Android app. The home screen version opens the same pages as the browser.
+Keep Tailscale connected. Harbor turns private access on again after a restart, until you turn it off under **Devices → Phone access**. Photo backup, phone alerts and the widget need the Android app. The home screen version opens the same pages as the browser.
 
 ## Connect another Windows PC
 
@@ -69,15 +79,15 @@ Open **Activity → Server care** to see power and temperature readings where av
 Start Harbor normally. After the local dashboard responds, a separate process watches that server until you close it. **Activity → Server care → Automatic recovery** controls crash restarts as well as the existing workload recovery options. This is on by default.
 
 - An unexpected nonzero exit triggers a restart after 5 seconds, then 15 seconds and finally 60 seconds on subsequent crashes. Each manual launch gets three attempts in total. Normal exit, an unsuccessful startup check or an unreadable recovery setting stops recovery. Workers and the welcome screen do not restart.
-- After a restart, open the dashboard from the recovered window. If needed, recheck private access and pairing. The watchdog does not automatically enable Tailscale. During initial setup, use **Open dashboard** to get a fresh setup link.
+- After a restart, open the dashboard from the recovered window. During initial setup, use **Open dashboard** to get a fresh setup link.
 - Check **Activity** or the last 20 watchdog entries in `watchdog.json` in the data folder. If the limit is reached, check free space, storage and port availability before opening Harbor again.
 - A stopped watchdog, sleep, sign-out or a powered-off laptop interrupts monitoring. Harbor makes no Windows power changes.
 
 ## Sign-in and freeze recovery in v0.2.7
 
-Keep Harbor.exe in a permanent folder. Start the server and finish creating the owner account. In the Windows launcher check **Start Harbor at Windows sign-in**. Uncheck it before moving the EXE or to stop future launches. The setting starts off and applies only to the current Windows user. It requires the default data folder, port 8787 and default network and mount settings. Harbor opens minimized after sign-in without opening a browser. Closing the window still stops the server for this session. The launcher does not automatically enable private pairing.
+Keep Harbor.exe in a permanent folder. Start the server and finish creating the owner account. Turn on **Settings → This computer → Start Harbor when I sign in to Windows**. Turn it off before moving the EXE. The setting starts off and applies only to the current Windows user. It requires the default data folder, port 8787 and default network and mount settings. Harbor starts after sign-in without opening a window.
 
-Harbor checks the local dashboard about every ten seconds and tracks a separate five-second signal from the desktop window. A long gap between samples resets the check. After 90 seconds without a dashboard response, an active desktop window keeps Harbor running and the watchdog records a warning. When both stop responding for at least 90 seconds, the watchdog may forcibly stop its own server child and restart it. In-progress transfers can be interrupted. Freezes and crashes share the same three attempts. Clearing **Automatic recovery** in Server care disables forced stops and restarts. These settings are independent of sign-in startup.
+Harbor checks the local dashboard about every ten seconds and tracks a separate five-second signal from the Harbor app. A long gap between samples resets the check. After 90 seconds without a dashboard response, an active Harbor app keeps Harbor running and the watchdog records a warning. When both stop responding for at least 90 seconds, the watchdog may forcibly stop its own server child and restart it. In-progress transfers can be interrupted. Freezes and crashes share the same three attempts. Clearing **Automatic recovery** in Server care disables forced stops and restarts. These settings are independent of sign-in startup.
 
 ## Laptop care in v0.2.7
 
@@ -92,7 +102,7 @@ This is a development preview. Use test files and keep independent backups. Dock
 
 ## Network recovery in v0.2.7
 
-Open **Activity → Private access** to see the most recent connection check and retry count. **Enable private pairing** starts a Windows session. Harbor verifies its private HTTPS address against this running instance approximately every 30 seconds. Three failed checks or a stopped Serve process can trigger retries after 15, 45 and 120 seconds. Each retry checks the original Tailscale address and existing routes first. Use **Disable private access** to cancel. The session ends when the server stops. Harbor never turns on Tailscale itself, changes the router or opens a public route.
+Open **Activity → Private access** to see the most recent connection check and retry count. Private access under **Devices → Phone access** stays on until you turn it off. Harbor verifies its private HTTPS address against this running instance about every 30 seconds. After three failed checks or a stopped Serve process it tries again, waiting up to ten minutes between attempts. It checks existing Tailscale routes first and leaves them unchanged. The dashboard is open only to devices in your own Tailscale network.
 
 Turn off **Activity → Server care → Automatic recovery** to keep monitoring without restarting Serve. A manually configured HARBOR_URL is checked from the server only. For reverse proxies, preserve the X-Harbor-Instance response header on /api/v1/status. Local checks cannot measure every phone's connection.
 

@@ -21,6 +21,7 @@ from flask import Flask, abort, jsonify, request, send_file
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from harbor.background import HIDDEN
 from harbor import autonomy, away, network, points, wifi
 from harbor.admin import register
 from harbor.backup import duplicate_groups
@@ -57,6 +58,7 @@ def gpu_usage():
             capture_output=True,
             check=True,
             text=True,
+            **HIDDEN,
         )
         return max(
             (int(x) for x in result.stdout.splitlines() if x.strip().isdigit()),
@@ -148,6 +150,7 @@ def create_app(directory=None):
 
     app.config["PRIVATE_URL"] = origin
     app.config["EXTERNAL_URL"] = origin
+    app.config["LOCAL_PORT"] = 8787
     app.config["INSTANCE"] = secrets.token_hex(16)
     app.config["PROBE"] = secrets.token_hex(16)
     app.config["NETWORK"] = network.state(
@@ -207,6 +210,61 @@ def create_app(directory=None):
         pairing["name"] = str(data.get("name", "Phone")).strip()[:48] or "Phone"
         return pairing["name"]
 
+    def renew(name, password):
+        """Replace the owner's password and recovery key and end every session."""
+        recovery = secrets.token_urlsafe(24)
+        state.update(
+            name=name,
+            password=generate_password_hash(password),
+            recovery=digest(recovery),
+            auth={},
+        )
+        pairing.clear()
+        return recovery
+
+    def cut_off(now):
+        """Drop shared clipboards and worker PCs, which hold keys of their own."""
+        app.extensions["clips"].clear()
+        queue = app.extensions["compute"]
+        with queue.lock:
+            queue.pool.invite = None
+            queue.pool.workers.clear()
+            queue.pool.stats.clear()
+            queue.pool.expire(now)
+            queue.save("Worker access reset during account recovery")
+
+    def reset_password(password):
+        """Set a new owner password from the Harbor window. No web route calls this.
+
+        The window asks Windows who is there first. Household accounts stay.
+        """
+        if not isinstance(password, str) or not 12 <= len(password) <= 512:
+            raise ValueError("Use a password of 12 to 512 characters.")
+        with guard:
+            if not state["name"]:
+                raise ValueError("Create your owner account in the dashboard first.")
+            now = time.time()
+            points.capture(base, "Before a password reset", now)
+            before = dict(state)
+            try:
+                recovery = renew(state["name"], password)
+                state["links"] = {}
+                save("Owner password reset on this PC")
+            except BaseException:
+                state.clear()
+                state.update(before)
+                raise
+            failures.clear()
+            # The new password is saved. Nothing below may hide the new key.
+            try:
+                cut_off(now)
+                points.capture(base, "After a password reset", now)
+            except (OSError, ValueError):
+                app.logger.warning("Password reset. Check storage.")
+        return recovery
+
+    app.extensions["reset_password"] = reset_password
+
     def identity():
         rec = state["auth"].get(token(), {})
         if rec.get("until", 0) <= time.time():
@@ -249,6 +307,7 @@ def create_app(directory=None):
 
     home_wifi = app.extensions["wifi"] = wifi.Wifi(app, base, state, guard, save)
     outside = app.extensions["away"] = away.Away(app, base, state, guard, save)
+    private = app.extensions["private"] = away.Private(app, base, state, guard, save)
 
     @app.before_request
     def protect():
@@ -324,7 +383,53 @@ def create_app(directory=None):
         return jsonify(
             setup=not state["name"],
             signed=identity() in ("owner", "operator", "viewer"),
+            **(dict(desktop=True) if here() and "desktop" in app.extensions else {}),
         )
+
+    def here():
+        """Whether this request was made on the server itself, not passed on to it."""
+        return (
+            not request.environ.get(wifi.ROUTE)
+            and request.remote_addr == "127.0.0.1"
+            and request.host.split(":")[0] in ("127.0.0.1", "localhost")
+            and not any(k.startswith(("X-Forwarded", "Tailscale")) for k, _ in request.headers)
+        )
+
+    @app.post("/api/v1/desktop")
+    def desktop():
+        """Controls of the Windows app itself: startup, data folder and stopping."""
+        data = request.get_json() if request.is_json else {}
+        if not isinstance(data, dict):
+            abort(400)
+        if not here():
+            abort(403, "Open Harbor on the server itself to change this.")
+        controls = app.extensions.get("desktop")
+        if not controls:
+            abort(409, "This is only available in the Harbor app for Windows.")
+        op = data.get("op", "status")
+        if op == "forgot":
+            # Anyone at this PC may ask. Windows decides who may continue.
+            controls.ask("forgot")
+            return jsonify(ok=True)
+        with guard:
+            if identity() != "owner":
+                abort(401)
+        if op == "startup":
+            if type(data.get("enabled")) is not bool:
+                abort(400)
+            try:
+                controls.startup(data["enabled"])
+            except ValueError as exc:
+                abort(409, str(exc))
+            except OSError:
+                abort(409, "Windows could not change this startup setting.")
+        elif op == "folder":
+            controls.folder()
+        elif op == "stop":
+            controls.ask("stop")
+        elif op != "status":
+            abort(400)
+        return jsonify(controls.status())
 
     def reach():
         """Check the owner is here, at the server, before changing who can connect."""
@@ -358,17 +463,24 @@ def create_app(directory=None):
 
     @app.post("/api/v1/away")
     def change_away():
+        return switch(outside)
+
+    @app.post("/api/v1/private")
+    def change_private():
+        return switch(private)
+
+    def switch(access):
         data = reach()
         op = data.get("op", "status")
-        if not outside.offered:
-            abort(409, "Access away from home is not available on this server.")
+        if not access.offered:
+            abort(409, access.label + " is not available on this server.")
         if op == "on":
-            outside.turn_on(data.get("install") is True)
+            access.turn_on(data.get("install") is True)
         elif op == "off":
-            outside.turn_off()
+            access.turn_off()
         elif op != "status":
             abort(400)
-        return jsonify(outside.status())
+        return jsonify(access.status())
 
     @app.post("/api/v1/<action>")
     def change(action):
@@ -456,25 +568,11 @@ def create_app(directory=None):
                             400,
                             "Enter a name and a password of at least 12 characters.",
                         )
-                    recovery = secrets.token_urlsafe(24)
-                    state.update(
-                        name=name,
-                        password=generate_password_hash(password),
-                        recovery=digest(recovery),
-                        auth={},
-                    )
-                    pairing.clear()
+                    recovery = renew(name, password)
                     if action == "recover":
                         state["members"] = {}
                         state["links"] = {}
-                        app.extensions["clips"].clear()
-                        queue = app.extensions["compute"]
-                        with queue.lock:
-                            queue.pool.invite = None
-                            queue.pool.workers.clear()
-                            queue.pool.stats.clear()
-                            queue.pool.expire(now)
-                            queue.save("Worker access reset during account recovery")
+                        cut_off(now)
                 failures.pop()
                 state["auth"] = {
                     k: v for k, v in state["auth"].items() if v["until"] > now

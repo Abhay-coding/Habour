@@ -7,6 +7,8 @@ import subprocess
 
 from flask import abort
 
+from harbor.background import HIDDEN
+
 FORMATS = "mov,matroska,webm,avi,mpegts,mpeg"
 INPUT = ["-protocol_whitelist", "file", "-format_whitelist", FORMATS]
 TYPES = {
@@ -57,6 +59,7 @@ def probe(path):
             capture_output=True,
             timeout=12,
             check=True,
+            **HIDDEN,
         )
         obj = json.loads(raw.stdout)
         video = next(s for s in obj["streams"] if s["codec_type"] == "video")

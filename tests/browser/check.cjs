@@ -589,7 +589,7 @@ const { chromium } = require("playwright");
         throw Error("Service recovery overflow");
       await click("Close");
       await p.locator('[data-action="compute:network"]').click();
-      await p.getByText(/Windows reconnect attempts/).waitFor();
+      await p.getByText(/Harbor reconnects private access that you turned on/).waitFor();
       await click("Close");
       await p.locator('[data-action="compute:health"]').click();
       await p.getByText(/Only the largest deduction/).waitFor();

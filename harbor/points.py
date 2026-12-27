@@ -64,6 +64,7 @@ SHAPE = {
             server_id=str,
             wifi=dict,
             away=dict,
+            private=dict,
         ),
     ),
     "compute.json": (

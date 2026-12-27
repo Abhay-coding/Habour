@@ -32,7 +32,8 @@ function customizeHome() {
     "</fieldset>" +
     '<div class="tools">' + (demo
       ? btn("setup", "Set up server", "server") + btn("scenes", "Scenarios", "flask-conical")
-      : btn("logout", "Sign out", "log-out")) + "</div>" +
+      : (onDesktop ? btn("desktop", "This computer", "laptop") : "") +
+        btn("logout", "Sign out", "log-out")) + btn("help", "Help", "circle-help") + "</div>" +
     '<span class="sr-only" id="move-result" role="status"></span>',
     "Save changes",
     async data => {

@@ -30,5 +30,5 @@ if ($env:HARBOR_SIGNING_THUMBPRINT) {
 $check = Start-Process -FilePath $exe -ArgumentList '--self-test' -WindowStyle Hidden -PassThru
 if (!$check.WaitForExit(90000) -or $check.ExitCode -ne 0) { throw 'Packaged application check failed' }
 $hash = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
-Set-Content -Encoding ascii -Path "$exe.sha256" -Value "$hash  Harbor.exe"
+[IO.File]::WriteAllText("$exe.sha256", "$hash  Harbor.exe`n")
 Write-Output "$exe  $hash"

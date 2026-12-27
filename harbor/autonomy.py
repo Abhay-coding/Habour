@@ -217,7 +217,7 @@ def timeline(q, base, limit=60, now=None):
                 at=item["at"],
                 area="Watchdog",
                 title=title[:1].upper() + title[1:],
-                why="The Windows launcher checks the dashboard every ten seconds.",
+                why="On Windows, Harbor checks its own dashboard every ten seconds.",
                 result="Failed" if "limit" in title or "failed" in title else "Done",
             )
         )

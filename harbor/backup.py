@@ -15,6 +15,7 @@ from pathlib import Path
 
 from werkzeug.exceptions import HTTPException
 
+from harbor.background import HIDDEN
 from harbor import coordination
 from harbor.engine import write
 from harbor.transfer import check_kit, transfer
@@ -111,7 +112,12 @@ def suspicious(previous, current):
 
 def restic(*args, cwd=None):
     return subprocess.run(
-        ["restic", *args], cwd=cwd, check=True, stdout=subprocess.PIPE, timeout=86400
+        ["restic", *args],
+        cwd=cwd,
+        check=True,
+        stdout=subprocess.PIPE,
+        timeout=86400,
+        **HIDDEN,
     ).stdout
 
 

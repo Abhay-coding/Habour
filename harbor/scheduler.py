@@ -15,6 +15,7 @@ import psutil
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
+from harbor.background import HIDDEN
 from harbor import (
     care,
     causes,
@@ -855,6 +856,7 @@ class Scheduler:
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                **HIDDEN,
             )
             care.yield_to_foreground(self.child.pid)
             self.process = j["id"]

@@ -24,7 +24,7 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from harbor import wifi
+from harbor import network, wifi
 
 PORT = 8443
 SITE = "https://pkgs.tailscale.com/stable/"
@@ -206,6 +206,8 @@ class Tailscale:
 class Away:
     pause = 2
     settle = 180
+    key, label = "away", "Access away from home"
+    command, port = "funnel", PORT
 
     def __init__(self, app, base, state, guard, save, tool=None, show=webbrowser.open):
         self.app, self.base, self.state = app, base, state
@@ -218,7 +220,7 @@ class Away:
         self.view = dict(step="off", text="", link="", done=0)
 
     def settings(self):
-        saved = self.state.get("away")
+        saved = self.state.get(self.key)
         saved = saved if isinstance(saved, dict) else {}
         url = saved.get("url")
         return dict(on=saved.get("on") is True, url=url if isinstance(url, str) else "")
@@ -240,7 +242,7 @@ class Away:
         with self.guard:
             if "on" not in changes and not self.settings()["on"]:
                 return  # Turned off while the last step was finishing.
-            self.state["away"] = dict(self.settings(), **changes)
+            self.state[self.key] = dict(self.settings(), **changes)
             self.save(event)
 
     # Switching
@@ -252,11 +254,11 @@ class Away:
 
     def turn_on(self, install=False):
         if not self.settings()["on"]:
-            self.remember("Access away from home turned on", on=True)
+            self.remember(self.label + " turned on", on=True)
         self.begin(True, install)
 
     def turn_off(self):
-        self.remember("Access away from home turned off", on=False, url="")
+        self.remember(self.label + " turned off", on=False, url="")
         self.close()
 
     def begin(self, attended, install):
@@ -279,9 +281,33 @@ class Away:
 
     # The steps
 
-    def run(self, stop, attended, install):
+    def listen(self):
+        """Only this computer can reach it. Tailscale passes phones on to it."""
         from waitress import create_server
 
+        server = create_server(
+            wifi.marked(self.app, "away"),
+            host="127.0.0.1",
+            port=0,
+            max_request_body_size=13 * 1024**2,
+            connection_limit=40,
+        )
+        threading.Thread(target=server.run, daemon=True).start()
+        return server, server.effective_port
+
+    def origin(self, name):
+        return f"https://{name.lower()}:{self.port}"
+
+    def opening(self, origin):
+        """Called before Tailscale is asked to open an address."""
+
+    def opened_up(self, origin):
+        """Called each time the address answered."""
+
+    def shut(self, why=""):
+        """Called when the address stops being available."""
+
+    def run(self, stop, attended, install):
         def tell(*args, **kwargs):
             with self.lock:
                 if not stop.is_set():
@@ -291,15 +317,7 @@ class Away:
         tries = 0
         self.lived = False
         try:
-            # Only this computer can reach it. Tailscale passes phones on to it.
-            server = create_server(
-                wifi.marked(self.app, "away"),
-                host="127.0.0.1",
-                port=0,
-                max_request_body_size=13 * 1024**2,
-                connection_limit=40,
-            )
-            threading.Thread(target=server.run, daemon=True).start()
+            server, port = self.listen()
             while not stop.is_set():
                 began = time.monotonic()
                 try:
@@ -310,7 +328,7 @@ class Away:
                         self.fetch_tool(stop, tell)
                     # Later, never open pages or undo the owner's changes unasked.
                     attended = attended and not self.lived
-                    self.connect(stop, attended, tell, server.effective_port)
+                    self.connect(stop, attended, tell, port)
                     text = "The connection was interrupted."
                 except Trouble as error:
                     if error.final:
@@ -325,7 +343,7 @@ class Away:
                 tell("retry", text)
                 stop.wait(wait)
         except Exception:
-            self.app.logger.exception("Access away from home stopped")
+            self.app.logger.exception(self.label + " stopped")
             tell("failed", "Something unexpected happened. Try again.")
         finally:
             if server:
@@ -410,20 +428,21 @@ class Away:
     def taken(self):
         routes = self.tool.query("serve", "status")
         every = [routes, *(routes.get("Foreground") or {}).values()]
-        return any(str(PORT) in (r.get("TCP") or {}) for r in every)
+        return any(str(self.port) in (r.get("TCP") or {}) for r in every)
 
     def connect(self, stop, attended, tell, port):
         """Open the public address and stay until it stops working."""
         name = self.sign_in(stop, attended, tell).get("Self", {}).get("DNSName", "").rstrip(".")
         if not NAME.fullmatch(name):
-            raise Trouble("Turn on MagicDNS in your Tailscale network.", True)
+            raise Trouble("Turn on MagicDNS at login.tailscale.com/admin/dns, then try again.", True)
         if self.taken():
             raise Trouble(
-                f"Tailscale already uses port {PORT} for something else. It was left unchanged."
+                f"Tailscale already uses port {self.port} for something else. It was left unchanged."
             )
-        origin = f"https://{name.lower()}:{PORT}"
+        origin = self.origin(name)
         tell("connecting", origin)
-        process = self.tool.start("funnel", f"--https={PORT}", f"http://127.0.0.1:{port}")
+        self.opening(origin)
+        process = self.tool.start(self.command, f"--https={self.port}", f"http://127.0.0.1:{port}")
         lines, shown, live, misses = self.follow(process), "", False, 0
         began = time.monotonic()
         try:
@@ -438,10 +457,11 @@ class Away:
                     return
                 if ok:
                     misses = 0
+                    self.opened_up(origin)
                     if not live:
                         live = self.lived = True
                         if self.settings() != dict(on=True, url=origin):
-                            self.remember("Access away from home connected", url=origin)
+                            self.remember(self.label + " connected", url=origin)
                     tell("on", origin)
                 elif live:
                     misses += 1
@@ -462,6 +482,7 @@ class Away:
                     if stop.wait(self.pause) or process.poll() is not None:
                         break
         finally:
+            self.shut("" if stop.is_set() else "Private address unreachable" if live else "")
             self.finish(process)
 
     def probe(self, origin):
@@ -479,3 +500,40 @@ class Away:
             return False
         finally:
             conn.close()
+
+
+class Private(Away):
+    """The whole dashboard, for iPhones and PCs signed in to the owner's Tailscale.
+
+    Nobody outside that private network can open this address.
+    """
+
+    key, label = "private", "Private access"
+    command, port = "serve", 443
+
+    def start(self):
+        # An address set by hand is monitored, never replaced.
+        if not self.app.config["EXTERNAL_URL"]:
+            super().start()
+
+    def listen(self):
+        return None, self.app.config["LOCAL_PORT"]
+
+    def origin(self, name):
+        return "https://" + name.lower()
+
+    def opening(self, origin):
+        if self.lived and not self.app.extensions["compute"].state["care"]:
+            raise Trouble("The connection was lost. Automatic recovery is off.", True)
+        self.app.config["PROBE_URL"] = origin
+
+    def opened_up(self, origin):
+        self.app.config.update(PRIVATE_URL=origin, PROBE_URL="")
+        network.update(self.app, network.state("Connected", checked=int(time.time())))
+
+    def shut(self, why=""):
+        self.app.config.update(PRIVATE_URL="", PROBE_URL="")
+        network.update(self.app, network.state(why or "Local only", bool(why)))
+
+    def probe(self, origin):
+        return network.probe(origin, self.app.config["INSTANCE"])

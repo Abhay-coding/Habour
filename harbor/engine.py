@@ -13,6 +13,7 @@ import yaml
 from flask import abort
 from werkzeug.exceptions import HTTPException
 
+from harbor.background import HIDDEN
 from harbor.catalog import NAME, bindings, catalog, parse, preflight, require, slug
 
 
@@ -24,6 +25,7 @@ def docker(*args, stdin=None, stdout=None, timeout=120):
             stdout=stdout or subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout,
+            **HIDDEN,
             env={**os.environ, "COMPOSE_DISABLE_ENV_FILE": "1", "COMPOSE_PROFILES": ""},
         )
     except (OSError, subprocess.TimeoutExpired):
