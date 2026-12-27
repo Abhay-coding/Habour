@@ -6,6 +6,7 @@ import { Scene } from "./scene";
 import { AskSheet, useAsk } from "./welcome";
 import { AppTile, appState, title } from "./manage";
 import { place } from "./link";
+import { WakeButton, canClip } from "./remote";
 
 const { AWAY } = require("./route");
 const gb = (n) => Math.round(n / 1073741824) + " GB";
@@ -70,6 +71,14 @@ function Trouble({ x }) {
   const { error } = x.result || {};
   if (error === "Pair again")
     return (<><Card><Txt>This laptop no longer knows this phone. Scan a new code from Devices, then Pair phone. Your saved photos are still there.</Txt></Card><Button label="Scan a new code" icon="qrcode-scan" onPress={x.scan} /></>);
+  if (x.nap.at)
+    return (
+      <>
+        <Card><Txt>{x.nap.how === "off" ? "You shut the laptop down from this phone. Turn it on by hand to use Harbor again." : "You put the laptop to sleep from this phone. " + (x.nap.ok ? "At home you can wake it from here." : "Press a key or its power button to wake it.")}</Txt></Card>
+        <WakeButton x={x} />
+        <Button label="Try again" icon="refresh" kind="alt" busy={x.loading} onPress={x.refresh} />
+      </>
+    );
   const steps = error === AWAY
     ? [["wifi", "Your phone is not on your home Wi-Fi"], ["earth", "To use Harbor anywhere, open Devices on the laptop once and choose Use it away from home"]]
     : [["power", "Check that the laptop is on and awake"], ["wifi", "Check that both are on your home Wi-Fi"], ["play", "On the laptop, open Harbor and press Start my server"]];
@@ -87,7 +96,7 @@ export function Home({ x }) {
   const error = result?.error, down = !!error || (m && stale), list = problems(x), quiet = !m && !error;
   const alerts = !list.length && !stale && m?.attention?.alerts, apps = status?.projects || [];
   const line = quiet ? "Looking for your laptop" : error === "Pair again" ? "This phone was disconnected" : error === AWAY ? "You are away from home"
-    : down ? "Can’t reach your laptop" : list.length ? (list.length === 1 ? (list[0].title.length < 34 ? list[0].title : "One thing needs you") : list.length + " things need you")
+    : down && x.nap.at ? (x.nap.how === "off" ? "You turned your laptop off" : "Your laptop is resting") : down ? "Can’t reach your laptop" : list.length ? (list.length === 1 ? (list[0].title.length < 34 ? list[0].title : "One thing needs you") : list.length + " things need you")
       : alerts ? (alerts === 1 ? "One thing needs a look" : alerts + " things need a look") : "Everything is fine";
   const how = quiet ? "One moment" : error === "Pair again" ? "Scan a new code to connect again" : down ? (result?.time ? "Last seen " + when(result.time / 1000).replace("Today", "today") : "Harbor keeps checking") : place(x.p) + (m.attention?.paused ? " · automation paused" : " · updated just now");
   const battery = m?.battery;
@@ -122,6 +131,7 @@ export function Home({ x }) {
             {x.own && (
               <>
                 <Pair><Button kind="alt" icon="upload" label="Send a file" onPress={() => x.go("share", "send")} /><Button kind="alt" icon="message-text-outline" label="Send text" onPress={() => x.go("share", "text")} /></Pair>
+                {m.tools?.includes("media") && <Pair><Button kind="alt" icon="play-pause" label="Remote" onPress={() => x.open("remote")} />{canClip && <Button kind="alt" icon="clipboard-text-outline" label="Clipboard" onPress={x.openClip} />}</Pair>}
                 <Button kind="alt" icon="folder-outline" label="Open my laptop’s files" onPress={() => x.open("files")} />
               </>
             )}

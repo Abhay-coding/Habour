@@ -92,3 +92,7 @@ export async function download(p, path, file, headers, show) {
     watch.remove();
   }
 }
+
+// Wake-up calls only travel inside the home network.
+export const home = async (p) => !!p.pin && !!Link?.wake && Link.near(split((await book(p)).home)[0]);
+export const rouse = async (p, cards) => (await home(p)) && Link.wake(split((await book(p)).home)[0], cards);

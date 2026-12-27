@@ -9,6 +9,7 @@ import { download } from "./link";
 import { outside } from "./controls";
 import { headers, request, sendFile } from "./uploads";
 import { Locked } from "./welcome";
+import { canClip } from "./remote";
 import { MOVIE, PlayerScreen, SONG, canPlay, useSource } from "./player";
 import { Bar, Button, C, Card, Field, Icon, List, Note, Row, Screen, Section, Sheet, Txt, day, size } from "./ui";
 
@@ -165,6 +166,7 @@ export function ShareTab({ x, start, started }) {
           {tile("Open laptop files", "folder-outline", C.coral, "files")}{tile("Receive from a phone", "cellphone", C.violet, "receive")}
         </View>
       ) : <Locked x={x} what="Sending files needs a yes on the laptop first." />}
+      {x.own && canClip && x.m?.tools?.includes("clipboard") && <List><Row icon="clipboard-text-outline" tint={C.sea} title="Shared clipboard" sub="Copy here and paste there, or the other way" onPress={x.openClip} /></List>}
       <Section>Waiting for you</Section>
       {inbox.length || row ? (
         <List>

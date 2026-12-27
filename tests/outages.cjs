@@ -141,6 +141,19 @@ async function test() {
   for (const offset of [0,15000,30000,45000]) await observe(profile,false,now+offset);
   assert.equal(notices.length,3);
   assert.match(notices[2].content.body,/monitor can reach/);
+  // A laptop put to sleep from this phone is not an outage, until it has been back.
+  store.delete("reach.server1");
+  store.set("nap.server1", JSON.stringify({ at: now, ok: true }));
+  for (const offset of [0,15000,30000,45000]) await observe(profile,false,now+offset);
+  assert.equal(notices.length,3);
+  await observe(profile,true,now+5000);  // It still answers while it falls asleep.
+  assert.equal(JSON.parse(store.get("nap.server1")).at,now);
+  await observe(profile,true,now+200000);
+  assert.deepEqual(JSON.parse(store.get("nap.server1")),{at:0,ok:true});
+  for (const offset of [0,15000,30000,45000]) await observe(profile,false,now+300000+offset);
+  assert.equal(notices.length,4);
+  notices.pop();
+  store.delete("reach.server1");
   // Paired over Wi-Fi: leaving home is silent, a missing server at home is not.
   const wifi = (id) => {
     store.set(id, "test-only");

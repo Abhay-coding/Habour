@@ -12,25 +12,21 @@ import os
 import re
 import secrets
 import struct
-import sys
 import threading
 import time
 import wave
 
 from flask import abort, jsonify, request, send_file
 
+from harbor import remote
 from harbor.gallery import PHOTO, register_gallery
+from harbor.remote import Refused, tools
 from harbor.storage import linked, valid
 
 CHUNK = 512 * 1024
 LARGEST = 16 * 1024**3
 INBOX = "From phones"
 WAIT = 3600  # After a no, the same phone can ask again in an hour.
-
-
-def tools():
-    """Laptop actions this system supports."""
-    return ["ring", "lock"] if sys.platform == "win32" else []
 
 
 def tone():
@@ -175,8 +171,14 @@ def receive(library, folder, data, place, spare=0):
 def register_companion(app, state, library, guard, identity, token, save):
     notes = {}
     app.extensions["phone_notes"] = notes
-    app.extensions["laptop"] = dict(ring=play, lock=lock_screen)
-    ringing = threading.Lock()
+    acts = app.extensions["laptop"] = dict(
+        ring=play, lock=lock_screen, key=remote.press, sound=remote.sound, copy=remote.copy,
+        copied=remote.copied, sleep=remote.sleep, off=remote.off, warn=remote.warn,
+    )
+    ringing, used = threading.Lock(), {}
+    power = app.extensions["power"] = remote.Power(
+        acts, app.logger, lambda: app.extensions["compute"].restarting > time.time()
+    )
 
     def phone(own=False):
         if identity() != "phone":
@@ -344,30 +346,95 @@ def register_companion(app, state, library, guard, identity, token, save):
             )
             return jsonify(ok=True)
 
+    needs = dict(
+        ring="ring", lock="lock", key="media", volume="media", mute="media",
+        copy="clipboard", paste="clipboard", sleep="sleep", off="off", keep="off",
+    )
+
+    @app.get("/api/v1/laptop")
+    def steering():
+        """What the remote shows. Everything here was just read, and unknown stays empty."""
+        with guard:
+            phone(own=True)
+        offered = tools()
+        try:
+            level = acts["sound"]() if "media" in offered else None
+        except OSError:
+            level = None
+        return jsonify(
+            tools=offered, sound=level, off=power.until(),
+            wake=remote.addresses() if "sleep" in offered else [],
+        )
+
     @app.post("/api/v1/laptop")
     def laptop():
         with guard:
-            device, op = phone(own=True), body().get("op")
-            if op not in ("ring", "lock"):
+            device, data = dict(phone(own=True)), body()
+            op, key, name = data.get("op"), str(data.get("key")), device["name"]
+            if not isinstance(op, str) or op not in needs or (op == "key" and key not in remote.KEYS):
                 abort(400)
-            if op not in tools():
+            need = "slides" if op == "key" and key not in remote.MEDIA else needs[op]
+            if need not in tools():
                 abort(409, "This server does not support that.")
-            act = app.extensions["laptop"][op]
-            if op == "lock":
-                try:
-                    act()
-                except OSError:
-                    abort(503, "Windows did not lock the screen.")
-            elif ringing.acquire(blocking=False):
+            if need == "clipboard":
+                sharing()
+        answer, said = {}, ""
+        # Windows can be slow to answer. Nobody else should wait for it.
+        try:
+            if op == "ring":
+                ring()
+                said = "looked for the laptop"
+            elif op == "lock":
+                acts["lock"]()
+                said = "locked the laptop"
+            elif op == "key":
+                acts["key"](key)
+            elif op == "volume":
+                if type(data.get("value")) is not int or not 0 <= data["value"] <= 100:
+                    abort(400)
+                answer["sound"] = acts["sound"](level=data["value"], muted=False)
+            elif op == "mute":
+                if type(data.get("value")) is not bool:
+                    abort(400)
+                answer["sound"] = acts["sound"](muted=data["value"])
+            elif op == "copy":
+                text = data.get("text")
+                if not isinstance(text, str) or not 1 <= len(text) <= remote.LONGEST or "\0" in text:
+                    abort(400, "Only text up to 20,000 letters can be copied.")
+                acts["copy"](text)
+                said = "put text on the clipboard"
+            elif op == "paste":
+                answer["text"] = acts["copied"]()
+                said = "read the clipboard"
+            elif op == "keep":
+                if power.cancel():
+                    said = "kept the laptop on"
+            else:
+                power.start(op, name)
+                answer["off"] = power.until()
+                said = "put the laptop to sleep" if op == "sleep" else "asked the laptop to shut down"
+        except Refused as reason:
+            abort(409, str(reason))
+        except OSError:
+            abort(503, "Windows did not lock the screen." if op == "lock" else "Windows did not do that. Try again.")
+        with guard:
+            if not said and time.monotonic() - used.get(device["id"], -remote.SESSION) >= remote.SESSION:
+                used[device["id"]] = time.monotonic()
+                said = "used the laptop remote"
+            if said:
+                save(f"{name} {said}")
+        return jsonify(ok=True, **answer)
 
-                def ring():
-                    try:
-                        act()
-                    except (OSError, RuntimeError):
-                        app.logger.warning("Could not play the sound.")
-                    finally:
-                        ringing.release()
+    def ring():
+        if not ringing.acquire(blocking=False):
+            return
 
-                threading.Thread(target=ring, daemon=True).start()
-            save(device["name"] + (" locked the laptop" if op == "lock" else " looked for the laptop"))
-            return jsonify(ok=True)
+        def sing():
+            try:
+                acts["ring"]()
+            except (OSError, RuntimeError):
+                app.logger.warning("Could not play the sound.")
+            finally:
+                ringing.release()
+
+        threading.Thread(target=sing, daemon=True).start()

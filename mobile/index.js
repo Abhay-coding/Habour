@@ -18,6 +18,8 @@ import { PhotosTab, ShelfScreen } from "./photos";
 import { SavingScreen } from "./saving";
 import { FilesScreen, SendSheet, ShareTab, TextSheet } from "./share";
 import { Activity, AppSheet, Automation, ControlTab } from "./manage";
+import { ClipSheet, RemoteScreen, SlidesScreen } from "./remote";
+import { useNap } from "./nap";
 import { Servers, Settings } from "./settings";
 
 const Native = requireOptionalNativeModule("HarborLink");
@@ -57,7 +59,7 @@ function App() {
   const [manage, setManage] = useState(null), [trouble, setTrouble] = useState(""), [busy, setBusy] = useState(false), [text, say] = useToast();
   const edge = useInsets(), lock = useRef(false), onBack = useRef(null);
   const p = profiles?.find((item) => item.id === chosen) || profiles?.[0], result = p && results[p.id], m = result?.m, stale = !current(result);
-  const backup = useBackup(p, m, stale);
+  const backup = useBackup(p, m, stale), [nap, setNap] = useNap(p, m), [clip, openClip] = useState(false);
 
   useEffect(() => {
     Promise.all([Store.getItemAsync("hosts"), Store.getItemAsync("chosen")])
@@ -193,6 +195,7 @@ function App() {
         await Store.deleteItemAsync("cursor." + p.id);
         await Store.deleteItemAsync("progress." + p.id);
         await Store.deleteItemAsync("count." + p.id);
+        await Store.deleteItemAsync("nap." + p.id);
         // The new connection keeps the earlier backup choices.
         if (policy) await Store.setItemAsync("camera." + id, policy);
       }
@@ -252,7 +255,7 @@ function App() {
     await forget(item);
     await recheck(item).catch(() => {});
     Native?.clearFrames?.().catch(() => {});
-    for (const key of ["reach.", "camera.", "cursor.", "progress.", "count.", ""]) await Store.deleteItemAsync(key + item.id);
+    for (const key of ["reach.", "camera.", "cursor.", "progress.", "count.", "nap.", ""]) await Store.deleteItemAsync(key + item.id);
     setStack([]);
     setTab("home");
     setStep(0);
@@ -288,7 +291,7 @@ function App() {
   if (camera) return <Scanner edge={edge} onCode={scanned} close={() => setCamera(false)} />;
   const trusted = m?.role === "trusted";
   const x = {
-    p, m, result, stale, profiles, results, edge, backup, busy, loading, trouble, log, trusted, own: trusted && !!m.own, family: !!m?.family, say, refresh, send, choose, scan, openApp,
+    p, m, result, stale, profiles, results, edge, backup, busy, loading, trouble, log, trusted, nap, setNap, openClip: () => openClip(true), own: trusted && !!m.own, family: !!m?.family, say, refresh, send, choose, scan, openApp,
     name: p?.name || m?.host || "My laptop", status: !stale && manage?.id === p?.id ? manage?.data : null,
     open: (name, args) => setStack((all) => [...all, { name, args, key: all.length + name }]), go: (name, sheet = "") => { setStack([]); setTab(name); setStart(sheet); },
     change: (part) => save(profiles.map((item) => (item.id === p.id ? { ...item, ...part } : item))), forget: drop,
@@ -302,7 +305,7 @@ function App() {
         <Toast text={text} bottom={edge.bottom + 20} />
       </View>
     );
-  const Full = { files: FilesScreen, settings: Settings, servers: Servers, auto: Automation, activity: Activity, saving: SavingScreen, shelf: ShelfScreen }[view?.name];
+  const Full = { files: FilesScreen, settings: Settings, servers: Servers, auto: Automation, activity: Activity, saving: SavingScreen, shelf: ShelfScreen, remote: RemoteScreen, slides: SlidesScreen }[view?.name];
   return (
     <Said.Provider value={text}>
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -321,6 +324,7 @@ function App() {
         </View>
       )}
       {!!app && <AppSheet x={x} name={app} close={() => openApp("")} />}
+      {clip && <ClipSheet x={x} close={() => openClip(false)} />}
       {incoming && (incoming.text ? <TextSheet x={x} given={incoming.text} close={() => hold(null)} /> : <SendSheet key={incoming.files[0]?.uri} x={x} given={incoming} close={() => hold(null)} />)}
       <Toast text={text} bottom={edge.bottom + (Full ? 16 : 78)} />
     </View>

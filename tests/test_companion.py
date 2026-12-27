@@ -19,6 +19,7 @@ OWN = (
     ("post", "send", dict(name="a.txt", size=1, md5="0" * 32)),
     ("post", "note", dict(text="hello")),
     ("post", "laptop", dict(op="ring")),
+    ("get", "laptop", None),
 )
 
 

@@ -4,6 +4,7 @@ import { Alert, Pressable, ScrollView, View } from "react-native";
 import { Button, C, Card, Field, Icon, List, Note, Pair, Row, Screen, Section, Sheet, Tile, Toggle, Txt, when } from "./ui";
 import { request } from "./uploads";
 import { Locked } from "./welcome";
+import { PowerSheet, WakeButton } from "./remote";
 
 const KNOWN = [
   [/jellyfin|plex|emby|kodi/i, "movie-open-outline", C.violet, "Films and shows"],
@@ -85,7 +86,7 @@ function Restart({ x, close }) {
 }
 
 export function ControlTab({ x }) {
-  const { status, m, stale } = x, [restart, ask] = useState(false), [busy, work] = useState("");
+  const { status, m, stale } = x, [restart, ask] = useState(false), [busy, work] = useState(""), [power, setPower] = useState(false);
   const apps = status?.projects || [], a = status?.autonomy, repair = a?.switches.find((s) => s.key === "care"), tools = m?.tools || [];
   if (m && !m.control) return <Screen title="Control" edge={x.edge}><Locked x={x} what="Starting and stopping apps needs a yes on the laptop first." /></Screen>;
   async function laptop(op, done) {
@@ -101,9 +102,33 @@ export function ControlTab({ x }) {
   return (
     <Screen title="Control" edge={x.edge} refresh={x.pull}>
       {stale && <Card style={{ paddingVertical: 4 }}><Row bare icon="sleep" tint={C.sand} title="The laptop is not reachable" sub="These come back by themselves." /></Card>}
+      {stale && !!x.nap.at && <WakeButton x={x} />}
       {!stale && !status && <Note>{x.trouble || "Loading…"}</Note>}
+      {!stale && x.own && tools.includes("media") && (
+        <>
+          <Section>Remotes</Section>
+          <Pair>
+            {[["Films and music", "play-pause", C.pink, "remote"], ["Slides", "presentation", C.blue, "slides"]].map(([label, icon, tint, name]) => (
+              <Card key={name} label={label} onPress={() => x.open(name)} style={{ minHeight: 112, backgroundColor: tint, justifyContent: "space-between" }}>
+                <Icon name={icon} size={34} color="#fff" /><Txt b color="#fff">{label}</Txt>
+              </Card>
+            ))}
+          </Pair>
+        </>
+      )}
       {status && !stale && (
         <>
+          {(x.trusted || status.power) && <Section>Laptop</Section>}
+          {(x.trusted || status.power) && (
+            <List>
+              {x.own && tools.includes("off") && <Row icon="power" tint={C.coral} title={tools.includes("sleep") ? "Sleep, shut down or wake" : "Shut down"} sub="On now" onPress={() => setPower(true)} />}
+              {x.own && tools.includes("ring") && <Row icon="volume-high" tint={C.blue} title="Find my laptop" sub={busy === "ring" ? "Asking it to play a sound…" : "Plays a sound, even when it is locked"} onPress={() => !busy && laptop("ring", "The laptop is playing a sound")} />}
+              {x.own && tools.includes("lock") && <Row icon="lock" tint={C.violet} title="Lock my laptop" sub="Harbor keeps running" onPress={() => Alert.alert("Lock the laptop’s screen?", "Open apps and Harbor keep running. Unlock it with your Windows PIN or password.", [{ text: "Cancel", style: "cancel" }, { text: "Lock", onPress: () => laptop("lock", "The laptop is locked") }])} />}
+              {status.power && <Row icon="restart" tint={C.coral} title="Restart laptop" sub="Asks for the owner password" onPress={() => ask(true)} />}
+              {x.trusted && hold("sharing", status.sharingPaused, "File sharing", "Links, transfers and photo backup through Harbor")}
+              {x.trusted && hold("compute", status.focus, "Background jobs", "Pause them when you need the laptop’s full speed")}
+            </List>
+          )}
           <Section>Apps</Section>
           {apps.length ? (
             <List>
@@ -121,16 +146,6 @@ export function ControlTab({ x }) {
               <Row bare icon="history" title="What Harbor did" sub="Repairs, backups and summaries" onPress={() => x.open("activity")} />
             </List>
           )}
-          {(x.trusted || status.power) && <Section>Laptop</Section>}
-          {(x.trusted || status.power) && (
-            <List>
-              {x.own && tools.includes("ring") && <Row icon="volume-high" tint={C.blue} title="Find my laptop" sub={busy === "ring" ? "Asking it to play a sound…" : "Plays a sound, even when it is locked"} onPress={() => !busy && laptop("ring", "The laptop is playing a sound")} />}
-              {x.own && tools.includes("lock") && <Row icon="lock" tint={C.violet} title="Lock my laptop" sub="Harbor keeps running" onPress={() => Alert.alert("Lock the laptop’s screen?", "Open apps and Harbor keep running. Unlock it with your Windows PIN or password.", [{ text: "Cancel", style: "cancel" }, { text: "Lock", onPress: () => laptop("lock", "The laptop is locked") }])} />}
-              {status.power && <Row icon="restart" tint={C.coral} title="Restart laptop" sub="Asks for the owner password" onPress={() => ask(true)} />}
-              {x.trusted && hold("sharing", status.sharingPaused, "File sharing", "Links, transfers and photo backup through Harbor")}
-              {x.trusted && hold("compute", status.focus, "Background jobs", "Pause them when you need the laptop’s full speed")}
-            </List>
-          )}
           {jobs.length > 0 && <Section>Working on</Section>}
           {jobs.map((j) => (
             <Card key={j.id} style={{ gap: 10 }}>
@@ -144,6 +159,7 @@ export function ControlTab({ x }) {
           ))}
         </>
       )}
+      {power && !!m && <PowerSheet x={x} close={() => setPower(false)} />}
       {restart && <Restart x={x} close={() => ask(false)} />}
     </Screen>
   );

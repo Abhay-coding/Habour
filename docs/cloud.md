@@ -65,6 +65,18 @@ When someone else’s phone connects, choose **No, a family phone** and type a n
 
 Everyone with the album sees all of it. Photos are copied to **Files → Family album**, so removing one there never touches the original. A family phone can remove only what it added. Removed photos stay in the Recycle Bin for 30 days.
 
+## Your phone as a remote
+
+The Android app from 0.2.42 can steer a Windows laptop that also runs 0.2.42. It needs **Yes, it’s mine** for that phone.
+
+- **Films and music:** Open **Control → Films and music**. Play, pause, skip and change the volume. The phone’s volume buttons work too. Harbor presses the same media keys a keyboard has, so the player on the laptop decides what they do.
+- **Slides:** Start the slideshow on the laptop, then open **Control → Slides**. Volume down goes to the next slide and volume up goes back. **Black screen** works only while a slideshow fills the screen.
+- **Shared clipboard:** Open **Share → Shared clipboard** to move text either way, up to 20,000 characters. Harbor reads a clipboard only when you tap. The text is never saved. Text that a password app marks as private stays on the laptop.
+- **Sleep and shut down:** Open **Control → Sleep, shut down or wake**. You have 60 seconds to cancel a shutdown, on the phone or in the message on the laptop. Programs are never forced to close, so unsaved work can hold it up.
+- **Wake:** The app offers this only after **Can this phone wake it?** has worked once. It needs the same Wi-Fi, and many laptops can’t do it. A laptop that was shut down has to be turned on by hand.
+
+Keys and slides need an unlocked laptop. Harbor can press only the six keys these pages use. It never types text or runs a command from the phone. **Activity** lists each use of the clipboard and power controls, and remote use at most once every ten minutes.
+
 ## Send between two phones
 
 Pair both phones to the same server and give them the **Trusted phone** role. Open Harbor on each phone.

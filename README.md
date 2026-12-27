@@ -61,7 +61,7 @@ These patterns come from small hourly summaries stored on your server. They neve
 
 On Android, scan the code under **Devices → Pair phone** while the phone is on your home Wi-Fi, then install the app it offers. You don't need an account. Turn on **Use Harbor away from home** if you want to reach it from other networks too. iPhones use the browser over a private [Tailscale](https://tailscale.com/download) network.
 
-A new phone can only look. Tell the laptop it's your own and it can back up your photos, open and send files, start and stop apps, and find or lock the laptop. It also plays your films and music, and sorts your photos into albums. A family phone sees one shared album and nothing else of yours. You can remove it at any time. Please don't open the dashboard to the public internet yourself. [Pair a phone](docs/windows.md#pair-a-phone)
+A new phone can only look. Tell the laptop it's your own and it can back up your photos, open and send files, start and stop apps, and find or lock the laptop. It also plays your films and music, sorts your photos into albums, and works as a remote for the laptop. A family phone sees one shared album and nothing else of yours. You can remove it at any time. Please don't open the dashboard to the public internet yourself. [Pair a phone](docs/windows.md#pair-a-phone)
 
 ## How it fits together
 

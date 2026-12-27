@@ -31,6 +31,27 @@ object Finder {
     false
   }
 
+  /** The standard wake-up call: six bytes of FF, then the card's own number sixteen times. */
+  fun wake(host: String, cards: List<String>): Boolean {
+    val calls = cards.filter { Regex("([0-9a-f]{2}:){5}[0-9a-f]{2}").matches(it) }.map { card ->
+      val number = card.split(":").map { it.toInt(16).toByte() }.toByteArray()
+      ByteArray(6) { -1 } + ByteArray(96) { number[it % 6] }
+    }
+    val targets = networks().mapNotNull { it.broadcast }.toMutableSet()
+    try { targets.add(InetAddress.getByName(host)) } catch (e: Exception) { }
+    var sent = false
+    DatagramSocket().use { socket ->
+      socket.broadcast = true
+      repeat(3) {
+        for (call in calls) for (target in targets) {
+          try { socket.send(DatagramPacket(call, call.size, target, 9)); sent = true } catch (e: Exception) { }
+        }
+        Thread.sleep(150)
+      }
+    }
+    return sent
+  }
+
   /** Ask the local network. An answer counts only when its key matches. */
   fun find(host: String, port: Int, pin: String): String? = try {
     // Only a server that knows this phone's code recognizes the question.

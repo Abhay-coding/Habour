@@ -51,6 +51,11 @@ export async function scheduleOutages() {
 }
 
 export async function observe(p, online, now = Date.now()) {
+  // A laptop that this phone put to sleep is not an outage. It counts again once it is back.
+  const rest = JSON.parse((await Store.getItemAsync("nap." + p.id)) || "{}");
+  if (rest.at && !online) return;
+  if (rest.at && now - rest.at > 150000)
+    await Store.setItemAsync("nap." + p.id, JSON.stringify({ ...rest, at: 0 }));
   if (!p.outages || running.has(p.id)) return;
   running.add(p.id);
   try {
