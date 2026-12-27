@@ -121,6 +121,29 @@ const mark = (name) => fs.writeFileSync(process.env.FOLDER + "/" + name, "");
     });
     assert.equal((await ask2()).status, 409);
 
+    // A family phone gets a name and one shared album.
+    await tap("Pair phone");
+    await tap("Android on this Wi-Fi");
+    await p.locator('img[alt="Pairing code"]').waitFor();
+    const relative = await pair("android phone");
+    await see("Is this your own phone?");
+    await fits("family");
+    await p.fill("#phone-name", "Mum");
+    await tap("No, a family phone");
+    await see("can open the family album now");
+    await tap("Done");
+    await p.getByText("Paired · Family phone").waitFor();
+    const seen = await fetch("https://" + relative.address + "/api/v1/metrics", { headers: { "X-Harbor": "1", Authorization: "Bearer " + relative.key } });
+    const role = await seen.json();
+    assert.deepEqual([role.family, role.own, role.role], [true, false, "viewer"]);
+    await p.locator("main").getByRole("button", { name: /^Mum/ }).click();
+    assert.equal(await p.inputValue("#phone-name"), "Mum");
+    assert.equal(await p.inputValue("[name=role]"), "family");
+    await fits("phone");
+    await p.fill("#phone-name", "Mother");
+    await p.locator("dialog .primary").click();
+    await p.locator("main").getByRole("button", { name: /^Mother/ }).waitFor();
+
     // A phone that lost its access can ask again, and the owner decides.
     await p.evaluate(async () => {
       const home = await api("home");

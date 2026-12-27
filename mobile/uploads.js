@@ -72,13 +72,13 @@ async function push(p, route, uri, file, { allowed = () => {}, show = () => {}, 
   return state;
 }
 
-export async function sendFile(p, { uri, name }, show, allowed) {
+export async function sendFile(p, { uri, name }, show, allowed, route = "send") {
   const info = await Files.getInfoAsync(uri, { md5: true });
   if (!info.exists || !info.size) throw Error("This file is empty.");
   const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.harbor-/i, "harbor-").replace(/[. ]+$/, "") || "file";
   const dot = clean.lastIndexOf("."), ending = dot > 0 ? clean.slice(dot).slice(0, 20) : "";
   const short = clean.length > 100 ? clean.slice(0, 100 - ending.length) + ending : clean;
-  return push(p, "send", uri, { name: short, size: info.size, md5: info.md5 }, { show, allowed });
+  return push(p, route, uri, { name: short, size: info.size, md5: info.md5 }, { show, allowed });
 }
 
 const FORMATS = /\.(jpe?g|png|gif|webp|heic|heif|mov|mp4|m4v|webm|3gp|dng|avif)$/i;

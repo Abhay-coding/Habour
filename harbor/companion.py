@@ -19,14 +19,11 @@ import wave
 
 from flask import abort, jsonify, request, send_file
 
+from harbor.gallery import PHOTO, register_gallery
 from harbor.storage import linked, valid
 
 CHUNK = 512 * 1024
 LARGEST = 16 * 1024**3
-PHOTO = re.compile(
-    r"[a-f0-9]{32}-[^/\\]{1,48}\.(jpe?g|png|gif|webp|heic|heif|mov|mp4|m4v|webm|3gp|dng|avif)", re.I
-)
-VIDEO = re.compile(r"\.(mov|mp4|m4v|webm|3gp)$", re.I)
 INBOX = "From phones"
 WAIT = 3600  # After a no, the same phone can ask again in an hour.
 
@@ -158,6 +155,23 @@ def accept(library, folder, data, size, digest, place):
     return offset, dest
 
 
+def receive(library, folder, data, place, spare=0):
+    """One piece of a file named by its checksum, so the same one is never kept twice.
+
+    Return the offset, the file once it is whole, and whether it is new.
+    """
+    size, digest = described(data)
+    target = place(digest)
+    if target.exists():
+        return size, target, False
+    if size + spare > library.free():
+        abort(409, "Your laptop does not have enough free space.")
+    parent = library.path(folder)
+    parent.mkdir(exist_ok=True)
+    offset, dest = accept(library, parent, data, size, digest, lambda: target)
+    return offset, dest, bool(dest)
+
+
 def register_companion(app, state, library, guard, identity, token, save):
     notes = {}
     app.extensions["phone_notes"] = notes
@@ -191,29 +205,6 @@ def register_companion(app, state, library, guard, identity, token, save):
         sharing()
         return library.path("Camera/" + device["id"])
 
-    @app.get("/api/v1/photos")
-    def photos():
-        with guard:
-            folder = album()
-        rows = []
-        if folder.is_dir():
-            for item in os.scandir(folder):
-                if PHOTO.fullmatch(item.name) and item.is_file(follow_symlinks=False):
-                    info = item.stat()
-                    rows.append(dict(
-                        name=item.name,
-                        at=int(info.st_mtime),
-                        size=info.st_size,
-                        video=bool(VIDEO.search(item.name)),
-                    ))
-        rows.sort(key=lambda r: (-r["at"], r["name"]))
-        start = request.args.get("from", 0, int)
-        if start < 0:
-            abort(400)
-        return jsonify(
-            total=len(rows), bytes=sum(r["size"] for r in rows), photos=rows[start : start + 60]
-        )
-
     @app.get("/api/v1/photo/<name>")
     def photo(name):
         if not PHOTO.fullmatch(name):
@@ -222,10 +213,18 @@ def register_companion(app, state, library, guard, identity, token, save):
             path = library.path(album().relative_to(library.root).as_posix() + "/" + name)
         if not path.is_file():
             abort(404)
+        return send_photo(path)
+
+    def send_photo(path):
         small = preview(path) if "small" in request.args else None
         if small:
             return send_file(io.BytesIO(small), mimetype="image/jpeg")
-        return send_file(path, conditional=False)
+        # Players ask for the part they need, so a long video starts at once.
+        return send_file(path, conditional=True)
+
+    register_gallery(
+        app, library, guard, phone, album, sharing, body, save, send_photo, receive
+    )
 
     # The owner's files, only for a phone the owner called their own
 
@@ -247,7 +246,7 @@ def register_companion(app, state, library, guard, identity, token, save):
             path = library.path(request.args.get("path", ""))
         if not path.is_file():
             abort(404, "This file is no longer there.")
-        return send_file(path, as_attachment=True, conditional=False)
+        return send_file(path, as_attachment=True, conditional=True)
 
     @app.post("/api/v1/send")
     def send():

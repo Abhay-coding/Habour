@@ -1,13 +1,19 @@
 // Deciding what a phone may do, and showing what phones send to this screen.
 const OWN =
   "<p>Your own phone can back up photos, open and send files, start and stop apps, and lock this computer.</p>" +
-  "<p>Choose no for a guest’s or a child’s phone. It then only sees whether the server is well.</p>";
+  "<p>A family phone shares one album with you, the Library folder “Family album”. It cannot see your other photos or files.</p>" +
+  "<p>Choose no for a guest’s phone. It then only sees whether the server is well.</p>";
+
+const phoneName = (name) =>
+  '<label>Name<input name="name" id="phone-name" maxlength="48" required value="' + esc(name) +
+  '"></label><small>Shown next to photos it adds, such as “Mum”.</small>';
 
 function askOwn(phone, done) {
   dialog(
     "Is this your own phone?",
-    '<p class="network-name">' + icon("smartphone") + "<b>" + esc(phone.name) + "</b></p>" + OWN +
+    phoneName(phone.name) + OWN +
       '<div class="tools">' + btn("own-yes", "Yes, it’s mine", "check", "primary") +
+      btn("own-family", "No, a family phone", "users", "outline") +
       btn("own-no", "No, only let it look", "eye", "outline") + "</div>",
   );
   askOwn.now = { phone, done };
@@ -16,12 +22,13 @@ function askOwn(phone, done) {
 async function ownAction(cmd) {
   const { phone, done } = askOwn.now || {};
   if (!phone) return;
+  const name = $("#phone-name")?.value.trim() || phone.name, role = { "own-yes": "own", "own-family": "family" }[cmd];
   askOwn.now = null;
-  if (cmd === "own-yes") await api("permissions", { id: phone.id, role: "own" });
+  if (role) await api("permissions", { id: phone.id, role, name });
   else await api("requests", { decline: phone.id });
-  if (done) return done(cmd === "own-yes");
+  if (done) return done(role, name);
   modal.close();
-  notify(cmd === "own-yes" ? phone.name + " can use your server now" : phone.name + " can only look");
+  notify(name + ({ own: " can use your server now", family: " can open the family album now" }[role] || " can only look"));
   await refresh();
 }
 

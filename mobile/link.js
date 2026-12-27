@@ -86,7 +86,8 @@ export async function download(p, path, file, headers, show) {
   // Expo's own download does not know which servers this phone trusts.
   const watch = Link.addListener("progress", (s) => { if (s.url === url) show(s.bytes); });
   try {
-    return await Link.download(url, file, headers);
+    // Android refuses an address with a space or an accent in it.
+    return await Link.download(url, encodeURI(file), headers);
   } finally {
     watch.remove();
   }

@@ -5,11 +5,13 @@ import android.net.Uri
 import android.view.WindowInsets
 import android.os.Build
 import com.facebook.react.modules.network.OkHttpClientProvider
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.io.IOException
 import java.net.URI
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import okhttp3.Request
 
@@ -18,6 +20,9 @@ class LinkModule : Module() {
     OkHttpClientProvider.getOkHttpClient().newBuilder()
       .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
   }
+
+  // Video pictures take a while, so they never hold up anything else.
+  private val pictures = Executors.newFixedThreadPool(2)
 
   // The newest intent. Android keeps handing out the one that started the app.
   private var latest: Intent? = null
@@ -56,6 +61,27 @@ class LinkModule : Module() {
         mapOf("top" to bars.top / scale.toDouble(), "bottom" to bars.bottom / scale.toDouble())
       } else @Suppress("DEPRECATION")
         mapOf("top" to found.systemWindowInsetTop / scale.toDouble(), "bottom" to found.systemWindowInsetBottom / scale.toDouble())
+    }
+
+    AsyncFunction("frame") { url: String, headers: Map<String, String>, name: String, fetch: Boolean, promise: Promise ->
+      pictures.execute {
+        promise.resolve(try { Frames.get(appContext.reactContext!!, client, url, headers, name, fetch) } catch (e: Exception) { null })
+      }
+    }
+
+    AsyncFunction("clearFrames") { Frames.folder(appContext.reactContext!!).deleteRecursively() }
+
+    OnDestroy { pictures.shutdownNow() }
+
+    View(PlayerView::class) {
+      Events("onState")
+      Prop("url") { view: PlayerView, url: String -> view.url = url }
+      Prop("headers") { view: PlayerView, headers: Map<String, String> -> view.headers = headers }
+      OnViewDidUpdateProps { view: PlayerView -> view.update() }
+      OnViewDestroys { view: PlayerView -> view.drop() }
+      AsyncFunction("play") { view: PlayerView -> view.play() }
+      AsyncFunction("pause") { view: PlayerView -> view.pause() }
+      AsyncFunction("seek") { view: PlayerView, to: Double -> view.seek(to.toInt()) }
     }
 
     Function("trust") { where: String, pin: String? -> Trust.set(appContext.reactContext!!, where, pin) }

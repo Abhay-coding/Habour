@@ -9,6 +9,7 @@ import { download } from "./link";
 import { outside } from "./controls";
 import { headers, request, sendFile } from "./uploads";
 import { Locked } from "./welcome";
+import { MOVIE, PlayerScreen, SONG, canPlay, useSource } from "./player";
 import { Bar, Button, C, Card, Field, Icon, List, Note, Row, Screen, Section, Sheet, Txt, day, size } from "./ui";
 
 const Link = requireOptionalNativeModule("HarborLink");
@@ -29,7 +30,7 @@ async function openFile(x, path, name, show) {
     setTimeout(() => Files.deleteAsync(file, { idempotent: true }).catch(() => {}), 60000);
   }
 }
-async function pick(type) {
+export async function pick(type) {
   try {
     const found = await outside(() => File.pickFileAsync(undefined, type)), file = Array.isArray(found) ? found[0] : found;
     if (!file) return null;
@@ -189,7 +190,7 @@ export function ShareTab({ x, start, started }) {
 
 // The laptop's files. The hardware Back button goes up one folder first.
 export function FilesScreen({ x, back, onBack }) {
-  const [path, move] = useState(""), [query, find] = useState(""), [data, set] = useState(null), [error, fail] = useState(""), [busy, work] = useState("");
+  const [path, move] = useState(""), [query, find] = useState(""), [data, set] = useState(null), [error, fail] = useState(""), [busy, work] = useState(""), [playing, play] = useState(null), source = useSource(x.p, x.stale);
   const up = () => (path ? move(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "") : back());
   onBack.current = up;
   useEffect(() => {
@@ -209,7 +210,16 @@ export function FilesScreen({ x, back, onBack }) {
     work("");
   }
   const rows = data ? [...data.rows].sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)) : [];
+  // Films and songs start at once. Everything else is copied to the phone and opened there.
+  const kindOf = (r) => (r.dir ? null : MOVIE.test(r.name) ? MOVIE : SONG.test(r.name) ? SONG : null);
+  function use(r) {
+    const same = canPlay && source && x.m?.gallery && kindOf(r);
+    if (!same) return get(r);
+    const files = rows.filter((f) => kindOf(f) === same);
+    play({ files, first: files.indexOf(r) });
+  }
   return (
+    <>
     <FlatList style={{ flex: 1 }} data={rows} keyExtractor={(r) => r.path} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingTop: x.edge.top + 18, paddingBottom: x.edge.bottom + 28 }}
       ListHeaderComponent={
         <View style={{ gap: 14, paddingBottom: 10 }}>
@@ -225,7 +235,9 @@ export function FilesScreen({ x, back, onBack }) {
         </View>}
       renderItem={({ item: r }) => {
         const now = busy.startsWith(r.path + "|") && busy.slice(r.path.length + 1);
-        return <Row icon={r.dir ? "folder" : kind(r.name)} tint={r.dir ? C.sea : C.blue} title={r.name} sub={now ? "Downloading " + now : r.dir ? "Folder" : size(r.size) + " · " + day(r.at)} onPress={() => (r.dir ? (find(""), move(r.path)) : get(r))} />;
+        return <Row icon={r.dir ? "folder" : kind(r.name)} tint={r.dir ? C.sea : C.blue} title={r.name} sub={now ? "Downloading " + now : r.dir ? "Folder" : size(r.size) + " · " + day(r.at)} onPress={() => (r.dir ? (find(""), move(r.path)) : use(r))} />;
       }} />
+    {playing && <PlayerScreen x={x} source={source} {...playing} open={get} close={() => play(null)} />}
+    </>
   );
 }

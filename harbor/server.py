@@ -29,6 +29,7 @@ from harbor.cloud import register_cloud
 from harbor.companion import register_companion, tools
 from harbor.compute import register_compute
 from harbor.engine import write
+from harbor.gallery import label
 from harbor.phone import Release, Tickets
 from harbor.storage import Library
 
@@ -632,16 +633,21 @@ def create_app(directory=None):
                             "trusted" if data.get("control") is True else "viewer",
                         )
                         own = access == "own"
-                        access = "trusted" if own else access
+                        # A family phone sees server health and one shared album.
+                        family = access == "family"
+                        access = "trusted" if own else "viewer" if family else access
                         if access not in ("viewer", "operator", "trusted"):
                             abort(400)
-                        if device["kind"] == "browser" and access == "trusted":
+                        if device["kind"] == "browser" and (family or access == "trusted"):
                             abort(400)
                         if access != "trusted":
                             app.extensions["forget_phone"](device["id"])
                             app.extensions["clips"].pop(device["id"], None)
                         device["role"] = access
                         device["own"] = own
+                        device["family"] = family
+                        if data.get("name"):
+                            device["name"] = label(data["name"])
                         device.pop("asked", None)
                         device.pop("declined", None)
                         device["control"] = access != "viewer"
@@ -752,6 +758,8 @@ def create_app(directory=None):
                     clip = app.extensions["clips"].get(device["id"])
                     result.update(
                         own=bool(device.get("own")),
+                        family=bool(device.get("own") or device.get("family")),
+                        gallery=True,
                         asked=time.time() - device.get("asked", 0) < 600,
                         text=bool(clip and clip[1] > time.time()),
                         tools=tools() if device.get("own") else [],
@@ -800,6 +808,8 @@ def create_app(directory=None):
                         control=v.get("control", False),
                         role="own"
                         if v.get("own")
+                        else "family"
+                        if v.get("family")
                         else v.get("role", "trusted" if v.get("control") else "viewer"),
                     )
                     for v in state["auth"].values()

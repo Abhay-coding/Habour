@@ -4,6 +4,7 @@ import { registerRootComponent, requireOptionalNativeModule } from "expo";
 import { useCameraPermissions } from "expo-camera";
 import { useFonts } from "expo-font";
 import * as Store from "expo-secure-store";
+import Constants from "expo-constants";
 import { Lock, act, control, outside, useAlerts } from "./controls";
 import { recheck, schedule } from "./uploads";
 import { useBackup } from "./backup";
@@ -13,7 +14,8 @@ import { observe, scheduleOutages } from "./outages";
 import { C, Icon, Said, Shade, Toast, Txt, art, useInsets, useToast } from "./ui";
 import { Scanner, Welcome } from "./welcome";
 import { Home } from "./home";
-import { PhotosTab } from "./photos";
+import { PhotosTab, ShelfScreen } from "./photos";
+import { SavingScreen } from "./saving";
 import { FilesScreen, SendSheet, ShareTab, TextSheet } from "./share";
 import { Activity, AppSheet, Automation, ControlTab } from "./manage";
 import { Servers, Settings } from "./settings";
@@ -160,7 +162,7 @@ function App() {
     setConnecting(true);
     try {
       if (found.pin) await begin(found);
-      const { path, body } = exchange(found, Platform.OS + " phone");
+      const { path, body } = exchange(found, Constants.deviceName || Platform.OS + " phone");
       const { token } = await request(found.url + path, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Harbor": "1" },
@@ -249,6 +251,7 @@ function App() {
   async function drop(item) {
     await forget(item);
     await recheck(item).catch(() => {});
+    Native?.clearFrames?.().catch(() => {});
     for (const key of ["reach.", "camera.", "cursor.", "progress.", "count.", ""]) await Store.deleteItemAsync(key + item.id);
     setStack([]);
     setTab("home");
@@ -285,9 +288,9 @@ function App() {
   if (camera) return <Scanner edge={edge} onCode={scanned} close={() => setCamera(false)} />;
   const trusted = m?.role === "trusted";
   const x = {
-    p, m, result, stale, profiles, results, edge, backup, busy, loading, trouble, log, trusted, own: trusted && !!m.own, say, refresh, send, choose, scan, openApp,
+    p, m, result, stale, profiles, results, edge, backup, busy, loading, trouble, log, trusted, own: trusted && !!m.own, family: !!m?.family, say, refresh, send, choose, scan, openApp,
     name: p?.name || m?.host || "My laptop", status: !stale && manage?.id === p?.id ? manage?.data : null,
-    open: (name) => setStack((all) => [...all, name]), go: (name, sheet = "") => { setStack([]); setTab(name); setStart(sheet); },
+    open: (name, args) => setStack((all) => [...all, { name, args, key: all.length + name }]), go: (name, sheet = "") => { setStack([]); setTab(name); setStart(sheet); },
     change: (part) => save(profiles.map((item) => (item.id === p.id ? { ...item, ...part } : item))), forget: drop,
     sent: (name, to) => setLog((all) => [{ name, to }, ...all].slice(0, 5)),
     pull: <RefreshControl refreshing={false} tintColor={C.mint} progressViewOffset={edge.top} onRefresh={() => { refresh(); load(); }} />,
@@ -299,12 +302,12 @@ function App() {
         <Toast text={text} bottom={edge.bottom + 20} />
       </View>
     );
-  const Full = { files: FilesScreen, settings: Settings, servers: Servers, auto: Automation, activity: Activity }[view];
+  const Full = { files: FilesScreen, settings: Settings, servers: Servers, auto: Automation, activity: Activity, saving: SavingScreen, shelf: ShelfScreen }[view?.name];
   return (
     <Said.Provider value={text}>
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <View key={p.id + (view || tab)} style={{ flex: 1 }}>
-        {Full ? <Full x={x} back={back} onBack={onBack} /> : tab === "home" ? <Home x={x} /> : tab === "photos" ? <PhotosTab x={x} /> : tab === "share" ? <ShareTab x={x} start={start} started={() => setStart("")} /> : <ControlTab x={x} />}
+      <View key={p.id + (view?.key || tab)} style={{ flex: 1 }}>
+        {Full ? <Full x={x} back={back} onBack={onBack} args={view.args} /> : tab === "home" ? <Home x={x} /> : tab === "photos" ? <PhotosTab x={x} /> : tab === "share" ? <ShareTab x={x} start={start} started={() => setStart("")} /> : <ControlTab x={x} />}
       </View>
       {(Full || tab !== "home") && <Shade edge={edge} />}
       {!Full && (

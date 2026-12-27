@@ -31,7 +31,7 @@ CODE = 900
 ROUTE = "harbor.route"
 PHONE = re.compile(
     r"/api/v1/(status|manage|metrics|camera|transfers|clipboard|links|sync|receive|inbox/[a-f0-9]+"
-    r"|photos|photo/[^/]+|library|library/file|send|ask|note|laptop)"
+    r"|photos|photo/[^/]+|albums|family|family/send|family/photo/[^/]+|library|library/file|send|ask|note|laptop)"
 )
 ASK, REPLY = b"harbor? ", b"harbor! "
 

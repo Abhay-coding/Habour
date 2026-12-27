@@ -50,12 +50,12 @@ function Problem({ item, x }) {
   );
 }
 
-export function PhotoCard({ x }) {
+export function PhotoCard({ x, press = () => x.go("photos") }) {
   const { backup: b } = x, done = b.saved ?? (b.now.count || 0), all = b.mine;
   const complete = b.now.done || (all && done >= all);
   const line = !b.on ? "Photo backup is off" : b.problem ? "Photo backup needs a look" : b.waiting || (complete ? "Photos are saved" : "Backing up photos");
   return (
-    <Card onPress={() => x.go("photos")} style={{ gap: 11 }}>
+    <Card onPress={press} style={{ gap: 11 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <Tile icon="image-multiple" tint={C.coral} />
         <View style={{ flex: 1 }}><Txt b>{line}</Txt><Note>{!b.on ? "Tap to keep them safe on your laptop" : done.toLocaleString() + " on the laptop"}</Note></View>
@@ -114,10 +114,11 @@ export function Home({ x }) {
             {list.map((item) => <Problem key={item.key} item={item} x={x} />)}
             {!x.trusted || (!x.own && m.own === false) ? (
               <Card onPress={asking.ask} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                <Tile icon="lock" /><View style={{ flex: 1 }}><Txt b>Is this your own phone?</Txt><Note>Ask for access to photos, files and controls.</Note></View><Icon name="chevron-right" color={C.mute} />
+                <Tile icon="lock" /><View style={{ flex: 1 }}><Txt b>Is this your own phone?</Txt><Note>{x.family ? "Then it can also back up photos and use files." : "Ask for access to photos, files and controls."}</Note></View><Icon name="chevron-right" color={C.mute} />
               </Card>
             ) : null}
             {x.trusted && <PhotoCard x={x} />}
+            {!x.trusted && x.family && <Card style={{ paddingVertical: 4 }}><Row icon="account-group" tint={C.pink} title="Family album" sub="Photos everyone in the family can see" onPress={() => x.go("photos")} /></Card>}
             {x.own && (
               <>
                 <Pair><Button kind="alt" icon="upload" label="Send a file" onPress={() => x.go("share", "send")} /><Button kind="alt" icon="message-text-outline" label="Send text" onPress={() => x.go("share", "text")} /></Pair>

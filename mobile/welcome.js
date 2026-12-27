@@ -37,7 +37,7 @@ function Step({ at, title, text, edge, children }) {
 // Asks the laptop, then notices the answer by itself.
 export function useAsk(x) {
   const [state, set] = useState(""), [message, tell] = useState("");
-  const sent = useRef(false), { p, m } = x;
+  const sent = useRef(false), was = useRef(false), { p, m } = x;
   useEffect(() => {
     if (state !== "waiting") return;
     const timer = setInterval(x.refresh, 3000);
@@ -46,11 +46,13 @@ export function useAsk(x) {
   useEffect(() => {
     if (state !== "waiting") return;
     if (m?.own) set("yes");
+    else if (m?.family && !was.current) set("family");
     else if (m?.asked) sent.current = true;
     else if (sent.current && m) { set("no"); tell("The laptop said no."); }
   }, [m, state]);
   async function ask() {
     sent.current = false;
+    was.current = !!m?.family;
     tell("");
     set("waiting");
     try {
@@ -64,6 +66,7 @@ export function useAsk(x) {
   return { state, message, ask, stop: () => set("") };
 }
 
+const FAMILY = "You can see and add photos in the family album. Everything else on this phone stays private.";
 export function Welcome({ x, step, connecting, scan, next, finish }) {
   const asking = useAsk(x), { edge, backup } = x;
   useEffect(() => {
@@ -79,6 +82,12 @@ export function Welcome({ x, step, connecting, scan, next, finish }) {
       <Step at={0} edge={edge} title="Connect to your laptop" text="On the laptop, open Harbor, choose Devices, then Pair phone. Point this camera at the code.">
         <Button label={connecting ? "Connecting…" : "Scan the code"} icon="qrcode-scan" busy={connecting} onPress={scan} />
         <Note>Your phone and laptop talk to each other directly. No account is needed.</Note>
+      </Step>
+    );
+  if (step === 1 && asking.state === "family")
+    return (
+      <Step at={2} edge={edge} title="Welcome to the family" text={FAMILY}>
+        <Button label="Open the family album" icon="account-group" onPress={() => finish("photos")} />
       </Step>
     );
   if (step === 1)
@@ -103,6 +112,8 @@ export function AskSheet({ x, asking }) {
   if (!asking.state) return null;
   if (asking.state === "yes")
     return <Sheet title="You’re all set" close={asking.stop}><Txt color="#cfdedb">This phone can back up photos, use your files and control apps.</Txt><Button label="Done" icon="check" onPress={asking.stop} /></Sheet>;
+  if (asking.state === "family")
+    return <Sheet title="Welcome to the family" close={asking.stop}><Txt color="#cfdedb">{FAMILY}</Txt><Button label="Done" icon="check" onPress={asking.stop} /></Sheet>;
   return (
     <Sheet title={asking.state === "no" ? "Not allowed yet" : "Now look at your laptop"} close={asking.stop}>
       <Txt color="#cfdedb">{asking.state === "no" ? asking.message : "It asks: Is this your own phone? Choose “Yes, it’s mine”. This screen notices the answer by itself."}</Txt>

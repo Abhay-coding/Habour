@@ -424,7 +424,7 @@ async function action(command) {
         ]),
     );
   if (/^(reach|wifi-\w+|away(-\w+)?)$/.test(cmd)) return reachAction(cmd);
-  if (/^own-(yes|no)$/.test(cmd)) return ownAction(cmd);
+  if (/^own-(yes|family|no)$/.test(cmd)) return ownAction(cmd);
   if (cmd === "note-copy") return noteCopy();
   if (cmd === "pair" || cmd === "pair-private") {
     if (demo)
@@ -477,12 +477,13 @@ async function action(command) {
     const phone = account.phones[arg];
     return dialog(
       phone.name,
-      accessOptions(phone.role, !phone.browser) +
+      (phone.browser ? "" : phoneName(phone.name)) +
+        accessOptions(phone.role, !phone.browser) +
         (phone.browser ? "" : btn("clip:" + arg, "Send text", "clipboard")) +
         btn("disconnect:" + arg, "Revoke phone", "unlink"),
       "Save access",
       async (data) => {
-        await api("permissions", { id: phone.id, role: data.role });
+        await api("permissions", { id: phone.id, ...data });
         modal.close();
         await refresh();
       },

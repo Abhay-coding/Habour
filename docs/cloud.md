@@ -48,6 +48,23 @@ After pairing, the laptop asks **Is this your own phone?** Choose **Yes, it’s 
 
 In other Android apps, choose **Share → Harbor** to send a file. A phone that may only look can choose **Ask for access**. Nothing changes until you answer on the laptop. After a no, it can ask again in an hour. Change or remove access at any time under **Devices**. Pausing file sharing also pauses files, photos and text from phones.
 
+## Photos, films and music on the phone
+
+The Android app from 0.2.41 shows what is already on the laptop. The laptop needs 0.2.41 too.
+
+- **Photos → All** lists your backed-up photos and videos by day and month, and photos from this day in earlier years. Hold a photo to choose several.
+- **Albums** and **Favourites** only remember which photos belong together. Nothing is moved or copied, and deleting an album keeps its photos.
+- **Search** knows file names, albums, dates in English and the word "videos". It cannot recognise faces or things.
+- Videos play while they load. In **Open my laptop’s files**, films and songs play the same way, and a folder’s songs follow each other. Formats the phone cannot play open in another app. Playing stops when Harbor closes or locks.
+
+Albums and favourites belong to one pairing and are kept in `albums.json` in the data folder. Pairing the phone again starts new ones, and backups leave them out. The photos themselves stay in **Files → Camera** and are backed up.
+
+### Family album
+
+When someone else’s phone connects, choose **No, a family phone** and type a name. That phone can look at the server and use the family album. It cannot see your photos or files. Change it later under **Devices**.
+
+Everyone with the album sees all of it. Photos are copied to **Files → Family album**, so removing one there never touches the original. A family phone can remove only what it added. Removed photos stay in the Recycle Bin for 30 days.
+
 ## Send between two phones
 
 Pair both phones to the same server and give them the **Trusted phone** role. Open Harbor on each phone.
