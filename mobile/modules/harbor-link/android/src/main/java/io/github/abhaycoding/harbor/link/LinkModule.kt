@@ -1,5 +1,9 @@
 package io.github.abhaycoding.harbor.link
 
+import android.content.Intent
+import android.net.Uri
+import android.view.WindowInsets
+import android.os.Build
 import com.facebook.react.modules.network.OkHttpClientProvider
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -15,9 +19,44 @@ class LinkModule : Module() {
       .connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
   }
 
+  // The newest intent. Android keeps handing out the one that started the app.
+  private var latest: Intent? = null
+
   override fun definition() = ModuleDefinition {
     Name("HarborLink")
-    Events("progress")
+    Events("progress", "shared")
+
+    OnNewIntent { intent ->
+      latest = intent
+      if (Shared.waiting(intent)) sendEvent("shared", emptyMap<String, Any>())
+    }
+
+    // Closing Harbor with Back makes a new activity, and then its own intent is the newer one.
+    AsyncFunction("shared") {
+      Shared.take(appContext.reactContext!!, listOf(latest, appContext.currentActivity?.intent).firstOrNull { Shared.waiting(it) })
+    }
+
+    AsyncFunction("copy") { uri: String -> Shared.copy(appContext.reactContext!!, Uri.parse(uri)) }
+
+    Function("clip") { text: String ->
+      val board = appContext.reactContext!!.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+      board.setPrimaryClip(android.content.ClipData.newPlainText("Harbor", text))
+    }
+
+    AsyncFunction("clear") { Shared.clear(appContext.reactContext!!) }
+
+    // Screens draw behind the system bars, so they need to know how tall those are.
+    Function("insets") {
+      val view = appContext.currentActivity?.window?.decorView
+      val found = view?.rootWindowInsets
+      val scale = view?.resources?.displayMetrics?.density ?: 1f
+      if (found == null) mapOf("top" to 32.0, "bottom" to 24.0)
+      else if (Build.VERSION.SDK_INT >= 30) {
+        val bars = found.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        mapOf("top" to bars.top / scale.toDouble(), "bottom" to bars.bottom / scale.toDouble())
+      } else @Suppress("DEPRECATION")
+        mapOf("top" to found.systemWindowInsetTop / scale.toDouble(), "bottom" to found.systemWindowInsetBottom / scale.toDouble())
+    }
 
     Function("trust") { where: String, pin: String? -> Trust.set(appContext.reactContext!!, where, pin) }
 

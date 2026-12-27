@@ -60,6 +60,15 @@ const mark = (name) => fs.writeFileSync(process.env.FOLDER + "/" + name, "");
     await fits("blocked");
     assert.notEqual(fs.readFileSync(process.env.LINK, "utf8"), first);
     const phone = await pair("Pixel");
+    await see("Is this your own phone?");
+    await fits("own");
+    const reply = (path, body) => fetch("https://" + phone.address + "/api/v1/" + path, {
+      method: "POST",
+      headers: { "X-Harbor": "1", "Content-Type": "application/json", Authorization: "Bearer " + phone.key },
+      body: JSON.stringify(body),
+    });
+    assert.equal((await reply("note", { text: "too early" })).status, 403);
+    await tap("Yes, it’s mine");
     await see("Phone paired");
     await fits("paired");
 
@@ -88,6 +97,40 @@ const mark = (name) => fs.writeFileSync(process.env.FOLDER + "/" + name, "");
     await see("Reach your server from any network");
     assert.equal((await ask()).away, "");
     await tap("Close");
+
+    // Text from a phone waits for a free moment, then shows once.
+    const said = "Gate code <b>4821</b>";
+    assert.equal((await reply("note", { text: said })).status, 200);
+    await see("Text from Pixel");
+    assert.equal(await p.inputValue("#phone-note"), said);
+    await fits("note");
+    await tap("Copy");
+    await p.locator("dialog").waitFor({ state: "hidden" });
+
+    // Another phone was only allowed to look, and asks later.
+    await tap("Pair phone");
+    await tap("Android on this Wi-Fi");
+    await p.locator('img[alt="Pairing code"]').waitFor();
+    const guest = await pair("Tablet");
+    await see("Is this your own phone?");
+    await tap("No, only let it look");
+    await see("can see server health");
+    await tap("Done");
+    const ask2 = () => fetch("https://" + guest.address + "/api/v1/ask", {
+      method: "POST", headers: { "X-Harbor": "1", "Content-Type": "application/json", Authorization: "Bearer " + guest.key }, body: "{}",
+    });
+    assert.equal((await ask2()).status, 409);
+
+    // A phone that lost its access can ask again, and the owner decides.
+    await p.evaluate(async () => {
+      const home = await api("home");
+      await api("permissions", { id: home.phones.find((d) => d.name === "Pixel").id, role: "viewer" });
+    });
+    assert.equal((await reply("ask", {})).status, 200);
+    await see("Is this your own phone?");
+    await tap("No, only let it look");
+    await p.locator("dialog").waitFor({ state: "hidden" });
+    assert.equal((await ask2()).status, 409);
 
     await tap("Phone access");
     await see("On · Sample Home 5G");

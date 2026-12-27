@@ -223,14 +223,14 @@ v0.2.15 and earlier cannot update themselves. Install the first version with thi
 
 ## Phone
 
-The first card covers every paired server: how many are online, open alerts, decisions waiting for you and free space. **Pause automation** there pauses each reachable server and names any it could not confirm. Nothing is queued for later.
+Home says what needs you and shows approvals that are waiting. **Control → All automation** has the switches, power profile and upcoming work. **What Harbor did** has scores, likely causes, hardware warnings, energy and a summary for the day, week or month. With more than one server, tap its name on Home. **Pause automation everywhere** pauses each reachable server and names any it could not confirm. Nothing is queued for later.
 
-Each server shows its scores, likely causes, hardware warnings, energy, upcoming maintenance, recent decisions and a summary for the day, week or month. A trusted phone can approve waiting work, pause automation or learning, and change switches and the power profile. Energy prices, background apps and restore paths stay on the dashboard. Viewers and operators cannot change automation.
+A trusted phone can approve waiting work, pause automation or learning, and change switches and the power profile. Energy prices, background apps and restore paths stay on the dashboard. Viewers and operators cannot change automation.
 
-- **Daily summary** and **Weekly summary** are separate choices. The weekly one arrives on Monday after 08:00 server time and replaces that day's daily reminder.
+- **Morning summary** and **Weekly summary** are separate choices. The weekly one arrives on Monday after 08:00 server time and replaces that day's daily reminder.
 - With either summary on, early warnings such as memory growth stay in the app. Urgent problems still notify immediately.
 - A problem that disappears and returns within an hour does not notify again.
-- **Allow critical alerts in quiet hours** covers storage, heat, low battery, failed restore checks and updates that need review.
+- **Except when it is urgent** covers storage, heat, low battery, failed restore checks and updates that need review.
 
 ## What was checked for v0.2.18-preview
 

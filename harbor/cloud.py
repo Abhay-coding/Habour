@@ -14,10 +14,9 @@ from pathlib import Path
 from flask import abort, jsonify, request, send_file
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from harbor.storage import linked, valid
+from harbor.companion import CHUNK, accept, described, md5
+from harbor.storage import valid
 from harbor.sync import sync
-
-CHUNK = 512 * 1024
 
 
 def register_cloud(app, state, library, guard, identity, token, save, origin):
@@ -388,15 +387,7 @@ def register_cloud(app, state, library, guard, identity, token, save, origin):
             data = request.get_json()
             if not isinstance(data, dict):
                 abort(400)
-            size = data.get("size")
-            digest = data.get("md5")
-            if (
-                type(size) != int
-                or not 0 < size <= 16 * 1024**3
-                or not isinstance(digest, str)
-                or not re.fullmatch("[a-f0-9]{32}", digest)
-            ):
-                abort(400)
+            size, digest = described(data)
             name = valid(str(data.get("name", "")))
             if not re.search(
                 r"\.(jpe?g|png|gif|webp|heic|heif|mov|mp4|m4v|webm|3gp|dng|avif)$",
@@ -409,39 +400,16 @@ def register_cloud(app, state, library, guard, identity, token, save, origin):
             album = root + "/" + sender["id"]
             folder = library.path(album)
             folder.mkdir(exist_ok=True)
-            # Hash the content again before publishing. The client checksum is for
-            # corruption detection only, never authorization.
             dest = library.path(album + "/" + digest + "-" + name[-48:])
-            part = folder / (".harbor-upload-" + digest)
-            if linked(part) or os.path.ismount(part):
-                abort(403)
-
-            def matches(path):
-                with path.open("rb") as stream:
-                    return hashlib.file_digest(stream, "md5").hexdigest() == digest
-
             if dest.exists():
-                if dest.is_file() and dest.stat().st_size == size and matches(dest):
+                if dest.is_file() and dest.stat().st_size == size and md5(dest) == digest:
                     return jsonify(offset=size, complete=True)
                 abort(409, "A conflicting version already exists.")
-            offset = part.stat().st_size if part.exists() else 0
-            if "chunk" in data:
-                if data.get("offset") != offset:
-                    abort(409, "Recheck upload progress.")
-                try:
-                    chunk = base64.b64decode(data["chunk"], validate=True)
-                except (ValueError, TypeError):
-                    abort(400)
-                if not 0 < len(chunk) <= CHUNK or offset + len(chunk) > size:
-                    abort(400)
-                with part.open("ab") as stream:
-                    stream.write(chunk)
-                offset += len(chunk)
-            if offset == size:
-                if not matches(part):
-                    part.unlink()
-                    abort(422, "Checksum mismatch. Retry this upload.")
-                library.check()
-                part.rename(dest)
+            offset, done = accept(library, folder, data, size, digest, lambda: dest)
+            if done:
+                taken = data.get("taken")
+                if type(taken) == int and 0 < taken <= time.time() + 86400:
+                    # Sort by when a photo was taken, not when it arrived.
+                    os.utime(dest, (taken, taken))
                 save("Camera upload verified")
-            return jsonify(offset=offset, complete=offset == size)
+            return jsonify(offset=offset, complete=bool(done))

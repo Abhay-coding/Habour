@@ -30,7 +30,8 @@ CODE = 900
 # Set by Harbor's own listeners. Callers can only add names that begin with HTTP_.
 ROUTE = "harbor.route"
 PHONE = re.compile(
-    r"/api/v1/(status|manage|metrics|camera|transfers|clipboard|links|sync|receive|inbox/[a-f0-9]+)"
+    r"/api/v1/(status|manage|metrics|camera|transfers|clipboard|links|sync|receive|inbox/[a-f0-9]+"
+    r"|photos|photo/[^/]+|library|library/file|send|ask|note|laptop)"
 )
 ASK, REPLY = b"harbor? ", b"harbor! "
 

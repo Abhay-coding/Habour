@@ -26,6 +26,7 @@ from harbor.admin import register
 from harbor.backup import duplicate_groups
 from harbor.backup import coverage, status as backup_status
 from harbor.cloud import register_cloud
+from harbor.companion import register_companion, tools
 from harbor.compute import register_compute
 from harbor.engine import write
 from harbor.phone import Release, Tickets
@@ -64,6 +65,14 @@ def gpu_usage():
         return None
 
 
+def battery():
+    try:
+        now = psutil.sensors_battery()
+    except (AttributeError, OSError):
+        return None
+    return now and dict(percent=round(now.percent), plugged=bool(now.power_plugged))
+
+
 def metrics(root):
     mem = psutil.virtual_memory()
     disk = psutil.disk_usage(str(root if root.is_dir() else root.parent))
@@ -91,6 +100,7 @@ def metrics(root):
         free=disk.free,
         uptime=int(time.time() - psutil.boot_time()),
         temp=temp,
+        battery=battery(),
         services=[
             dict(name="Harbor API", status="Online"),
             dict(name="Library", status="Online" if root.is_dir() else "Unavailable"),
@@ -160,12 +170,15 @@ def create_app(directory=None):
     def admit(name, browser, now):
         """Give a phone read-only access of its own and answer with its key."""
         key = secrets.token_urlsafe(32)
+        device = secrets.token_hex(8)
+        if "name" in pairing:
+            pairing["phone"] = device
         state["auth"][digest(key)] = dict(
             kind="browser" if browser else "phone",
             role="viewer",
             until=now + 90 * 86400,
             name=name,
-            id=secrets.token_hex(8),
+            id=device,
         )
         save("Phone paired")
         if not browser:
@@ -228,6 +241,7 @@ def create_app(directory=None):
 
     register(app, base, state, guard, identity, token, save, library)
     register_cloud(app, state, library, guard, identity, token, save, origin)
+    register_companion(app, state, library, guard, identity, token, save)
     register_compute(app, base, guard, state, identity, library, metrics)
     if recovered:
         app.extensions["compute"].note_recovery(recovered)
@@ -557,7 +571,7 @@ def create_app(directory=None):
                 if not pairing or pairing["id"] != data.get("id"):
                     return jsonify(status="inactive")
                 if "name" in pairing:
-                    return jsonify(status="paired", name=pairing["name"])
+                    return jsonify(status="paired", name=pairing["name"], phone=pairing["phone"])
                 remaining = pairing["until"] - now
                 if (
                     data.get("cancel") is True
@@ -617,6 +631,8 @@ def create_app(directory=None):
                             "role",
                             "trusted" if data.get("control") is True else "viewer",
                         )
+                        own = access == "own"
+                        access = "trusted" if own else access
                         if access not in ("viewer", "operator", "trusted"):
                             abort(400)
                         if device["kind"] == "browser" and access == "trusted":
@@ -625,6 +641,9 @@ def create_app(directory=None):
                             app.extensions["forget_phone"](device["id"])
                             app.extensions["clips"].pop(device["id"], None)
                         device["role"] = access
+                        device["own"] = own
+                        device.pop("asked", None)
+                        device.pop("declined", None)
                         device["control"] = access != "viewer"
                         device.pop("push", None)
                         device.pop("digest", None)
@@ -729,6 +748,14 @@ def create_app(directory=None):
                 )
                 if role == "phone":
                     result["away"] = outside.address()
+                    device = state["auth"][token()]
+                    clip = app.extensions["clips"].get(device["id"])
+                    result.update(
+                        own=bool(device.get("own")),
+                        asked=time.time() - device.get("asked", 0) < 600,
+                        text=bool(clip and clip[1] > time.time()),
+                        tools=tools() if device.get("own") else [],
+                    )
                 # Coverage contains private project names. Only the owner panel needs it.
                 result["backup"].pop("coverage", None)
                 if result["role"] in ("owner", "trusted", "operator") and app.extensions["engine"].enabled:
@@ -771,7 +798,9 @@ def create_app(directory=None):
                         id=v["id"],
                         browser=v["kind"] == "browser",
                         control=v.get("control", False),
-                        role=v.get("role", "trusted" if v.get("control") else "viewer"),
+                        role="own"
+                        if v.get("own")
+                        else v.get("role", "trusted" if v.get("control") else "viewer"),
                     )
                     for v in state["auth"].values()
                     if v["kind"] in ("phone", "browser") and v["until"] > time.time()

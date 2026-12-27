@@ -21,9 +21,9 @@ def test_browser_pairing(client, monkeypatch):
     payload = dict(code=code, browser=True, name="Test phone")
     response = guest.post("/api/v1/pair", json=payload)
     assert response.json == {"ok": True} and "Secure" in response.headers["Set-Cookie"]
-    assert client.post_json("pair-status", id=ticket).json == dict(
-        status="paired", name="Test phone"
-    )
+    done = client.post_json("pair-status", id=ticket).json
+    assert (done["status"], done["name"]) == ("paired", "Test phone")
+    assert done["phone"] == client.get("/api/v1/home").json["phones"][0]["id"]
     assert guest.post("/api/v1/pair", json=payload).status_code == 401
     assert guest.get("/api/v1/home").json["role"] == "viewer"
     assert guest.get("/api/v1/manage").status_code == 403

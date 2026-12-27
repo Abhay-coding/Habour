@@ -1,6 +1,6 @@
 const accessOptions = (role, phone = false) =>
   '<label>Access<select name="role">' +
-  (phone ? ["viewer", "operator", "trusted"] : ["viewer", "operator"])
+  (phone ? ["viewer", "operator", "trusted", "own"] : ["viewer", "operator"])
     .map(
       (value) =>
         '<option value="' +
@@ -8,7 +8,7 @@ const accessOptions = (role, phone = false) =>
         '"' +
         (value === role ? " selected" : "") +
         ">" +
-        { viewer: "Viewer", operator: "Operator", trusted: "Trusted phone" }[
+        { viewer: "Viewer", operator: "Operator", trusted: "Trusted phone", own: "My own phone" }[
           value
         ] +
         "</option>",
@@ -16,7 +16,7 @@ const accessOptions = (role, phone = false) =>
     .join("") +
   "</select></label><p>Viewers see server health. Operators can also control managed apps and approved jobs, and acknowledge alerts.</p>" +
   (phone
-    ? "<p>Trusted phones also have logs and can request a reboot with the owner password.</p>"
+    ? "<p>Trusted phones can also back up photos, read logs and request a reboot with the owner password.</p><p>Your own phone can also open and send Library files and lock this computer.</p>"
     : "");
 
 async function household(key) {

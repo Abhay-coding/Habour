@@ -31,18 +31,30 @@ For a dedicated Btrfs subvolume containing the whole internal Harbor home, set H
 ## Photos and transfers
 
 - Use **Files → Photos** for a timeline by modification date. Folders act as albums. Image previews use originals and can consume bandwidth.
-- Rebuild the native app with the new Expo modules. Select a **Trusted phone** in Devices. Open its server screen and enable camera uploads. Wi-Fi and charging are required by default. Enable **Background uploads** on each desired server to allow short system-scheduled checks. Wi-Fi, charging, photo access and stored credentials must still be available. The operating system controls timing. Open the server screen to continue immediately. Reopening it scans accessible local media again and resumes partial uploads. Local-only formats supported by the uploader are limited to 16 GiB each. The app checks content against an MD5 transfer checksum. This detects accidental damage and does not establish authenticity.
+- In the phone app, open **Photos** and choose **Start backup**. It copies photos and videos over Wi-Fi, also when the app is closed. Android decides when background work runs. **When to back up** changes the network and charging rules. Harbor remembers which photos it already checked, resumes unfinished ones and checks every copy against an MD5 checksum. The checksum detects accidental damage, not tampering. Each file can be up to 16 GiB. **Check every photo again** starts over without making second copies.
+- The same screen shows what this phone saved on the laptop. Tap a photo to look at it, share it or save it back to the phone.
 - Copies go to Library/Camera under a separate phone identifier. Removing a phone original leaves its server copy. Removing the server copy while the original remains eligible can cause a new upload. Pause uploads first. A successful upload is separate from a verified recovery snapshot.
 - Choose **Share file** for a password-protected private HTTPS link or a specific paired phone. Links last 1–168 hours. Send passwords separately. A recipient must be able to reach the server. **Shared files** lists active grants and can revoke access. Downloaded copies cannot be recalled. The phone inbox is read-only. **Devices → phone → Send text** offers a single-use transfer for two minutes. The server holds text only in memory.
 - Operators and trusted phones can opt into push alerts and mute delivery from 22:00 to 07:00 server time. Unresolved incidents can alert after quiet hours.
 
+## Your own phone
+
+After pairing, the laptop asks **Is this your own phone?** Choose **Yes, it’s mine** only for a phone you control. It gets everything a trusted phone has, and can also:
+
+- browse, search and open files in the Library
+- send files. They land in **Files → From phones** and never replace another file
+- send text that pops up on the laptop while its dashboard is open. Text stays in memory for ten minutes at most
+- play a sound on a Windows laptop to find it, or lock its screen. Harbor keeps running
+
+In other Android apps, choose **Share → Harbor** to send a file. A phone that may only look can choose **Ask for access**. Nothing changes until you answer on the laptop. After a no, it can ask again in an hour. Change or remove access at any time under **Devices**. Pausing file sharing also pauses files, photos and text from phones.
+
 ## Send between two phones
 
-Pair both phones to the same server and give them the **Trusted phone** role. Open that server on each phone.
+Pair both phones to the same server and give them the **Trusted phone** role. Open Harbor on each phone.
 
-1. On the receiving phone, choose **Allow transfers for 5 minutes**. **Stop receiving** closes the window for new transfers.
-2. On the sender, choose **Find receiving phones**. Type a message or leave the field empty to choose a file. Check the receiving device and server before sending.
-3. On the recipient, use **Check inbox** for files or **Receive text** for a single-use message.
+1. On the receiving phone, open **Share → Receive from a phone**. It accepts transfers for five minutes. **Stop receiving** closes the window.
+2. On the sender, choose **Send a file** or **Send text**, then **Send to another phone** and pick the phone.
+3. On the recipient, the file or text appears under **Waiting for you**.
 
 Harbor relays transfers in server memory. Files up to 8 MiB are available for ten minutes. Text up to 4,096 characters expires after two minutes. Sending another message replaces pending text. A server restart clears transfers. Removing either phone or downgrading its trusted role cancels pending phone-to-phone deliveries. Files already saved on a device remain there.
 

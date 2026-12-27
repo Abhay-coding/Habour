@@ -424,6 +424,8 @@ async function action(command) {
         ]),
     );
   if (/^(reach|wifi-\w+|away(-\w+)?)$/.test(cmd)) return reachAction(cmd);
+  if (/^own-(yes|no)$/.test(cmd)) return ownAction(cmd);
+  if (cmd === "note-copy") return noteCopy();
   if (cmd === "pair" || cmd === "pair-private") {
     if (demo)
       return dialog(
@@ -728,7 +730,7 @@ function watchPairing(command, check, cancel, paired) {
       if (!active()) return;
       if (result.status === "paired") {
         stop();
-        paired(result.name);
+        paired(result.name, result.phone);
         return;
       }
       if (result.status === "inactive") return expired();

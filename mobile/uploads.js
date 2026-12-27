@@ -38,6 +38,50 @@ export async function request(p, route, data, limit) {
   return value;
 }
 
+// Which photos were already checked on the server, so opening Harbor does not
+// read the whole camera roll again. Each entry is dropped when a photo changes.
+const book = (p) => Files.documentDirectory + "saved-" + p.id + ".json";
+async function recall(p) {
+  try {
+    const known = JSON.parse(await Files.readAsStringAsync(book(p)));
+    // Fewer photos there than remembered means some are gone. Check them all.
+    const { total } = await request(p, "photos", undefined, 20000);
+    return new Set(Object.values(known).map((x) => x[1])).size <= total ? known : {};
+  } catch {
+    return {};
+  }
+}
+const note = async (p, known) =>
+  Files.writeAsStringAsync(book(p), JSON.stringify(known));
+export const recheck = (p) => Files.deleteAsync(book(p), { idempotent: true });
+
+// Sends one file in pieces and continues where an earlier try stopped.
+async function push(p, route, uri, file, { allowed = () => {}, show = () => {}, limit }) {
+  let state = await request(p, route, file, limit);
+  while (!state.complete) {
+    await allowed();
+    const chunk = await Files.readAsStringAsync(uri, {
+      encoding: Files.EncodingType.Base64,
+      position: state.offset,
+      length: Math.min(524288, file.size - state.offset),
+    });
+    await allowed();
+    state = await request(p, route, { ...file, chunk, offset: state.offset }, limit);
+    show(state.offset / file.size);
+  }
+  return state;
+}
+
+export async function sendFile(p, { uri, name }, show, allowed) {
+  const info = await Files.getInfoAsync(uri, { md5: true });
+  if (!info.exists || !info.size) throw Error("This file is empty.");
+  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.harbor-/i, "harbor-").replace(/[. ]+$/, "") || "file";
+  const dot = clean.lastIndexOf("."), ending = dot > 0 ? clean.slice(dot).slice(0, 20) : "";
+  const short = clean.length > 100 ? clean.slice(0, 100 - ending.length) + ending : clean;
+  return push(p, "send", uri, { name: short, size: info.size, md5: info.md5 }, { show, allowed });
+}
+
+const FORMATS = /\.(jpe?g|png|gif|webp|heic|heif|mov|mp4|m4v|webm|3gp|dng|avif)$/i;
 export async function upload(p, policy, show, active, deadline = 0) {
   const background = deadline > 0;
   // A lost connection must not hold the job, or later uploads, forever.
@@ -74,29 +118,41 @@ export async function upload(p, policy, show, active, deadline = 0) {
   }
   if (running.has(p.id)) return;
   running.add(p.id);
+  let known = {}, fresh = 0;
   try {
     if (!(await Photos.getPermissionsAsync(false, ["photo", "video"])).granted)
       throw Error("Allow photo access to continue");
+    await allowed();
+    known = await recall(p);
     let after = background
         ? (await Store.getItemAsync(cursor)) || undefined
         : undefined,
       count = 0,
-      skipped = 0;
+      skipped = 0,
+      total = 0;
+    const tell = (part = 0, name = "") =>
+      show(
+        "Uploading · " + Math.floor(100 * part) + "% · " + count + " verified",
+        { count, skipped, total, part, name },
+      );
     do {
       await allowed();
       const page = await Photos.getAssetsAsync({
         mediaType: ["photo", "video"],
-        first: background ? 1 : 30,
+        first: background ? 20 : 100,
         after,
+        sortBy: "creationTime",
       });
+      total = page.totalCount || total;
       if (!page.assets.length && after) await Store.deleteItemAsync(cursor);
       for (const asset of page.assets) {
+        if (known[asset.id] && known[asset.id][0] === asset.modificationTime) {
+          count++;
+          continue;
+        }
+        tell(0, asset.filename);
         await allowed();
-        if (
-          !/\.(jpe?g|png|gif|webp|heic|heif|mov|mp4|m4v|webm|3gp|dng|avif)$/i.test(
-            asset.filename,
-          )
-        ) {
+        if (!FORMATS.test(asset.filename)) {
           skipped++;
           continue;
         }
@@ -132,29 +188,12 @@ export async function upload(p, policy, show, active, deadline = 0) {
           size: info.size,
           md5: info.md5,
         };
-        let state = await request(p, "camera", file, limit);
-        while (!state.complete) {
-          await allowed();
-          const chunk = await Files.readAsStringAsync(uri, {
-            encoding: Files.EncodingType.Base64,
-            position: state.offset,
-            length: Math.min(524288, file.size - state.offset),
-          });
-          await allowed();
-          state = await request(p, "camera", {
-            ...file,
-            chunk,
-            offset: state.offset,
-          }, limit);
-          show(
-            "Uploading · " +
-              Math.floor((100 * state.offset) / file.size) +
-              "% · " +
-              count +
-              " verified",
-          );
-        }
+        const taken = Math.floor((asset.creationTime || 0) / 1000);
+        if (taken > 0) file.taken = taken;
+        await push(p, "camera", uri, file, { allowed, limit, show: (part) => tell(part, asset.filename) });
         count++;
+        known[asset.id] = [asset.modificationTime, info.md5 + file.name.slice(-48)];
+        if (++fresh % 20 === 0) await note(p, known).catch(() => {});
       }
       after = page.hasNextPage ? page.endCursor : null;
       if (background) {
@@ -162,12 +201,18 @@ export async function upload(p, policy, show, active, deadline = 0) {
         else await Store.deleteItemAsync(cursor);
       }
     } while (after);
-    show(count + " uploads verified · " + skipped + " skipped");
+    show(count + " uploads verified · " + skipped + " skipped", { count, skipped, total, done: true });
   } catch (e) {
     if (background) throw e;
-    if (active()) show(e.message);
+    if (active()) show(e.message, { problem: e.message });
   } finally {
-    running.delete(p.id);
+    try {
+      if (fresh) await note(p, known);
+    } catch {
+      // The next run only has to check these photos again.
+    } finally {
+      running.delete(p.id);
+    }
   }
 }
 

@@ -58,6 +58,9 @@ class Library:
                 if linked(p) or not p.is_dir() or p.stat().st_dev != self.device:
                     abort(503, "Storage changed. Writes suspended.")
 
+    def free(self):
+        return psutil.disk_usage(str(self.root)).free
+
     def path(self, rel):
         self.check()
         p = self.root

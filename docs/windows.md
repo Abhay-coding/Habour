@@ -1,6 +1,6 @@
 ## Start Harbor on Windows x64
 
-1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.39). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
+1. Download **Harbor.exe** from [GitHub Releases](https://github.com/Abhay-coding/Habour/releases/tag/v0.2.40). This preview is unsigned, so Windows may show an unknown-publisher warning. To verify the download, compare `Get-FileHash .\Harbor.exe` in PowerShell with **Harbor.exe.sha256**.
 2. Open the EXE and choose **Start my server**. No Python installation or administrator access is needed for local use.
 3. Harbor opens in its own window. Create your owner account there and save the recovery key somewhere safe. If no window appears, choose **Open dashboard**. The window uses Chrome if that is your default browser, and Microsoft Edge otherwise. Without either, Harbor opens in a normal browser tab.
 
@@ -16,6 +16,7 @@ No account and no Tailscale. The phone and this PC must be on the same network.
 2. The first time, Harbor shows the network's name. Choose **Yes, this is home** only at home. If Windows asks about Harbor, choose **Allow**. This needs a Windows administrator account.
 3. Scan the code with the phone's camera. Tap **Get the app** and install it, then return to the page and tap **Finish in the app**.
 4. Check the server's name and tap **Connect**.
+5. The laptop asks **Is this your own phone?** Choose **Yes, it’s mine** to allow [photos, files and controls](cloud.md#your-own-phone), or **No, only let it look** for someone else’s phone.
 
 The code works once, for 15 minutes, while its window is open. Access starts read-only.
 
@@ -95,7 +96,7 @@ Open **Activity → Private access** to see the most recent connection check and
 
 Turn off **Activity → Server care → Automatic recovery** to keep monitoring without restarting Serve. A manually configured HARBOR_URL is checked from the server only. For reverse proxies, preserve the X-Harbor-Instance response header on /api/v1/status. Local checks cannot measure every phone's connection.
 
-In the native phone app, expand a paired server and choose **Enable connection alerts**. Local notifications use the phone's network and need notification permission. After three missed checks spanning at least 30 seconds, the phone sends one alert and then a recovery notice when reachable again. It skips failures while the phone reports no network. Quiet hours, when enabled, use the phone clock for these alerts. Background checks use the public status route without credentials. Their timing depends on the phone OS. Foreground checks run about every 15 seconds. Removing a profile stops its checks.
+In the phone app, open **Settings** and turn on **The laptop goes offline**. Local notifications use the phone's network and need notification permission. After three missed checks spanning at least 30 seconds, the phone sends one alert and then a recovery notice when reachable again. It skips failures while the phone reports no network. Quiet hours, when enabled, use the phone clock for these alerts. Background checks use the public status route without credentials. Their timing depends on the phone OS. Foreground checks run about every 15 seconds. Removing a profile stops its checks.
 
 ## Adaptive scheduling in v0.2.14
 
@@ -110,10 +111,10 @@ Open **Activity → Self-healing center** to review maintenance windows, service
 
 From v0.2.17 a running Harbor can [update itself](autonomy.md#harbor-updates) after you choose a policy. The script below remains the way to update v0.2.15 and v0.2.16, or a closed installation.
 
-The source checkout includes `deploy/update-windows.ps1`. Use this for a Windows installation in a directory only you can write to. Keep a separate verified backup of your data. Close Harbor first. Run the script from the checkout as your normal Windows user. This example installs the published v0.2.39 release into an existing copy at the path you supply.
+The source checkout includes `deploy/update-windows.ps1`. Use this for a Windows installation in a directory only you can write to. Keep a separate verified backup of your data. Close Harbor first. Run the script from the checkout as your normal Windows user. This example installs the published v0.2.40 release into an existing copy at the path you supply.
 
 ```powershell
-.\deploy\update-windows.ps1 -Installed "$HOME\Harbor\Harbor.exe" -Version v0.2.39 -Sha256 0b28e8f327ca76bb1ffeeeab302599111daaefbff7e8f36ca8c419c1704fc4c1
+.\deploy\update-windows.ps1 -Installed "$HOME\Harbor\Harbor.exe" -Version v0.2.40 -Sha256 50017488668c1f0255327b67ccd98a1ab02a65812a69174745b9ad5a057ff877
 ```
 
 For another release, explicitly approve its version and SHA-256 from a trusted source. Harbor is unsigned. A matching hash checks the exact file you approved. It cannot establish the publisher’s identity. Add `-Downloaded "C:\Downloads\Harbor.exe"` to use an offline package. The supplied hash determines which bytes are allowed.

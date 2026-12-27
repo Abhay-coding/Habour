@@ -1,27 +1,24 @@
-import React, { useState, useEffect, useRef } from "react";
-import {
-  SafeAreaView,
-  ScrollView,
-  Text,
-  View,
-  Pressable,
-  RefreshControl,
-  Alert,
-  Platform,
-  StyleSheet,
-  StatusBar,
-  Linking,
-} from "react-native";
-import { registerRootComponent } from "expo";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import React, { useEffect, useRef, useState } from "react";
+import { Alert, BackHandler, Linking, Platform, Pressable, RefreshControl, StatusBar, View } from "react-native";
+import { registerRootComponent, requireOptionalNativeModule } from "expo";
+import { useCameraPermissions } from "expo-camera";
+import { useFonts } from "expo-font";
 import * as Store from "expo-secure-store";
-import { Lock, Controls, pauseEverywhere, useAlerts } from "./controls";
-import { schedule } from "./uploads";
-import { Cloud } from "./cloud";
-import { base, begin, distrust, forget, learn, lost, place } from "./link";
+import { Lock, act, control, outside, useAlerts } from "./controls";
+import { recheck, schedule } from "./uploads";
+import { useBackup } from "./backup";
+import { base, begin, distrust, forget, learn, lost } from "./link";
 import { publish } from "./widgets";
-import { enableOutages, observe, scheduleOutages } from "./outages";
+import { observe, scheduleOutages } from "./outages";
+import { C, Icon, Said, Shade, Toast, Txt, art, useInsets, useToast } from "./ui";
+import { Scanner, Welcome } from "./welcome";
+import { Home } from "./home";
+import { PhotosTab } from "./photos";
+import { FilesScreen, SendSheet, ShareTab, TextSheet } from "./share";
+import { Activity, AppSheet, Automation, ControlTab } from "./manage";
+import { Servers, Settings } from "./settings";
 
+const Native = requireOptionalNativeModule("HarborLink");
 async function request(url, options) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -39,80 +36,42 @@ async function request(url, options) {
     clearTimeout(timer);
   }
 }
-const { current, ordered, status } = require("./status");
+const { current, status } = require("./status");
 const { parse, exchange } = require("./pairing");
 const { AWAY } = require("./route");
 // Links can arrive while the app is locked and this screen is not mounted.
 let latest = null, handled = null;
+// Shared files are kept here until they are sent or dismissed, even if Harbor locks in between.
+let handed = null;
 Linking.addEventListener("url", ({ url }) => { latest = url; });
 
-function Overview({ profiles, results, refresh, button }) {
-  const online = profiles.filter((p) => current(results[p.id]));
-  const total = (key) =>
-    online.reduce((sum, p) => sum + (results[p.id].m.attention?.[key] || 0), 0);
-  const free = online.reduce((sum, p) => sum + results[p.id].m.capacity - results[p.id].m.taken, 0);
-  const running = online.filter((p) => {
-    const a = results[p.id].m.attention;
-    return a && !a.paused;
-  });
-  return (
-    <View style={s.card}>
-      <Text style={online.length === profiles.length ? s.green : s.warn}>
-        {online.length} of {profiles.length} online
-      </Text>
-      <Text style={s.text}>
-        {total("alerts")} open alerts · {total("pending")} waiting for you
-        {"\n"}{Math.round(free / 1073741824)} GB free in total
-      </Text>
-      {running.length > 0 &&
-        button("Pause automation on " + (running.length === 1 ? "this server" : running.length + " servers"), () =>
-          Alert.alert(
-            "Pause all automation?",
-            running.map((p) => p.name || p.url).join("\n") + "\nAlerts keep working.",
-            [
-              { text: "Cancel", style: "cancel" },
-              {
-                text: "Pause",
-                style: "destructive",
-                onPress: async () => {
-                  const failed = await pauseEverywhere(running);
-                  Alert.alert(
-                    failed.length ? "Not paused everywhere" : "Automation paused",
-                    failed.length ? "Could not confirm:\n" + failed.join("\n") : "Resume it on each server.",
-                  );
-                  refresh();
-                },
-              },
-            ],
-          ),
-        )}
-    </View>
-  );
-}
+const TABS = [["home", "home-variant", "Home"], ["photos", "image-multiple", "Photos"], ["share", "send", "Share"], ["control", "tune-variant", "Control"]];
+
 function App() {
-  const [profiles, setProfiles] = useState([]),
-    [results, setResults] = useState({});
-  const [camera, setCamera] = useState(false),
-    [permission, ask] = useCameraPermissions();
-  const [loading, setLoading] = useState(false),
-    [selected, select] = useState(null);
-  const lock = useRef(false);
-  const [focus, setFocus] = useState("");
-  useAlerts(profiles, select, setFocus);
+  const [profiles, setProfiles] = useState(null), [results, setResults] = useState({}), [chosen, setChosen] = useState("");
+  const [camera, setCamera] = useState(false), [permission, askCamera] = useCameraPermissions(), [connecting, setConnecting] = useState(false);
+  const [loading, setLoading] = useState(false), [tab, setTab] = useState("home"), [stack, setStack] = useState([]), [step, setStep] = useState(0);
+  const [app, openApp] = useState(""), [start, setStart] = useState(""), [incoming, setIncoming] = useState(handed), [log, setLog] = useState([]);
+  const [manage, setManage] = useState(null), [trouble, setTrouble] = useState(""), [busy, setBusy] = useState(false), [text, say] = useToast();
+  const edge = useInsets(), lock = useRef(false), onBack = useRef(null);
+  const p = profiles?.find((item) => item.id === chosen) || profiles?.[0], result = p && results[p.id], m = result?.m, stale = !current(result);
+  const backup = useBackup(p, m, stale);
+
   useEffect(() => {
-    Store.getItemAsync("hosts")
-      .then((v) => setProfiles(JSON.parse(v || "[]")))
-      .catch(() => Alert.alert("Cannot read profiles"));
+    Promise.all([Store.getItemAsync("hosts"), Store.getItemAsync("chosen")])
+      .then(([v, id]) => { setChosen(id || ""); setProfiles(JSON.parse(v || "[]")); })
+      .catch(() => { setProfiles([]); Alert.alert("Harbor cannot read its settings", "Close the app and open it again."); });
   }, []);
+  function choose(id) {
+    setChosen(id);
+    setManage(null);
+    Store.setItemAsync("chosen", id).catch(() => {});
+  }
   async function save(next) {
     await Store.setItemAsync("hosts", JSON.stringify(next));
     setProfiles(next);
     scheduleOutages().catch(() => {
-      if (next.some((p) => p.outages))
-        Alert.alert(
-          "Background checks unavailable",
-          "Connection alerts still work while Harbor is open.",
-        );
+      if (next.some((item) => item.outages)) Alert.alert("Background checks unavailable", "Offline alerts still work while Harbor is open.");
     });
   }
   async function refresh() {
@@ -158,11 +117,47 @@ function App() {
       ).catch(() => {});
   }
   useEffect(() => {
+    if (!profiles?.length) return;
     refresh();
     const timer = setInterval(refresh, 15000);
     return () => clearInterval(timer);
   }, [profiles]);
+
+  // Details and controls come from a second, slower question to the laptop.
+  async function load() {
+    if (!p || !m?.control || stale) return;
+    try {
+      const next = await control(p);
+      if (next.host !== m.server_id) throw Error("This is a different server now. Pair it again.");
+      setManage({ id: p.id, data: next });
+      setTrouble("");
+    } catch (e) {
+      setTrouble(e.message);
+    }
+  }
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 60000);
+    return () => clearInterval(timer);
+  }, [p?.id, m?.control, m?.role, stale, m?.attention?.alerts, m?.attention?.pending]);
+  async function send(op, target, extra, done) {
+    if (busy) return null;
+    if (stale || !m) { say("The laptop is not reachable right now"); return null; }
+    setBusy(true);
+    try {
+      const answer = await act(p, m, op, target, extra);
+      if (done) say(done);
+      return answer || {};
+    } catch (e) {
+      say(e.name === "AbortError" ? "The laptop did not answer. Check it before trying again" : e.message);
+      return null;
+    } finally {
+      setBusy(false);
+      if (op !== "logs") { load(); refresh(); }
+    }
+  }
   async function connect(found) {
+    setConnecting(true);
     try {
       if (found.pin) await begin(found);
       const { path, body } = exchange(found, Platform.OS + " phone");
@@ -183,19 +178,32 @@ function App() {
         ? { url: found.url, id, pin: found.pin, name: found.name }
         : { url: found.url, id };
       await save([...saved.filter((p) => !same(p)), added]);
+      choose(id);
+      setStep(1);
+      setStack([]);
+      setTab("home");
       for (const p of saved.filter(same)) {
         await forget(p, found.where);
         await Store.deleteItemAsync(p.id);
         await Store.deleteItemAsync("reach." + p.id);
+        const policy = await Store.getItemAsync("camera." + p.id);
+        await Store.deleteItemAsync("camera." + p.id);
+        await Store.deleteItemAsync("cursor." + p.id);
+        await Store.deleteItemAsync("progress." + p.id);
+        await Store.deleteItemAsync("count." + p.id);
+        // The new connection keeps the earlier backup choices.
+        if (policy) await Store.setItemAsync("camera." + id, policy);
       }
     } catch (e) {
       if (found.pin) distrust(found);
       Alert.alert(
-        "Pairing failed",
+        "Could not connect",
         found.pin
           ? (/reach|Wi-Fi/.test(e.message) ? e.message : "Scan a new code from Devices → Pair phone on your server.")
           : "Check that Tailscale is on, then scan a new code from Devices → Pair phone on your server.",
       );
+    } finally {
+      setConnecting(false);
     }
   }
   function scanned({ data }) {
@@ -205,8 +213,14 @@ function App() {
     try {
       connect(parse(data));
     } catch {
-      Alert.alert("Not a Harbor code", "Open Devices → Pair phone on your server and scan that code.");
+      Alert.alert("Not a Harbor code", "Open Devices → Pair phone on your laptop and scan that code.");
     }
+  }
+  async function scan() {
+    if (permission?.granted || (await outside(askCamera)).granted) {
+      lock.current = false;
+      setCamera(true);
+    } else Alert.alert("Harbor needs the camera", "Allow the camera for Harbor in your phone’s settings to scan the code.");
   }
   // The browser hands its pairing over with a link. Always ask first.
   function opened(link) {
@@ -232,202 +246,93 @@ function App() {
     const sub = Linking.addEventListener("url", ({ url }) => opened(url));
     return () => sub.remove();
   }, []);
-  const button = (label, fn) => (
-    <Pressable onPress={fn} style={s.btn}>
-      <Text style={s.green}>{label}</Text>
-    </Pressable>
-  );
+  async function drop(item) {
+    await forget(item);
+    await recheck(item).catch(() => {});
+    for (const key of ["reach.", "camera.", "cursor.", "progress.", "count.", ""]) await Store.deleteItemAsync(key + item.id);
+    setStack([]);
+    setTab("home");
+    setStep(0);
+    await save(profiles.filter((other) => other.id !== item.id));
+    await schedule().catch(() => {});
+  }
+
+  const hold = (got) => { handed = got; setIncoming(got); };
+  // Files and text shared from other apps wait until Harbor is unlocked.
+  useEffect(() => {
+    const take = () => Native?.shared?.().then((got) => got && (got.files.length || got.text || got.failed) && hold(got)).catch(() => {});
+    take();
+    const sub = Native?.addListener?.("shared", take);
+    return () => sub?.remove();
+  }, []);
+  useAlerts(profiles || [], choose, () => { setStack([]); setTab("home"); });
+
+  const view = stack[stack.length - 1];
+  const back = () => { onBack.current = null; setStack((all) => all.slice(0, -1)); };
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (camera) setCamera(false);
+      else if (view && onBack.current) onBack.current();
+      else if (view) back();
+      else if (tab !== "home" && !step) setTab("home");
+      else return false;
+      return true;
+    });
+    return () => sub.remove();
+  }, [camera, view, tab, step]);
+
+  if (!profiles) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
+  if (camera) return <Scanner edge={edge} onCode={scanned} close={() => setCamera(false)} />;
+  const trusted = m?.role === "trusted";
+  const x = {
+    p, m, result, stale, profiles, results, edge, backup, busy, loading, trouble, log, trusted, own: trusted && !!m.own, say, refresh, send, choose, scan, openApp,
+    name: p?.name || m?.host || "My laptop", status: !stale && manage?.id === p?.id ? manage?.data : null,
+    open: (name) => setStack((all) => [...all, name]), go: (name, sheet = "") => { setStack([]); setTab(name); setStart(sheet); },
+    change: (part) => save(profiles.map((item) => (item.id === p.id ? { ...item, ...part } : item))), forget: drop,
+    sent: (name, to) => setLog((all) => [{ name, to }, ...all].slice(0, 5)),
+    pull: <RefreshControl refreshing={false} tintColor={C.mint} progressViewOffset={edge.top} onRefresh={() => { refresh(); load(); }} />,
+  };
+  if (!p || step)
+    return (
+      <View style={{ flex: 1, backgroundColor: C.bg }}>
+        <Welcome x={x} step={p ? step : 0} connecting={connecting} scan={scan} next={() => setStep(2)} finish={(where) => { setStep(0); setTab(where); }} />
+        <Toast text={text} bottom={edge.bottom + 20} />
+      </View>
+    );
+  const Full = { files: FilesScreen, settings: Settings, servers: Servers, auto: Automation, activity: Activity }[view];
   return (
-    <SafeAreaView style={s.screen}>
-      <StatusBar barStyle="light-content" />
-      <ScrollView
-        contentContainerStyle={{ padding: 22 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={loading}
-            onRefresh={refresh}
-            tintColor="#6ce2bb"
-          />
-        }
-      >
-        <Text style={s.title}>Harbor</Text>
-        <Text style={s.text}>Your servers</Text>
-        {camera ? (
-          <>
-            <CameraView
-              style={{ height: 340 }}
-              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-              onBarcodeScanned={scanned}
-            />
-            {button("Cancel", () => setCamera(false))}
-          </>
-        ) : (
-          <>
-            {profiles.length === 0 && (
-              <Text style={s.text}>
-                Open Devices → Pair phone on your server, then scan its code.
-              </Text>
-            )}
-            {profiles.length > 0 && (
-              <Overview profiles={profiles} results={results} refresh={refresh} button={button} />
-            )}
-            {ordered(profiles, results).map(({ profile: p, rank, label }) => {
-                const result = results[p.id];
-                const { m, time } = result || {};
-                const stale = !current(result);
-                return (
-                  <View key={p.id} style={s.card}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: selected === p.id }}
-                      accessibilityHint="Show or hide this server’s details and available actions"
-                      onPress={() => select(selected === p.id ? null : p.id)}
-                    >
-                      <Text style={rank === 4 ? s.green : s.warn}>
-                        {label}
-                        {!stale && m?.attention?.paused ? " · Automation paused" : ""}
-                        {!stale && m?.attention?.pending ? " · " + m.attention.pending + " waiting" : ""}
-                      </Text>
-                      <Text style={s.title}>{p.name || m?.host || p.url}</Text>
-                      <Text style={s.address} numberOfLines={1}>{place(p)}</Text>
-                      {stale && m && <Text style={s.warn}>Saved readings · Controls unavailable</Text>}
-                      {m && (
-                        <>
-                          <Text style={s.text}>
-                            CPU {m.cpu}% RAM {m.ram}% Disk {m.disk}%
-                            {m.gpu == null ? "" : " GPU " + m.gpu + "%"}
-                          </Text>
-                          <Text style={s.text}>
-                            Last seen {new Date(time).toLocaleString()}
-                          </Text>
-                        </>
-                      )}
-                    </Pressable>
-                    {selected === p.id && (
-                      <>
-                        {m && (
-                          <>
-                            <Text style={s.text}>
-                              {Math.floor(m.uptime / 3600)} h uptime ·{" "}
-                              {Math.round((m.capacity - m.taken) / 1073741824)}{" "}
-                              GB free · {m.temp ? m.temp + "°C" : "No sensor"}
-                            </Text>
-                            <Text style={s.text}>
-                              Backup · {m.backup?.status || "Not configured"}
-                              {m.backup?.verified
-                                ? " · Last verified " +
-                                  new Date(
-                                    m.backup.verified * 1000,
-                                  ).toLocaleString()
-                                : ""}
-                            </Text>
-                            {m.services.map((x) => (
-                              <Text style={s.text} key={x.name}>
-                                {x.name} · {x.status}
-                              </Text>
-                            ))}
-                          </>
-                        )}
-                        <Cloud
-                          key={p.id}
-                          profile={p}
-                          metric={m}
-                          button={button}
-                          text={s.text}
-                          offline={
-                            stale
-                          }
-                        />
-                        <Controls
-                          key={"controls-" + p.id}
-                          profile={p}
-                          metric={m}
-                          stale={stale}
-                          focus={focus}
-                          save={(next) =>
-                            save(
-                              profiles.map((item) =>
-                                item.id === p.id ? next : item,
-                              ),
-                            )
-                          }
-                        />
-                        {button(
-                          p.outages
-                            ? "Disable connection alerts"
-                            : "Enable connection alerts",
-                          async () => {
-                            try {
-                              if (!p.outages) await enableOutages();
-                              await Store.deleteItemAsync("reach." + p.id);
-                              await save(
-                                profiles.map((x) =>
-                                  x.id === p.id
-                                    ? { ...x, outages: !p.outages }
-                                    : x,
-                                ),
-                              );
-                            } catch (err) {
-                              Alert.alert("Connection alerts", err.message);
-                            }
-                          },
-                        )}
-                        {p.outages && (
-                          <Text style={s.text}>
-                            Alerts after repeated misses. Background timing
-                            depends on your phone.
-                            {p.quiet ? " Muted 22:00–07:00 phone time." : ""}
-                          </Text>
-                        )}
-                        {button("Forget server", async () => {
-                          await forget(p);
-                          await Store.deleteItemAsync("reach." + p.id);
-                          await Store.deleteItemAsync("camera." + p.id);
-                          await Store.deleteItemAsync(p.id);
-                          await Store.deleteItemAsync("cursor." + p.id);
-                          await Store.deleteItemAsync("progress." + p.id);
-                          await save(profiles.filter((a) => a.id !== p.id));
-                          await schedule().catch(() => {});
-                        })}
-                      </>
-                    )}
-                  </View>
-                );
-              })}
-            {button("Pair another server", async () => {
-              if (permission?.granted || (await ask()).granted) {
-                lock.current = false;
-                setCamera(true);
-              } else Alert.alert("Camera permission required");
-            })}
-          </>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+    <Said.Provider value={text}>
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <View key={p.id + (view || tab)} style={{ flex: 1 }}>
+        {Full ? <Full x={x} back={back} onBack={onBack} /> : tab === "home" ? <Home x={x} /> : tab === "photos" ? <PhotosTab x={x} /> : tab === "share" ? <ShareTab x={x} start={start} started={() => setStart("")} /> : <ControlTab x={x} />}
+      </View>
+      {(Full || tab !== "home") && <Shade edge={edge} />}
+      {!Full && (
+        <View accessibilityRole="tablist" style={{ flexDirection: "row", backgroundColor: C.bar, borderTopWidth: 1, borderTopColor: "#1d353a", paddingTop: 8, paddingHorizontal: 8, paddingBottom: Math.max(edge.bottom, 8) }}>
+          {TABS.map(([key, icon, label]) => (
+            <Pressable key={key} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: tab === key }} onPress={() => { setTab(key); if (key === "control" || key === "home") load(); }} style={{ flex: 1, minHeight: 52, alignItems: "center", gap: 2 }}>
+              <View key={String(tab === key)} style={{ width: 58, height: 30, borderRadius: 15, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: tab === key ? C.mint : "transparent" }}><Icon name={icon} size={22} color={tab === key ? C.deep : C.mute} /></View>
+              <Txt b size={12.5} maxFontSizeMultiplier={1.2} color={tab === key ? C.ink : C.mute}>{label}</Txt>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {!!app && <AppSheet x={x} name={app} close={() => openApp("")} />}
+      {incoming && (incoming.text ? <TextSheet x={x} given={incoming.text} close={() => hold(null)} /> : <SendSheet key={incoming.files[0]?.uri} x={x} given={incoming} close={() => hold(null)} />)}
+      <Toast text={text} bottom={edge.bottom + (Full ? 16 : 78)} />
+    </View>
+    </Said.Provider>
   );
 }
-const s = StyleSheet.create({
-  screen: { backgroundColor: "#101315", flex: 1, paddingTop: 32 },
-  title: { fontSize: 28, fontWeight: "700", color: "#fff" },
-  text: { color: "#c4cdcf", marginVertical: 8, fontSize: 16 },
-  green: { color: "#6ce2bb", fontWeight: "700" },
-  address: { fontSize: 14, marginVertical: 6, color: "#a3b0b7" },
-  warn: { color: "#ffd595", fontWeight: "600" },
-  card: {
-    backgroundColor: "#191e21",
-    padding: 20,
-    borderRadius: 16,
-    marginVertical: 10,
-  },
-  btn: {
-    padding: 16,
-    backgroundColor: "#203a34",
-    borderRadius: 12,
-    marginTop: 18,
-  },
-});
-registerRootComponent(() => (
-  <Lock>
-    <App />
-  </Lock>
-));
+
+function Root() {
+  const [ready, failed] = useFonts(art);
+  if (!ready && !failed) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
+  return (
+    <>
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+      <Lock><App /></Lock>
+    </>
+  );
+}
+registerRootComponent(Root);

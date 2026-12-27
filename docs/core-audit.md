@@ -37,7 +37,7 @@ The audit compared the roadmap with the implementation, automated checks and pub
 
 ## 01 Design
 
-**Implemented.** The [web dashboard](../harbor/static/app.js) and [actions](../harbor/static/actions.js) offer a demo, setup, navigation, search and file actions. The [phone overview](../mobile/index.js) sorts servers by status. The demo covers full storage and an unreachable host.
+**Implemented.** The [web dashboard](../harbor/static/app.js) and [actions](../harbor/static/actions.js) offer a demo, setup, navigation, search and file actions. The [phone app](../mobile/index.js) opens on one laptop and says in words whether it needs you. [Photos](../mobile/photos.js), [sharing and files](../mobile/share.js) and [controls](../mobile/manage.js) have their own tabs. The demo covers full storage and an unreachable host.
 
 **Ready for field trials.** The [guided demo](../harbor/static/home.js) covers sample app installation, folder sharing, camera copy, recovery and local or trusted video placement. Tablet search now stays on one line. The [design inventory and comparison plan](home.md) records target profiles, priority apps and workflow routes. Actual machines, installed CasaOS versions and side-by-side results remain pending.
 

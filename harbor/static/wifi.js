@@ -100,15 +100,17 @@ async function showWifiCode() {
       return result;
     },
     cancel,
-    (name) =>
+    (name, id) => askOwn({ id, name }, (own) =>
       dialog(
         "Phone paired",
         "<p><b>" + esc(name) +
-          "</b> can now view server health. Manage access in Devices.</p>" +
+          (own
+            ? "</b> is ready. Go back to the Harbor app to finish."
+            : "</b> can see server health.") + " Change this any time in Devices.</p>" +
           "<p>It connects while it is on your home Wi-Fi. Harbor can also open a private way in from anywhere.</p>" +
           btn("paired", "Done", "check", "primary") +
           btn("away", "Use it away from home", "globe", "outline"),
-      ),
+      )),
   );
 }
 

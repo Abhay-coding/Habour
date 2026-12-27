@@ -54,6 +54,10 @@ $ErrorActionPreference = 'Continue'
 try {
     npm ci --no-audit --no-fund
     if ($LASTEXITCODE) { throw 'Cannot install the phone app packages' }
+    # React Native draws native views such as the camera only with its exact React version.
+    $react = (Get-Content -Raw node_modules/react/package.json | ConvertFrom-Json).version
+    $renderer = 'node_modules/react-native/Libraries/Renderer/implementations/ReactNativeRenderer-prod.js'
+    if (!(Select-String -Quiet -SimpleMatch "reconcilerVersion: `"$react`"" $renderer)) { throw "React $react does not match React Native" }
     npx expo prebuild --platform android --clean --no-install
     if ($LASTEXITCODE) { throw 'Cannot prepare the Android project' }
     foreach ($name in $secrets.Keys) { [Environment]::SetEnvironmentVariable($name, $secrets[$name]) }

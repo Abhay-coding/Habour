@@ -520,7 +520,7 @@ function render() {
       list([
         row("stats", "server", m.host, health()),
         ...account.phones.map((a, i) =>
-          row("phone:" + i, "smartphone", a.name, "Paired · " + a.role),
+          row("phone:" + i, "smartphone", a.name, "Paired · " + (a.role === "own" ? "Your own phone" : a.role)),
         ),
         ...(demo
           ? [
