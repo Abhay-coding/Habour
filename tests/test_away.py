@@ -222,7 +222,9 @@ def test_only_genuine_installers_run(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
-def test_windows_checks(tmp_path):
+def test_windows_checks(tmp_path, monkeypatch):
+    # Windows PowerShell must find its system modules even when the parent omits them.
+    monkeypatch.setenv("PSModulePath", str(tmp_path))
     assert wifi.powershell(away.SIGNED, HARBOR_FILE=sys.executable)["name"] != "Tailscale Inc."
     path = tmp_path / "setup.msi"
     path.write_bytes(b"x")

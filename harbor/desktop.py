@@ -19,7 +19,7 @@ from tkinter import messagebox
 
 from waitress import create_server
 
-from harbor import VERSION, presence, startup, tray, watchdog, window
+from harbor import VERSION, presence, probe, startup, tray, watchdog, window
 from harbor.server import create_app
 from harbor.updates import RESTART
 from harbor.worker import Denied, Worker, keep_working
@@ -731,6 +731,7 @@ def main():
             check_wifi(tmp)
             if "#setup" in server_link(app, desktop.port):
                 raise RuntimeError("Setup did not persist")
+            probe.observe(desktop.port, 4, 2, monitor="required")
             desktop.http.close()
             app.extensions["compute"].db.close()
             desktop.guard.close()

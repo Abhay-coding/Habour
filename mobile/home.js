@@ -153,7 +153,7 @@ export function Home({ x }) {
               <Meter name="Storage" value={gb(m.capacity - m.taken) + " free"} part={m.disk} />
               <Meter name="Memory" value={Math.round(m.ram) + "% used"} part={m.ram} />
               <Meter name="Processor" value={(m.cpu < 20 ? "Resting, " : m.cpu < 70 ? "Working, " : "Busy, ") + Math.round(m.cpu) + "%"} part={m.cpu} />
-              {m.gpu != null && <Meter name="Graphics" value={Math.round(m.gpu) + "%"} part={m.gpu} />}
+              {m.gpu != null && <Meter name="Graphics" value={Math.round(m.gpu) + "%" + (m.gpu_status === "stale" ? " · Last reading" : "")} part={m.gpu} />}
               {battery && <Row bare icon={battery.plugged ? "battery-charging" : battery.percent < 25 ? "battery-low" : "battery"} tint={!battery.plugged && battery.percent < 25 ? C.sand : C.mint} title={"Battery " + Math.round(battery.percent) + "%"} sub={battery.plugged ? "Plugged in" : "Running on battery"} />}
               <Row bare icon="clock-outline" title={"On for " + (m.uptime < 172800 ? Math.floor(m.uptime / 3600) + " hours" : Math.floor(m.uptime / 86400) + " days")} sub={m.temp ? Math.round(m.temp) + "°C" : null} />
               <Row bare icon="shield-check-outline" title="Laptop backup" sub={(m.backup?.status || "Not configured") + (m.backup?.verified ? " · checked " + when(m.backup.verified) : "")} />

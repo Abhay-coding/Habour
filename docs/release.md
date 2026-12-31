@@ -63,7 +63,7 @@ After a verified backup, run `sudo sh deploy/install.sh` on Debian or Ubuntu. Ea
 
 The v0.2.16 source preview adds a startup rehearsal to scheduled and manual verification of the latest recorded encrypted backup. After comparing the restored inventory, Harbor starts the application against the temporary internal library. It checks for an owner configuration, a working dashboard and an anonymous request denied access to files. The temporary app has no listening socket or background monitor. The repository check must still pass. See **Activity → Storage care** for the result. This drill does not sign in as the owner, start app containers or recover an external drive.
 
-On Linux, the installer records the previous loopback instance when reachable. Activation allows ten startup retries, then requires four consecutive responses two seconds apart from one new instance. Returning to first-time setup after an initialized server, an interrupted response sequence or a process change fails the check and triggers the previous service when available. The same checks apply to the restored unit.
+On Linux, the installer records the previous loopback instance when reachable. Activation allows ten startup retries, then requires seven consecutive responses two seconds apart from one new instance. The local host monitor must also advance during the check. Returning to first-time setup after an initialized server, an interrupted response sequence, a process change or a stalled monitor fails activation and triggers the previous service when available. A restored release predating the monitor signal is checked through its loopback API. Docker, media tools and private access are optional.
 
 For an extended check from the source directory, run the following on an initialized server. Adjust the port if necessary.
 
@@ -91,7 +91,7 @@ The separate scheduled backup, personal cloud and physical hardware requirements
 
 ## Release checks still needed
 
-Run `HARBOR_TEST_SYSTEMD=1 sh scripts/linux-test.sh` with a working Linux user session to exercise activation, failed startup, automatic recovery and manual rollback. The test uses two disposable copies of the checkout and its own loopback port. It leaves the installed system service alone.
+Run `HARBOR_TEST_SYSTEMD=1 sh scripts/linux-test.sh` with a working Linux user session to exercise activation, failed startup, a stalled monitor, automatic recovery and manual rollback. The test uses disposable copies of the checkout and its own loopback port. It leaves the installed system service alone.
 
 The pinned [CasaOS v0.4.15 release](https://github.com/IceWhaleTech/CasaOS/releases/tag/v0.4.15) identifies commit `ba285cb`. Its cloud storage, storage type and user information changes are specific reference checks. Record actual installed component versions on a disposable reference machine before accepting parity. A source review alone leaves those results unknown.
 

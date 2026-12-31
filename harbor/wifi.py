@@ -63,6 +63,9 @@ def available():
 
 
 def powershell(script, **env):
+    # Windows PowerShell must build its own module path when Harbor runs from PowerShell 7.
+    child_env = {key: value for key, value in dict(os.environ, **env).items()
+                 if key.upper() != "PSMODULEPATH"}
     result = subprocess.run(
         [
             Path(os.environ["SystemRoot"], "System32/WindowsPowerShell/v1.0/powershell.exe"),
@@ -76,7 +79,7 @@ def powershell(script, **env):
         timeout=40,
         stdin=subprocess.DEVNULL,
         creationflags=subprocess.CREATE_NO_WINDOW,
-        env=dict(os.environ, **env),
+        env=child_env,
     )
     return json.loads(result.stdout.decode("utf8", "replace") or "null")
 

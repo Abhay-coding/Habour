@@ -44,10 +44,10 @@ def digest(value):
 
 
 def gpu_usage():
-    executable = shutil.which("nvidia-smi")
-    if not executable:
-        return None
     try:
+        executable = shutil.which("nvidia-smi")
+        if not executable:
+            return None
         result = subprocess.run(
             [
                 executable,
@@ -64,8 +64,53 @@ def gpu_usage():
             (int(x) for x in result.stdout.splitlines() if x.strip().isdigit()),
             default=None,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, UnicodeError, subprocess.SubprocessError):
         return None
+
+
+class DashboardGPU:
+    """Refresh the shared reading on demand without waiting in HTTP requests."""
+
+    def __init__(self, logger):
+        self.logger = logger
+        self.lock = threading.Lock()
+        self.worker = None
+        self.next_refresh = None
+        self.sample = None
+        self.failed = False
+
+    def read(self):
+        with self.lock:
+            now = time.monotonic()
+            if self.worker is None and (self.next_refresh is None or now >= self.next_refresh):
+                worker = threading.Thread(target=self.refresh, name="harbor-gpu", daemon=True)
+                try:
+                    worker.start()
+                except RuntimeError:
+                    self.next_refresh = now + 30
+                    self.failed = True
+                    self.logger.warning("Unable to start the dashboard GPU probe")
+                else:
+                    self.worker = worker
+            if self.sample is None:
+                return dict(gpu=None, gpu_sampled_at=None,
+                            gpu_status="checking" if self.next_refresh is None else "unavailable")
+            usage, sampled, sampled_at = self.sample
+            status = "stale" if self.failed or now - sampled >= 15 else "current"
+            return dict(gpu=usage, gpu_sampled_at=sampled_at, gpu_status=status)
+
+    def refresh(self):
+        usage = None
+        try:
+            usage = gpu_usage()
+        finally:
+            with self.lock:
+                now = time.monotonic()
+                self.failed = usage is None
+                self.next_refresh = now + (30 if self.failed else 5)
+                if not self.failed:
+                    self.sample = usage, now, int(time.time())
+                self.worker = None
 
 
 def battery():
@@ -76,7 +121,7 @@ def battery():
     return now and dict(percent=round(now.percent), plugged=bool(now.power_plugged))
 
 
-def metrics(root):
+def metrics(root, *, include_gpu=True):
     mem = psutil.virtual_memory()
     disk = psutil.disk_usage(str(root if root.is_dir() else root.parent))
     temp = None
@@ -92,7 +137,7 @@ def metrics(root):
         host=platform.node(),
         system=platform.system(),
         cpu=psutil.cpu_percent(),
-        gpu=gpu_usage(),
+        gpu=gpu_usage() if include_gpu else None,
         ram=mem.percent,
         used=mem.total - mem.available,
         total=mem.total,
@@ -114,6 +159,7 @@ def metrics(root):
 def create_app(directory=None):
     app = Flask(__name__)
     app.config["MONITOR"] = directory is None
+    app.config["MONITOR_TICK"] = 0
     app.config["MAX_CONTENT_LENGTH"] = 1024**3
     base = Path(directory or os.getenv("HARBOR_HOME", ".harbor")).resolve()
     base.mkdir(exist_ok=True, parents=True, mode=0o700)
@@ -126,6 +172,7 @@ def create_app(directory=None):
     recovered = state.pop("recovered", None)
     state.setdefault("members", {})
     library = Library(base)
+    dashboard_gpu = DashboardGPU(app.logger)
     guard = app.extensions["guard"] = threading.RLock()
     setup = secrets.token_urlsafe(18)
     app.config["SETUP_CODE"] = setup
@@ -152,6 +199,7 @@ def create_app(directory=None):
     app.config["EXTERNAL_URL"] = origin
     app.config["LOCAL_PORT"] = 8787
     app.config["INSTANCE"] = secrets.token_hex(16)
+    phone_checks = network.PhoneChecks(app.config["INSTANCE"])
     app.config["PROBE"] = secrets.token_hex(16)
     app.config["NETWORK"] = network.state(
         "Waiting for a check" if origin else "Local only"
@@ -346,6 +394,8 @@ def create_app(directory=None):
     def headers(response):
         if request.endpoint == "status" and response.status_code == 200:
             response.headers["X-Harbor-Instance"] = app.config["INSTANCE"]
+            if here():
+                response.headers["X-Harbor-Monitor"] = str(app.config["MONITOR_TICK"])
         response.headers.update(
             {
                 "Cache-Control": "no-store",
@@ -832,7 +882,10 @@ def create_app(directory=None):
         with guard:
             role = identity()
         # Host tools, Docker and folders can be slow. Nobody else should wait for them.
-        result = metrics(library.root) if role and action == "metrics" else None
+        result = None
+        if role and action == "metrics":
+            result = metrics(library.root, include_gpu=False)
+            result.update(dashboard_gpu.read())
         with guard:
             role = identity()
             if role and result:
@@ -928,17 +981,30 @@ def create_app(directory=None):
                 )
         if action == "protection":
             return jsonify(coverage(library))
+        if action == "phone-checks":
+            settings = private.settings()
+            origin = app.config["PRIVATE_URL"] or app.config.get("PROBE_URL") or ""
+            saved = settings["url"]
+            if not origin and settings["on"] and saved.startswith("https://") and away.NAME.fullmatch(saved[8:]):
+                origin = saved
+            return jsonify(
+                **phone_checks.read(app.config["LOCAL_PORT"], origin, request.args.get("start") == "1"),
+                private_enabled=bool(origin or settings["on"]),
+                wifi=home_wifi.status(),
+            )
         if action == "readiness":
             try:
                 library.check()
-                host = metrics(library.root)
+                host = metrics(library.root, include_gpu=False)
                 available = True
             except (OSError, HTTPException):
                 # Keep recovery guidance available without substituting host disk figures.
                 available = False
-                host = metrics(base)
+                host = metrics(base, include_gpu=False)
             protection = coverage(library)
             update = app.extensions["autonomy"].updater.view()
+            engine = app.extensions["engine"]
+            docker_online = engine.overview(False)["online"]
             return jsonify(
                 protection=protection,
                 network=app.config["NETWORK"],
@@ -954,10 +1020,11 @@ def create_app(directory=None):
                 ram=host["total"],
                 free=host["free"] if available else None,
                 disk=host["disk"] if available else None,
-                gpu=host["gpu"],
+                **dashboard_gpu.read(),
                 temperature=host["temp"],
                 media=all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")),
-                docker=app.extensions["engine"].overview(False)["online"],
+                docker=docker_online,
+                docker_status=engine.setup_status(docker_online),
                 origin=app.config["PRIVATE_URL"],
             )
         if action == "duplicates":
@@ -990,11 +1057,12 @@ def main():
     # Exit normally on a service stop so it is not recorded as a crash.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     service = create_app()
+    port = service.config["LOCAL_PORT"] = int(os.getenv("PORT", "8787"))
     if service.test_client().get("/api/v1/status").json["setup"]:
         print("Owner setup code:", service.config["SETUP_CODE"], flush=True)
     serve(
         service,
         host="127.0.0.1",
-        port=int(os.getenv("PORT", "8787")),
+        port=port,
         max_request_body_size=1024**3,
     )

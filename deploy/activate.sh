@@ -6,11 +6,12 @@ activate() {
     mv -f "$unit.next" "$unit" &&
     systemctl daemon-reload &&
     systemctl restart harbor &&
-    healthy "$old_instance"
+    healthy "$old_instance" "${2:-required}"
 }
 
 healthy() {
-  python3 -m harbor.probe --port "$port" --startup --previous "${1:-}" &&
+  python3 -m harbor.probe --port "$port" --startup --previous "${1:-}" \
+    --checks 7 --monitor "${2:-if-present}" &&
     systemctl is-active --quiet harbor
 }
 
@@ -18,7 +19,7 @@ switch_release() {
   if [ -f "$unit" ]; then
     install -m 600 "$unit" "$stage/before.service" || return 1
   fi
-  if activate "$1"; then
+  if activate "$1" "${2:-required}"; then
     if [ -f "$stage/before.service" ]; then
       install -m 600 "$stage/before.service" "$previous" || return 1
     fi
@@ -26,7 +27,7 @@ switch_release() {
   fi
   echo "Harbor failed its startup check." >&2
   if [ -f "$stage/before.service" ]; then
-    if activate "$stage/before.service"; then
+    if activate "$stage/before.service" if-present; then
       echo "Previous service restored." >&2
     else
       echo "Previous service also failed. Check journalctl -u harbor." >&2

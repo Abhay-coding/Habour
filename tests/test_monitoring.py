@@ -262,17 +262,18 @@ def test_repeated_crashes_undo_a_recent_update(tmp_path):
 def test_new_version_must_stay_healthy(tmp_path, monkeypatch):
     marker = tmp_path / "update-1"
     marker.write_text("8787")
-    clock = iter(range(0, 100000, 10))
+    clock = iter(range(0, 100000, 2))
     monkeypatch.setattr(watchdog.time, "monotonic", lambda: next(clock))
     child = Mock()
-    monkeypatch.setattr(watchdog, "healthy", lambda port: True)
+    ticks = iter(range(1000))
+    monkeypatch.setattr(watchdog.probe, "read_status", lambda port: ("new", False, next(ticks)))
     child.wait.side_effect = watchdog.subprocess.TimeoutExpired("child", 2)
     assert watchdog.settle(child, marker) is None
     child.wait.side_effect = [3]
     assert watchdog.settle(child, marker) == watchdog.UNHEALTHY
     child.wait.side_effect = [0]
     assert watchdog.settle(child, marker) == 0
-    monkeypatch.setattr(watchdog, "healthy", lambda port: False)
+    monkeypatch.setattr(watchdog.probe, "read_status", Mock(side_effect=OSError))
     child.wait.side_effect = lambda timeout=None: (
         0
         if timeout is None
@@ -280,6 +281,34 @@ def test_new_version_must_stay_healthy(tmp_path, monkeypatch):
     )
     assert watchdog.settle(child, marker) == watchdog.UNHEALTHY
     child.kill.assert_called_once()
+
+
+def test_stalled_monitor_rolls_back_a_responding_windows_update(tmp_path, monkeypatch):
+    updater = Mock()
+    attempts = []
+    child = Mock()
+    child.wait.side_effect = lambda timeout=None: (
+        0 if timeout is None else (_ for _ in ()).throw(watchdog.subprocess.TimeoutExpired("child", timeout))
+    )
+    read_status = Mock(return_value=("new", False, 5))
+    monkeypatch.setattr(watchdog.probe, "read_status", read_status)
+    clock = iter(range(0, 30, 2))
+    monkeypatch.setattr(watchdog.time, "monotonic", lambda: next(clock))
+
+    def launch(attempt, marker):
+        attempts.append(marker.name)
+        if marker.name == "0":
+            return updates.RESTART
+        if marker.name == "update-1":
+            marker.write_text("8787")
+            return watchdog.settle(child, marker, limit=6, steady=4)
+        return 0
+
+    assert watchdog.supervise(tmp_path, launch, updater=updater) == 0
+    assert attempts == ["0", "update-1", "update-2"]
+    assert read_status.call_count > 2
+    child.kill.assert_called_once()
+    updater.rollback.assert_called_once()
 
 
 @pytest.fixture

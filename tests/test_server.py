@@ -1,5 +1,7 @@
 import io
+import threading
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -162,6 +164,87 @@ def test_gpu_optional(monkeypatch):
         lambda *args, **kw: server.subprocess.CompletedProcess([], 0, "5\n51\n"),
     )
     assert server.gpu_usage() == 51
+
+
+@pytest.mark.parametrize("hardware", ["available", "missing_tool", "no_device"])
+def test_dashboard_shares_a_gpu_probe_without_waiting(client, monkeypatch, hardware):
+    available = hardware == "available"
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    calls = []
+    which = server.shutil.which
+
+    def find(name):
+        if name != "nvidia-smi":
+            return which(name)
+        calls.append(name)
+        started.set()
+        assert release.wait(5)
+        return None if hardware == "missing_tool" else name
+
+    refresh = server.DashboardGPU.refresh
+
+    def mark_finished(cache):
+        try:
+            refresh(cache)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(server.shutil, "which", find)
+    monkeypatch.setattr(server.DashboardGPU, "refresh", mark_finished)
+    run = server.subprocess.run
+
+    def gpu_result(args, **options):
+        if args[0] != "nvidia-smi":
+            return run(args, **options)
+        assert hardware != "missing_tool"
+        if not available:
+            raise server.subprocess.CalledProcessError(1, args, stderr="No devices were found")
+        return server.subprocess.CompletedProcess(args, 0, "51\n")
+
+    monkeypatch.setattr(server.subprocess, "run", gpu_result)
+
+    try:
+        first = client.get("/api/v1/metrics")
+        assert first.status_code == 200
+        assert first.json["gpu_status"] == "checking"
+        assert first.json["gpu"] is None
+        assert first.json["capacity"] > 0
+        assert started.wait(5)
+        assert not finished.is_set()
+        other = client.get("/api/v1/readiness")
+        assert other.status_code == 200
+        assert other.json["gpu"] is None
+        assert calls == ["nvidia-smi"]
+    finally:
+        release.set()
+        assert finished.wait(5)
+
+    for page in ("metrics", "readiness"):
+        result = client.get("/api/v1/" + page).json
+        assert result["gpu"] == (51 if available else None)
+        assert result["gpu_status"] == ("current" if available else "unavailable")
+        assert (result["gpu_sampled_at"] is not None) == available
+    assert calls == ["nvidia-smi"]
+
+
+def test_gpu_cache_retains_the_last_success_after_a_failed_refresh(monkeypatch):
+    readings = iter([0, None, 51])
+    clock = SimpleNamespace(now=100)
+    monkeypatch.setattr(server, "time", SimpleNamespace(
+        monotonic=lambda: clock.now, time=lambda: clock.now + 1000,
+    ))
+    monkeypatch.setattr(server, "gpu_usage", lambda: next(readings))
+    gpu = server.DashboardGPU(server.Flask(__name__).logger)
+    gpu.refresh()
+    assert gpu.read() == dict(gpu=0, gpu_sampled_at=1100, gpu_status="current")
+    clock.now += 5
+    gpu.refresh()
+    assert gpu.read() == dict(gpu=0, gpu_sampled_at=1100, gpu_status="stale")
+    clock.now += 30
+    gpu.refresh()
+    assert gpu.read() == dict(gpu=51, gpu_sampled_at=1135, gpu_status="current")
 
 
 def test_home_widget_order_and_widths_survive_restart(client, tmp_path):

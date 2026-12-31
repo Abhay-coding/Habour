@@ -953,7 +953,7 @@ class Service:
             ).returncode
             if active != 0:
                 return ""
-            probe.observe(self.port, 4, 2, retries=10)
+            probe.observe(self.port, 7, 2, retries=10, monitor="if-present")
         except (OSError, RuntimeError, subprocess.SubprocessError):
             return ""
         current = self.answer()

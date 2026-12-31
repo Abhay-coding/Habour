@@ -194,6 +194,8 @@ def register_compute(app, base, guard, state, identity, library, metrics):
                         due = now + (15 if calm else 5)
                         sample_host(q, library, metrics, now)
                     q.tick(now)
+                # Only this loop publishes progress. An idle first run can still advance.
+                app.config["MONITOR_TICK"] += 1
             except Exception:
                 app.logger.exception("Local scheduler check failed")
             time.sleep(2 if calm else 0.5)

@@ -94,6 +94,7 @@ DerivedData/
 
 # Local tools and editor settings
 AGENTS.md
+/docs/homelab-os-review.md
 .codex/
 .agents/
 .claude-flow/

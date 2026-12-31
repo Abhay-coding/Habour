@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import threading
 import time
@@ -213,6 +214,14 @@ class Engine:
                 existing=[i for i in items if not i["project"].startswith("harbor-")],
             )
         return result
+
+    def setup_status(self, online):
+        """Explain the existing Docker connection check on setup screens."""
+        if online:
+            return "connected"
+        if not shutil.which("docker"):
+            return "missing"
+        return "unreachable" if self.enabled else "disabled"
 
     def resolve(self, identifier, owner):
         require(

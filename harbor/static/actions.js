@@ -267,7 +267,8 @@ async function action(command) {
             m.cores +
             " logical cores · Peak sensor " +
             (m.temp ? m.temp + " °C" : "unavailable") +
-            (m.gpu == null ? "" : " · GPU " + m.gpu + "%") +
+            (m.gpu == null ? "" : " · GPU " + m.gpu + "%" +
+              (m.gpu_status === "stale" ? " (last reading)" : "")) +
             "</p>"
           : "") +
         list(

@@ -10,6 +10,7 @@ from pathlib import Path
 
 import psutil
 
+from harbor import probe
 from harbor.engine import write
 from harbor.points import complete, points
 from harbor.updates import RESTART, Swap, fresh_environment
@@ -172,9 +173,10 @@ def stop(child):
 
 
 def settle(child, marker, limit=180, steady=60, pause=2):
-    """Return None once a new version stays healthy, or how it ended."""
+    """Return None when the new instance answers steadily and its monitor advances."""
     began = time.monotonic()
-    since = None
+    first = since = None
+    progress = probe.MonitorProgress()
     while True:
         try:
             code = child.wait(timeout=pause)
@@ -182,14 +184,20 @@ def settle(child, marker, limit=180, steady=60, pause=2):
             return 0 if code in ENDED else UNHEALTHY
         except subprocess.TimeoutExpired:
             pass
-        now = time.monotonic()
         try:
-            good = healthy(int(marker.read_text("ascii")))
-        except (OSError, ValueError):
-            good = False
-        since = (since or now) if good else None
-        if since and now - since >= steady:
-            return None
+            status = probe.read_status(int(marker.read_text("ascii")))
+        except (OSError, ValueError, http.client.HTTPException):
+            status = None
+        now = time.monotonic()
+        current = status[:2] if status else None
+        if current != first:
+            first = current
+            since = now
+            progress = probe.MonitorProgress()
+        if status:
+            progress.record(status[2], now)
+            if now - since >= steady and progress.recent(now):
+                return None
         if now - began >= limit + steady:
             stop(child)
             child.wait()

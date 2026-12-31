@@ -31,11 +31,17 @@ def test_running_rollback(tmp_path):
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     source = Path(__file__).resolve().parents[1] / "harbor"
-    for name in ("first", "second"):
+    for name in ("first", "second", "stalled"):
         app = tmp_path / name
         shutil.copytree(
             source, app / "harbor", ignore=shutil.ignore_patterns("__pycache__")
         )
+        if name == "stalled":
+            compute = app / "harbor" / "compute.py"
+            code = compute.read_text(encoding="utf8")
+            pulse = 'app.config["MONITOR_TICK"] += 1'
+            assert pulse in code
+            compute.write_text(code.replace(pulse, "pass"), encoding="utf8")
         (tmp_path / (name + ".service")).write_text(
             f"[Service]\nWorkingDirectory={app}\nEnvironment=PORT={port}\n"
             f"Environment=HARBOR_HOME={tmp_path}/state\n"
@@ -64,6 +70,8 @@ systemctl() {
 }
 switch_release "$stage/first.service"
 switch_release "$stage/second.service"
+if switch_release "$stage/stalled.service"; then exit 1; fi
+cmp "$unit" "$stage/second.service"
 if switch_release "$stage/unstable.service"; then exit 1; fi
 cmp "$unit" "$stage/second.service"
 if switch_release "$stage/broken.service"; then exit 1; fi
@@ -78,7 +86,7 @@ healthy
             ["sh", "-c", script, "test", str(tmp_path), str(unit), str(port)],
             cwd=source.parent,
             check=True,
-            timeout=150,
+            timeout=240,
         )
 
         def user(args, **options):

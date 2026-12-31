@@ -14,6 +14,17 @@ const words = {
   reboot: "Reboot",
   poweroff: "Shut down",
 };
+const dockerChecks = {
+  connected: ["Docker is connected.", ""],
+  missing: ["Docker was not found on the server.",
+    "Install Docker with the Compose plugin, then enable Docker management in Harbor with HARBOR_DOCKER=1 and restart Harbor."],
+  disabled: ["Docker management is off in Harbor.", "Set HARBOR_DOCKER=1 on the server and restart Harbor."],
+  unreachable: ["Harbor could not reach Docker.", "Start Docker on the server and make sure the account running Harbor can access it."],
+};
+function dockerCheck(status) {
+  const [title, help] = dockerChecks[status];
+  return '<div class="card"><b>' + title + '</b>' + (help ? '<p>' + help + '</p>' : '') + '</div>';
+}
 async function loadManager() {
   const id = ++generation;
   const target = $("#manager");
@@ -65,13 +76,7 @@ async function loadManager() {
       tool("source", "Add source", "library") +
       (data.power ? tool("power", "Power", "power") : "") +
       "</div>" +
-      (!data.online
-        ? '<p class="card">' +
-          (data.enabled
-            ? "Docker is unreachable. Check the daemon and its permissions."
-            : "Docker management is off. Set HARBOR_DOCKER=1 on the server and restart Harbor to enable it.") +
-          "</p>"
-        : "") +
+      (data.online ? "" : dockerCheck(data.docker_status)) +
       (live.length ? "<h2>Managed apps</h2>" + list(live) : "") +
       '<h2>App catalog</h2><div class="grid">' +
       cards.join("") +
@@ -151,7 +156,7 @@ function containerMenu(key, c) {
       "</div>",
   );
 }
-async function runAdmin(data) {
+async function runAdmin(data, onDockerUnavailable) {
   const target = panel;
   const actionLabel =
     data.op === "restore"
@@ -162,6 +167,11 @@ async function runAdmin(data) {
     const fresh = await api("manage");
     if (fresh.host !== target.host)
       throw Error("Server identity changed. Refresh before continuing.");
+    if (data.op === "install" && !fresh.online) {
+      target.docker_status = fresh.docker_status;
+      if (onDockerUnavailable) return onDockerUnavailable(fresh.docker_status);
+      throw Error(dockerChecks[fresh.docker_status].join(" ").trim());
+    }
     target.ticket = fresh.ticket;
     const result = await api("manage", {
       ...data,
@@ -180,8 +190,9 @@ async function runAdmin(data) {
     throw e;
   }
 }
-function appReview(plan, proposal, host, back) {
+function appReview(plan, proposal, host, back, dockerStatus) {
   const updating = proposal.op === "update";
+  const installAvailable = updating || dockerStatus === "connected";
   const services = plan.services.map(s =>
     '<div class="card"><b>' + esc(s.name) + '</b><p>' + esc(s.image) + '</p>' +
     '<small>Local ports · ' + esc(s.ports.join(", ") || "None") + '</small><p>Storage · ' +
@@ -189,16 +200,36 @@ function appReview(plan, proposal, host, back) {
     esc(s.cpu ?? "No limit") + " / Memory · " + esc(s.memory ?? "No limit") + "</small>" +
     (s.variables.length ? "<p>Environment keys · " + esc(s.variables.join(", ")) + "</p>" : "") + "</div>"
   ).join("");
-  dialog("Review " + proposal.name, '<div class="drive-panel"><b>Server · ' + esc(m.host) +
+  dialog("Review " + proposal.name, (updating ? "" : dockerCheck(dockerStatus)) +
+    '<div class="drive-panel"><b>Server · ' + esc(m.host) +
     '</b><small>Ports are local to this server. Only use images you trust.</small>' + services +
     (plan.removed.length ? '<p role="alert">Volumes no longer attached · ' + esc(plan.removed.join(", ")) + "</p>" : "") +
     (updating ? "<p>The app will stop for a backup. Harbor checks the replacement and attempts rollback if startup fails.</p>" : "") +
-    '</div><button type="button" class="outline" id="edit-proposal">Edit configuration</button>',
-    updating ? "Back up & update" : "Install app", () => {
+    '</div><div class="tools"><button type="button" class="outline" id="edit-proposal">Edit configuration</button>' +
+    (installAvailable ? "" : '<button type="button" class="outline" id="retry-docker">Check Docker again</button>') + '</div>',
+    installAvailable ? (updating ? "Back up & update" : "Install app") : null, () => {
       if (host !== panel.host) throw Error("Server changed. Refresh Apps.");
-      return runAdmin(proposal);
+      return runAdmin(proposal, status => {
+        if (modal.open && edit.isConnected) appReview(plan, proposal, host, back, status);
+      });
     });
-  $("#edit-proposal").onclick = back;
+  const edit = $("#edit-proposal");
+  edit.onclick = back;
+  const retry = $("#retry-docker");
+  if (retry) retry.onclick = async () => {
+    retry.disabled = true;
+    try {
+      const fresh = await api("manage");
+      if (!modal.open || !retry.isConnected) return;
+      if (panel.host !== host || fresh.host !== host) throw Error("Server changed. Refresh Apps.");
+      panel.docker_status = fresh.docker_status;
+      appReview(plan, proposal, host, back, fresh.docker_status);
+    } catch (err) {
+      if (modal.open && retry.isConnected) notify(err.message);
+    } finally {
+      retry.disabled = false;
+    }
+  };
 }
 
 async function manage(key, draft) {
@@ -248,6 +279,7 @@ async function manage(key, draft) {
         : updating
           ? "Update " + p.name
           : "Install on " + m.host,
+      (source || updating ? "" : dockerCheck(panel.docker_status)) +
       (updating
         ? ""
         : field(
@@ -268,9 +300,14 @@ async function manage(key, draft) {
         if (source) return runAdmin({...d, op:"source"});
         const form = modal.querySelector("form"), host = panel.host;
         const proposal = {...d, name: updating ? p.name : d.name, op: updating ? "update" : "install"};
-        const plan = await post({...proposal, op:"review", update:updating});
-        if (modal.open && form.isConnected && panel.host === host)
-          appReview(plan, proposal, host, () => manage(key, proposal));
+        const [plan, fresh] = await Promise.all([
+          post({...proposal, op:"review", update:updating}),
+          updating ? panel : api("manage"),
+        ]);
+        if (!modal.open || !form.isConnected) return;
+        if (panel.host !== host || fresh.host !== host) throw Error("Server changed. Refresh Apps.");
+        panel.docker_status = fresh.docker_status;
+        appReview(plan, proposal, host, () => manage(key, proposal), fresh.docker_status);
       },
     );
   }

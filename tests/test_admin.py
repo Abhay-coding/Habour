@@ -3,9 +3,9 @@ import socket
 
 import pytest
 import yaml
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, ServiceUnavailable
 
-from harbor import admin, server
+from harbor import admin, engine, server
 from harbor.catalog import parse, preflight
 from tests.test_server import client as client
 from tests.test_server import password
@@ -52,6 +52,43 @@ def test_review_is_private_and_read_only(client, phone, tmp_path):
         sock.listen()
         data["compose"] = f"services:\n  web:\n    image: nginx:1\n    ports: ['{sock.getsockname()[1]}:80']"
         assert manage(client, "review", **data).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "enabled, installed, reachable, expected",
+    [
+        (False, False, False, "missing"),
+        (True, False, False, "missing"),
+        (False, True, False, "disabled"),
+        (True, True, False, "unreachable"),
+        (True, True, True, "connected"),
+    ],
+)
+def test_app_install_and_server_checks_share_docker_readiness(
+    client, monkeypatch, enabled, installed, reachable, expected
+):
+    client.application.extensions["engine"].enabled = enabled
+    which = engine.shutil.which
+
+    def locate(name):
+        if name == "docker":
+            return name if installed else None
+        return which(name)
+
+    def docker(*args, **options):
+        assert enabled
+        assert args[0] == "ps"
+        if not reachable:
+            raise ServiceUnavailable()
+        return ""
+
+    monkeypatch.setattr(engine.shutil, "which", locate)
+    monkeypatch.setattr(engine, "docker", docker)
+    apps = client.get("/api/v1/manage").json
+    checks = client.get("/api/v1/readiness").json
+    assert apps["docker_status"] == checks["docker_status"] == expected
+    assert apps["online"] is checks["docker"] is reachable
+    assert "navidrome" in apps["catalog"]
 
 
 def test_phone_scope(client, phone, monkeypatch):

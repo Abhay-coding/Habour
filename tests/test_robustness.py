@@ -313,7 +313,7 @@ def test_slow_work_does_not_hold_up_other_requests(client, tmp_path, monkeypatch
         monkeypatch.setattr(storage.Library, "info", pause(storage.Library.info))
         assert client.get("/api/v1/files?q=a").status_code == 200
     else:
-        monkeypatch.setattr(server, "gpu_usage", pause(lambda: None))
+        monkeypatch.setattr(server.psutil, "disk_usage", pause(server.psutil.disk_usage))
         assert client.get("/api/v1/" + work).status_code == 200
     assert answers == [True]
 

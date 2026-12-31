@@ -22,7 +22,7 @@ stage=$(mktemp -d /opt/harbor/releases/build.XXXXXXXX)
 chmod 755 "$stage"
 if [ "${1:-}" = rollback ]; then
   [ -f "$previous" ] || { echo "No previous service"; exit 1; }
-  switch_release "$previous"
+  switch_release "$previous" if-present
 else
   install -d -m 755 "$stage/harbor/static"
   install -m 644 requirements.txt "$stage/"

@@ -62,6 +62,11 @@ const { chromium } = require("playwright");
     if (process.env.TEST_SETUP_CODE) {
       const click = (name) =>
         p.getByRole("button", { name, exact: true }).first().click();
+      const setupChecks = [];
+      const recordSetupCheck = request => {
+        if (/\/api\/v1\/(manage|readiness)$/.test(request.url())) setupChecks.push(request.url());
+      };
+      p.on("request", recordSetupCheck);
       await p.goto("http://127.0.0.1:" + process.env.PORT + "/#setup/" + process.env.TEST_SETUP_CODE);
       await p.reload();
       await p.fill("[name=name]", "Tester");
@@ -69,6 +74,9 @@ const { chromium } = require("playwright");
       await p.fill("[name=password]", "test-only-password");
       await click("Create owner");
       await click("Saved");
+      await p.locator(".hero").waitFor();
+      p.off("request", recordSetupCheck);
+      if (setupChecks.length) throw Error("First launch checked optional setup before Home opened");
       await click("Customize");
       await click("Move Storage up");
       await click("Move Storage up");
@@ -110,14 +118,38 @@ const { chromium } = require("playwright");
       }
       await click("Review install");
       await p.locator("textarea").waitFor();
+      await p.locator("dialog").getByText("Docker was not found on the server.").waitFor();
       const originalYaml = await p.locator("textarea").inputValue();
       await p.fill("textarea", "services:\n  demo:\n    image: alpine:3.22\n    environment:\n      TOKEN: private-value");
       await click("Review changes");
       await p.getByText("Environment keys · TOKEN").waitFor();
       if ((await p.locator("dialog").innerText()).includes("private-value")) throw Error("Secret in review");
+      if (await p.getByRole("button", { name: "Install app", exact: true }).count())
+        throw Error("Install was offered without Docker");
+      const connectedDocker = async route => {
+        if (route.request().method() !== "GET") return route.continue();
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), online: true, docker_status: "connected" } });
+      };
+      await p.route("**/api/v1/manage", connectedDocker);
+      await click("Check Docker again");
+      await p.getByRole("button", { name: "Install app", exact: true }).waitFor();
+      await p.unroute("**/api/v1/manage", connectedDocker);
+      await click("Install app");
+      await p.locator("dialog").getByText("Docker was not found on the server.").waitFor();
+      await p.getByRole("button", { name: "Check Docker again", exact: true }).waitFor();
       await click("Edit configuration");
       if (!(await p.locator("textarea").inputValue()).includes("private-value")) throw Error("Lost draft");
       await p.fill("textarea", originalYaml);
+      await click("Close");
+      await click("Import Compose");
+      await p.locator("dialog").getByText("Docker was not found on the server.").waitFor();
+      await p.fill("[name=name]", "import-offline");
+      await p.fill("textarea", "services:\n  test:\n    image: alpine:3.22");
+      await click("Review changes");
+      await p.getByRole("heading", { name: "Review import-offline" }).waitFor();
+      if (await p.getByRole("button", { name: "Install app", exact: true }).count())
+        throw Error("Compose import offered installation without Docker");
       await click("Close");
       await click("Add source");
       await p.fill("[name=name]", "sample");
@@ -127,6 +159,11 @@ const { chromium } = require("playwright");
       await click("Devices");
       await click("Server checks");
       await p.getByText("HTTPS address", { exact: true }).waitFor();
+      await p.getByText("Harbor answered on this server.", { exact: true }).waitFor();
+      await p.getByText("The private address did not reach this Harbor server.", { exact: true }).waitFor();
+      await click("Check again");
+      await p.getByText("The private address reached this Harbor server.", { exact: true }).waitFor();
+      await p.getByText(/turn off Wi-Fi on your phone/).waitFor();
       for (const width of [1440, 768, 360]) {
         await p.setViewportSize({width, height:900});
         const checks = p.locator("dialog");

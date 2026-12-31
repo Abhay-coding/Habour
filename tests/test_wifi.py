@@ -110,7 +110,7 @@ def test_owner_pages_and_sign_in_stay_unreachable(client, home, code):
     key = pair(home, code())[1]["token"]
     rules = client.application.url_map.iter_rules()
     paths = {r.rule.replace("<path:filename>", "app.js") for r in rules}
-    paths |= {"/", "/static/app.js", "/api/v1/home", "/api/v1/files", "/api/v1/readiness"}
+    paths |= {"/", "/static/app.js", "/api/v1/home", "/api/v1/files", "/api/v1/readiness", "/api/v1/phone-checks"}
     actions = ("login", "setup", "recover", "app-pair", "qr", "revoke", "permissions", "wifi", "away")
     paths |= {"/api/v1/" + a for a in actions}
     checked = 0

@@ -6,8 +6,10 @@ import json
 import re
 import time
 
+MONITOR_MAX_GAP = 6  # The local scheduler normally completes a pass every two seconds.
 
-def sample(port):
+
+def read_status(port):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
     try:
         connection.request("GET", "/api/v1/status")
@@ -22,17 +24,47 @@ def sample(port):
             or data.get("signed") is not False
         ):
             raise ValueError("Invalid Harbor response")
-        return instance, data["setup"]
+        tick = reply.getheader("X-Harbor-Monitor")
+        if tick is not None and not re.fullmatch("[0-9]{1,20}", tick):
+            raise ValueError("Invalid Harbor monitor response")
+        return instance, data["setup"], int(tick) if tick is not None else None
     finally:
         connection.close()
 
 
-def observe(port, checks, interval, previous=None, retries=0):
+def sample(port):
+    return read_status(port)[:2]
+
+
+class MonitorProgress:
+    """Require a recent increase observed by the verifier itself."""
+
+    def __init__(self):
+        self.tick = self.advanced = None
+
+    def record(self, tick, now):
+        if tick is None or self.tick is None or tick < self.tick:
+            self.advanced = None
+        elif tick > self.tick:
+            self.advanced = now
+        self.tick = tick
+
+    def recent(self, now):
+        return self.advanced is not None and now - self.advanced <= MONITOR_MAX_GAP
+
+
+def observe(port, checks, interval, previous=None, retries=0, *, monitor=None):
     first = None
+    progress = MonitorProgress()
+    supported = None
     for index in range(checks):
         while True:
             try:
-                current = sample(port)
+                if monitor:
+                    instance, setup, tick = read_status(port)
+                    current = (instance, setup)
+                else:
+                    current = sample(port)
                 break
             except (OSError, ValueError, http.client.HTTPException):
                 if first or retries <= 0:
@@ -45,9 +77,17 @@ def observe(port, checks, interval, previous=None, retries=0):
             raise RuntimeError("Expected a new instance with the existing setup")
         if first and current != first:
             raise RuntimeError("Harbor restarted or setup changed during observation")
+        if monitor:
+            has_tick = tick is not None
+            if (monitor == "required" and not has_tick) or (supported is not None and supported != has_tick):
+                raise RuntimeError("Harbor did not report background monitor progress")
+            supported = has_tick
+            progress.record(tick, time.monotonic())
         first = current
         if index + 1 < checks:
             time.sleep(interval)
+    if supported and not progress.recent(time.monotonic()):
+        raise RuntimeError("Harbor's background monitor did not advance")
 
 
 def main():
@@ -58,6 +98,7 @@ def main():
     parser.add_argument("--startup", action="store_true")
     parser.add_argument("--capture", action="store_true")
     parser.add_argument("--previous", default="")
+    parser.add_argument("--monitor", choices=("required", "if-present"))
     args = parser.parse_args()
     if not 1 <= args.port <= 65535 or args.checks < 1 or args.interval < 1:
         parser.error("Choose a valid port, positive check count and interval")
@@ -74,6 +115,7 @@ def main():
             args.interval,
             json.loads(args.previous) if args.previous else None,
             10 if args.startup else 0,
+            monitor=args.monitor,
         )
     except RuntimeError as error:
         parser.exit(1, str(error) + "\n")

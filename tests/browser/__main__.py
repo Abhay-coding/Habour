@@ -8,7 +8,7 @@ from pathlib import Path
 
 from waitress import create_server
 
-from harbor import restore
+from harbor import network, restore
 from harbor.server import create_app
 from harbor.transfer import transfer
 from tests.browser.sample import fill
@@ -16,9 +16,14 @@ from tests.browser.sample import fill
 with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as peer:
     os.environ.pop("HARBOR_URL", None)
     os.environ.pop("HARBOR_MOUNT", None)
+    os.environ.pop("HARBOR_DOCKER", None)
+    which = shutil.which
+    shutil.which = lambda name, *args, **kw: None if name == "docker" else which(name, *args, **kw)
     os.environ["HARBOR_SYNC_PEERS"] = json.dumps({"Test peer": str(Path(peer).resolve())})
     app = create_app(directory)
     app.config["PRIVATE_URL"]="https://harbor.example"
+    phone_check_results = iter([False])
+    network.probe = lambda origin, instance: next(phone_check_results, True)
     media = shutil.which("ffmpeg") and shutil.which("ffprobe")
     if media:
         subprocess.run(
@@ -67,6 +72,7 @@ with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() a
     sample = Path(directory) / "autonomy.json"
     sample.write_text(json.dumps(client.get("/api/v1/autonomy").json), "utf8")
     http = create_server(app, host="127.0.0.1", port=0)
+    app.config["LOCAL_PORT"] = http.effective_port
     threading.Thread(target=http.run, daemon=True).start()
     try:
         subprocess.run(

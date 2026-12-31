@@ -199,20 +199,19 @@ async function readiness() {
   if (b.check === "Failed" || b.check === "Unavailable") issues.push("Check the backup repository before relying on it.");
   if (b.status !== "Verified") issues.push("Backup · " + b.status);
   if (b.apps.some(a => a.active && a.stale)) issues.push("Review missing or older app snapshots.");
-  if (d.network.outage) issues.push("Check private access before leaving your home network.");
   if (d.update.last?.outcome === "Review required") issues.push("The last update needs review.");
+  const gpu = d.gpu == null
+    ? (d.gpu_status === "checking" ? "First reading pending" : "Unavailable")
+    : d.gpu + "%" + (d.gpu_status === "stale" ? " · Last reading " + date(d.gpu_sampled_at) : "");
   const rows = [
     ["Processor", d.system + " · " + d.arch + " · " + d.cores + " cores"],
     ["Memory", size(d.ram)],
-    ["GPU usage", d.gpu == null ? "Unavailable" : d.gpu + "%"],
+    ["GPU usage", gpu],
     ["Temperature", d.temperature == null ? "Unavailable" : Math.round(d.temperature) + " °C"],
     ["Video tools", d.media ? "Installed" : "Install FFmpeg and ffprobe"],
-    ["Docker", d.docker ? "Connected" : "Disabled or unavailable"],
+    ["Docker", dockerChecks[d.docker_status].join(" ").trim()],
     ["HTTPS address", d.origin || "Local only"],
   ];
-  const access = d.origin
-    ? d.network.checked ? d.network.status + " · " + date(d.network.checked) : "HTTPS configured · Connection unverified"
-    : "Local only · Set up private HTTPS before pairing";
   const last = d.update.last;
   dialog("Server checks",
     '<section class="check-summary' + (issues.length ? ' review' : '') + '"><small>' +
@@ -228,9 +227,48 @@ async function readiness() {
         (d.update.support || updateText(d.update)) + (last ? " · Last update: " + last.outcome : "")),
       row("house:list", "users", "Household", "Review members and permissions"),
     ]) +
-    '<h3>Private access</h3><p>' + esc(access) + '</p>' +
-    '<small>Check the address from a paired phone before relying on remote access.</small>' +
+    '<h3>Phone connection</h3><div id="phone-checks"><p role="status">Checking from this server…</p></div>' +
     '<h3>Hardware and services</h3><dl class="checks">' +
     rows.map(([key,value]) => "<dt>" + key + "</dt><dd>" + esc(value) + "</dd>").join("") +
     '</dl>' + btn("readiness", "Check again", "refresh-cw", "outline"));
+  let start = true;
+  await whileOpen("#phone-checks", async (node) => {
+    const checks = await api("phone-checks" + (start ? "?start=1" : ""));
+    start = false;
+    if (!modal.open || !node.isConnected) return true;
+    if (checks.pending) return false;
+    node.innerHTML = phoneChecksView(checks);
+    return true;
+  }, 400);
+}
+
+function phoneChecksView({ local, private: https, private_enabled, wifi }) {
+  const localResult = local.ok ? "Harbor answered on this server." : "Harbor did not answer on its local port.";
+  const privateResult = https.ok === true ? "The private address reached this Harbor server."
+    : https.ok === false ? "The private address did not reach this Harbor server."
+    : private_enabled ? "Waiting for a private address." : "Private HTTPS is off.";
+  const timing = (check) => check.checked == null ? ""
+    : "Checked " + date(check.checked) + (check.ok ? "" : check.last_ok == null
+      ? " · No successful Server check yet" : " · Last worked " + date(check.last_ok));
+  const wifiResult = !wifi.offered ? "Android home Wi-Fi pairing is unavailable on this server."
+    : wifi.problem || (wifi.blocked && wifi.live ? "Windows Firewall is blocking Harbor on home Wi-Fi."
+      : wifi.live ? "The Android home Wi-Fi listener is ready."
+      : wifi.checking ? "Harbor is checking the home network."
+      : wifi.on ? "The home Wi-Fi listener is waiting for an approved network."
+      : "Android home Wi-Fi access is off.");
+  const wifiHelp = wifi.offered && (wifi.live && wifi.blocked
+    ? "In Windows Security, open Firewall & network protection and allow Harbor through the firewall."
+    : wifi.live ? "Connect your phone to the same Wi-Fi as this server. Guest networks can keep devices apart."
+      : "Open Devices → Pair phone → Android on this Wi-Fi to check the network and pairing setup.");
+  const privateHelp = https.ok === true
+    ? "To verify the private address away from home, turn off Wi-Fi on your phone, keep Tailscale connected, and open Harbor over cellular."
+    : https.ok === false ? "Check Tailscale or your private HTTPS setup on the server, then try again."
+    : "For iPhone or Tailscale access, review the private connection in Devices → Phone access.";
+  const checkRow = (label, result, detail) => "<dt>" + label + "</dt><dd><span>" + esc(result) + "</span>" +
+    (detail ? "<br><small>" + esc(detail) + "</small>" : "") + "</dd>";
+  return '<p>These checks run on the server. Your phone’s connection still needs to be tested from the phone.</p><dl class="checks">' +
+    checkRow("Local Harbor", localResult, timing(local)) +
+    checkRow("Private HTTPS", privateResult, timing(https)) +
+    checkRow("Android home Wi-Fi", wifiResult, wifiHelp) + '</dl><p>' + esc(privateHelp) + "</p>" +
+    (local.ok ? "" : "<p>Open Harbor on the server itself and check that it is running on the configured port.</p>");
 }

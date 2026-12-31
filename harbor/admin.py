@@ -99,6 +99,8 @@ def register(app, base, state, guard, identity, token, save, library):
         with guard:
             owner = authorize()
         result = engine.overview(owner)
+        if owner:
+            result["docker_status"] = engine.setup_status(result["online"])
         queue = app.extensions["compute"]
         result["compute"] = queue.view(False)
         pilot = app.extensions["autonomy"]
